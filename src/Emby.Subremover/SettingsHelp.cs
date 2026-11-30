@@ -331,10 +331,14 @@ namespace Emby.Subremover
                 "a link to that run's log. 'Retry now' forgets the failures and starts a run for just the ticked videos (no limit " +
                 "per run); 'Retry on next run' only forgets them, so the next scheduled run tries them again. Neither works while " +
                 "a SubRemover task is running. 'What's been going on' is subremover-failures.log in Emby's log folder: every " +
-                "failure, skip and retry, newest first."),
+                "failure, skip and retry, newest first. It's one file that is added to, not one per run, so it can't fill the " +
+                "disk: once it passes about 1 MB, its oldest lines are removed, leaving the newest half (about 500 KB, several " +
+                "thousand lines)."),
             (SettingsTabId.Logs, "Logs",
                 "Shows the last run. Pick an older run to see its log. The links under it open the whole log in a new window or " +
-                "download it. The newest 30 are kept."),
+                "download it. Each run writes its own subremover-….txt in Emby's log folder; the newest 30 are kept and older " +
+                "ones are deleted when a run starts. The Errors tab's subremover-failures.log is a single file kept to about " +
+                "1 MB (its oldest lines are removed when it grows past that)."),
         };
 
         /// <summary>The help entries for one tab, in tab order.</summary>
