@@ -51,6 +51,8 @@ namespace Emby.Subremover.Core
             string olderFrom = null, olderTo = null;
             var aside = original + Leftovers.OldSuffix;
             var sideBySide = newBackup && mode == BackupMode.NextToOriginal;
+            // Only a backup file this call wrote may be deleted again when the swap fails.
+            var copied = false;
 
             try
             {
@@ -70,6 +72,7 @@ namespace Emby.Subremover.Core
                     if (newBackup)
                     {
                         Directory.CreateDirectory(Path.GetDirectoryName(backup));
+                        copied = true;
                         File.Copy(original, backup);
                     }
                     // Set aside, not deleted: it goes only once the new file is in its place.
@@ -79,7 +82,7 @@ namespace Emby.Subremover.Core
             }
             catch (Exception ex)
             {
-                if (newBackup && !sideBySide && File.Exists(original)) TryDelete(backup);
+                if (copied && File.Exists(original)) TryDelete(backup);
                 if (olderFrom != null && !File.Exists(olderFrom)) { try { File.Move(olderTo, olderFrom); } catch { } }
                 TryDelete(replacement);
                 return new ReplaceResult { Message = "could not back up the original, it was left unchanged: " + ex.Message };
@@ -105,7 +108,7 @@ namespace Emby.Subremover.Core
                         OlderBackupFrom = olderFrom, OlderBackupTo = olderTo
                     };
                 }
-                if (newBackup && !sideBySide) TryDelete(backup);
+                if (copied) TryDelete(backup);
                 if (olderFrom != null && !File.Exists(olderFrom)) { try { File.Move(olderTo, olderFrom); olderFrom = olderTo = null; } catch { } }
                 return new ReplaceResult
                 {

@@ -110,6 +110,32 @@ public sealed class ReviewFix108Tests : IDisposable
     }
 
     [Fact]
+    public void A_backup_in_the_backup_folder_that_is_in_the_way_is_kept_under_another_name()
+    {
+        var movie = Write("lib/Movie.mkv", "the upgrade");
+        var folder = Path.Combine(_dir, "backups");
+        var usual = BackupPaths.For(movie, BackupMode.BackupFolder, folder);
+        Directory.CreateDirectory(Path.GetDirectoryName(usual)!);
+        File.WriteAllText(usual, "original of the old copy");
+        var temp = Write("lib/Movie.mkv.subremover-tmp", "new");
+
+        var result = BackupManager.ReplaceVideo(movie, temp, BackupMode.BackupFolder, folder, null);
+
+        Assert.True(result.Success, result.Message);
+        Assert.Equal("the upgrade", File.ReadAllText(usual));
+        Assert.Equal("original of the old copy", File.ReadAllText(result.OlderBackupTo));
+        Assert.Equal("new", File.ReadAllText(movie));
+
+        // And when the swap fails, the copy this call made goes again, the older backup comes back under its name.
+        File.WriteAllText(usual, "stale");
+        var failed = BackupManager.ReplaceVideo(movie, Path.Combine(_dir, "nothing-here"), BackupMode.BackupFolder, folder, null);
+        Assert.False(failed.Success);
+        Assert.Equal("new", File.ReadAllText(movie));
+        Assert.Equal("stale", File.ReadAllText(usual));
+        Assert.Null(failed.OlderBackupTo);
+    }
+
+    [Fact]
     public void The_file_SubRemover_wrote_keeps_its_backup_and_a_replaced_file_does_not()
     {
         var movie = Write("Movie.mkv", "rewritten");
