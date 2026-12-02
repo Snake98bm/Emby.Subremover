@@ -42,6 +42,7 @@ namespace Emby.Subremover
             _logDirectory = applicationHost.Resolve<IApplicationPaths>().LogDirectoryPath;
             _state = new StateStore(applicationHost.Resolve<IApplicationPaths>().PluginConfigurationsPath, applicationHost.Resolve<IJsonSerializer>());
             Instance = this;
+            RunLog.KeepDays = () => Options.KeepLogDays;
         }
 
         public static Plugin Instance { get; private set; }

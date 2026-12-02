@@ -440,7 +440,7 @@ public sealed class ReviewFix108Tests : IDisposable
         for (var day = 10; day < 14; day++) Write($"subremover-202611{day}-010000.txt", "run");
         for (var day = 10; day < 14; day++) Write($"subremover-restore-202611{day}-010000.txt", "restore");
 
-        RunLog.DeleteOldFiles(_dir, "subremover", 3);
+        RunLog.DeleteOldFiles(_dir, "subremover", 3, 30, 3, DateTime.UtcNow);
 
         var names = Directory.GetFiles(_dir).Select(Path.GetFileName).OrderBy(n => n, StringComparer.Ordinal).ToArray();
         Assert.Equal(7, names.Length);

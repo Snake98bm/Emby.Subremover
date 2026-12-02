@@ -284,6 +284,12 @@ namespace Emby.Subremover
         [VisibleCondition(nameof(AutoUpdate), SimpleCondition.IsTrue)]
         public bool RestartForUpdate { get; set; }
 
+        [DisplayName("Keep run logs for (days)")]
+        [Description("Older run logs are deleted when a run starts. The newest 30 are always kept, and never more than 2000.")]
+        [MinValue(1)]
+        [MaxValue(365)]
+        public int KeepLogDays { get; set; } = 30;
+
         [DisplayName("Show in the server sidebar menu (to see the change: click Save, then hold Ctrl and press F5)")]
         [Description("Also lists SubRemover in the server sidebar. Ctrl+F5 reloads the Emby page fully; a plain F5 can still show the old menu.")]
         public bool ShowInSidebar { get; set; } = true;

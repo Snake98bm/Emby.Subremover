@@ -47,7 +47,7 @@ It was inspired by the old *SubKiller* plugin, which no longer works on current 
 5. Click **Run now**. The status on the **Run** tab shows progress, and its log appears on the **Logs** tab.
 6. When the log looks right, turn Test mode off, set **Max videos to change per run** to a few, and run it again. Check those files in Emby before letting it do the rest.
 
-The task is also under **Settings → Scheduled Tasks → SubRemover**, where you can give it a schedule. Each run writes its own `subremover-….txt` log in Emby's log folder; the newest 30 are kept. `subremover-failures.log` (Errors tab) is a single file kept to about 1 MB: when it grows past that, its oldest lines are removed.
+The task is also under **Settings → Scheduled Tasks → SubRemover**, where you can give it a schedule. Each run writes its own `subremover-….txt` log in Emby's log folder; logs are kept for 30 days (setting **Keep run logs for (days)**), and the newest 30 are always kept. `subremover-failures.log` (Errors tab) is a single file kept to about 1 MB: when it grows past that, its oldest lines are removed.
 
 ## Build it yourself
 
