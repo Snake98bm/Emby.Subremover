@@ -56,6 +56,11 @@
         #subRemoverSettingsPage table.sr-table th, #subRemoverSettingsPage table.sr-table td { text-align: left; padding: .5em; border-bottom: 1px solid var(--sr-line); vertical-align: top; }
         #subRemoverSettingsPage table.sr-table th { font-weight: 600; opacity: .8; }
         #subRemoverSettingsPage table.sr-table td:first-child { width: 2em; }
+        #subRemoverSettingsPage .sr-cleanup-files { max-height: 28em; overflow: auto; }
+        #subRemoverSettingsPage .sr-cleanup-files:empty { display: none; }
+        #subRemoverSettingsPage .sr-cleanup-files td.sr-path { word-break: break-all; }
+        #subRemoverSettingsPage .sr-cleanup-files td { white-space: nowrap; }
+        #subRemoverSettingsPage .sr-cleanup-files td.sr-path, #subRemoverSettingsPage .sr-cleanup-files td:last-child { white-space: normal; }
         #subRemoverSettingsPage .sr-file { font-weight: 600; word-break: break-all; }
         #subRemoverSettingsPage .sr-folder { font-size: .85em; opacity: .7; word-break: break-all; }
         #subRemoverSettingsPage .sr-change { font-size: .9em; opacity: .85; margin-top: .25em; }

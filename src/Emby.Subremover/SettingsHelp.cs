@@ -312,7 +312,7 @@ namespace Emby.Subremover
                 "originals from backups', so those videos can no longer be put back. A backup that can't be deleted or reached " +
                 "stays on the list and is tried again. Test mode only logs what it would delete. 0 keeps them forever. " +
                 "Subtitle-file backups have their own setting below. 'Clean up old backup files' does this now and also finds " +
-                "backup files in the libraries that are on no list (left behind by versions before 1.0.9); it counts first " +
+                "backup files in the libraries that are on no list (left behind by versions before 1.0.9); it counts first, lists the files, " +
                 "and deletes only after you confirm. A left-behind backup whose video is missing is never deleted: it may be " +
                 "the only copy."),
             (SettingsTabId.Backups, "Delete subtitle file backups older than (days)",

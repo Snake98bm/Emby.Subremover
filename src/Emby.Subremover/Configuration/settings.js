@@ -483,9 +483,13 @@ define([], function () {
         }
 
         // Old backups are deleted by every run. This does it now, and also finds backup files in the libraries that
-        // are on no list (left behind by versions before 1.0.9). The first click only counts.
+        // are on no list (left behind by versions before 1.0.9). The first click only counts, and lists the files.
+        // The server does the looking off the request and keeps the count, so it is still here after this page is
+        // drawn again (up to 1.0.9 the count was lost then, and nothing showed).
+        var cleanupTimer = null;
         function cleanupWidget() {
             var status = h('div', { class: 'sr-status', role: 'status' });
+            var files = h('div', { class: 'sr-cleanup-files' });
             var confirmBtn = h('button', { type: 'button', class: 'sr-btn sr-danger', text: '🗑 Delete them', onclick: deleteThem });
             confirmBtn.style.display = 'none';
             var key = null;
@@ -497,20 +501,55 @@ define([], function () {
                     confirmBtn.disabled = false;
                 };
             }
+            function listFiles(list) {
+                files.textContent = '';
+                if (!list || !list.length) return;
+                var rows = list.map(function (f) {
+                    return h('tr', { class: f.Delete ? '' : 'sr-muted' }, [
+                        h('td', { text: f.Delete ? '🗑' : '' }), h('td', { class: 'sr-path', text: f.Path }), h('td', { text: f.Size || '' }), h('td', { text: f.Why || '' })
+                    ]);
+                });
+                files.appendChild(h('table', { class: 'sr-table' }, [
+                    h('thead', {}, [h('tr', {}, [h('th', {}), h('th', { text: 'Backup file' }), h('th', { text: 'Size' }), h('th', { text: 'Why' })])]),
+                    h('tbody', {}, rows)
+                ]));
+            }
+            function show(r) {
+                if (!r) return;
+                key = r.Key || null;
+                showStatus(status, r.Status);
+                listFiles(r.Files);
+                findBtn.disabled = !!r.Running;
+                confirmBtn.disabled = false;
+                confirmBtn.style.display = r.CanDelete && !r.Running ? '' : 'none';
+                if (r.Running) watch();
+                return r;
+            }
+            // While the server is looking or deleting. Stops when this widget is no longer on the page.
+            function watch() {
+                clearTimeout(cleanupTimer);
+                cleanupTimer = setTimeout(function () {
+                    if (!status.isConnected) return;
+                    getJson('SubRemover/CleanBackups').then(function (r) {
+                        show(r);
+                        if (!r.Running && r.Deleted) countAgain();
+                    }, watch);
+                }, 3000);
+            }
+            function countAgain() {
+                var list = el('srRestoreList');
+                if (list) list.innerHTML = '';
+                getJson('SubRemover/Page').then(function (p) { var c = el('srBackupCount'); if (c && p.BackupCount) c.textContent = p.BackupCount; });
+            }
             function find() {
                 findBtn.disabled = true;
                 confirmBtn.style.display = 'none';
-                showStatus(status, { Caption: 'Clean up', Text: 'Looking through the libraries for old backup files… This can take a few minutes on a big library.', State: 'InProgress' });
-                postJson('SubRemover/CleanBackups', {}).then(function (r) {
-                    findBtn.disabled = false;
-                    key = r.Key;
-                    showStatus(status, r.Status);
-                    confirmBtn.style.display = r.CanDelete ? '' : 'none';
-                    confirmBtn.disabled = false;
-                }, failed('Looking'));
+                files.textContent = '';
+                showStatus(status, { Caption: 'Clean up', Text: 'Looking through the libraries for old backup files…', State: 'InProgress' });
+                postJson('SubRemover/CleanBackups', {}).then(show, failed('Looking'));
             }
             function deleteThem() {
-                var typed = window.prompt('Delete these backup files for good? The videos stay as they are now, but can never be restored from these backups. Type Delete to confirm.', '');
+                var typed = window.prompt('Delete the backup files marked 🗑 in the list for good? The videos stay as they are now, but can never be restored from these backups. Type Delete to confirm.', '');
                 if (typed === null) return;
                 if (typed.trim().toLowerCase() !== 'delete') {
                     showStatus(status, { Caption: 'Clean up', Text: 'Nothing deleted: type Delete to confirm.', State: 'Warning' });
@@ -519,22 +558,17 @@ define([], function () {
                 confirmBtn.disabled = true;
                 findBtn.disabled = true;
                 showStatus(status, { Caption: 'Clean up', Text: 'Deleting…', State: 'InProgress' });
-                postJson('SubRemover/CleanBackups', { Key: key, Confirm: typed }).then(function (r) {
-                    findBtn.disabled = false;
-                    showStatus(status, r.Status);
-                    key = r.Key;
-                    confirmBtn.style.display = r.CanDelete ? '' : 'none';
-                    confirmBtn.disabled = false;
-                    el('srRestoreList').innerHTML = '';
-                    getJson('SubRemover/Page').then(function (p) { var c = el('srBackupCount'); if (c && p.BackupCount) c.textContent = p.BackupCount; });
-                }, failed('Deleting'));
+                postJson('SubRemover/CleanBackups', { Key: key, Confirm: typed }).then(show, failed('Deleting'));
             }
+            // A count from before this page was drawn, or a look that is still going.
+            getJson('SubRemover/CleanBackups').then(show, function () { });
             return h('div', {}, [
                 h('div', { class: 'sr-buttons' }, [
                     findBtn, confirmBtn,
-                    h('span', { class: 'sr-muted', text: 'Counts the backups that are past their time, and backup files left behind in the libraries. Nothing is deleted until you confirm.' })
+                    h('span', { class: 'sr-muted', text: 'Counts and lists the backups that are past their time, and backup files left behind in the libraries. Nothing is deleted until you confirm.' })
                 ]),
-                status
+                status,
+                files
             ]);
         }
 
