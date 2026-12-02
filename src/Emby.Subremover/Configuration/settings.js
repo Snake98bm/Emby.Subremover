@@ -477,7 +477,64 @@ define([], function () {
                     h('span', { class: 'sr-muted', text: 'Lists the files with a backup to choose from. Nothing is restored until you confirm.' })
                 ]),
                 status,
-                list
+                list,
+                cleanupWidget()
+            ]);
+        }
+
+        // Old backups are deleted by every run. This does it now, and also finds backup files in the libraries that
+        // are on no list (left behind by versions before 1.0.9). The first click only counts.
+        function cleanupWidget() {
+            var status = h('div', { class: 'sr-status', role: 'status' });
+            var confirmBtn = h('button', { type: 'button', class: 'sr-btn sr-danger', text: '🗑 Delete them', onclick: deleteThem });
+            confirmBtn.style.display = 'none';
+            var key = null;
+            var findBtn = h('button', { type: 'button', class: 'sr-btn', text: '🧹 Clean up old backup files…', onclick: find });
+            function failed(what) {
+                return function (err) {
+                    errorText(err).then(function (t) { showStatus(status, { Caption: 'Clean up', Text: what + ' failed: ' + t, State: 'Failed' }); });
+                    findBtn.disabled = false;
+                    confirmBtn.disabled = false;
+                };
+            }
+            function find() {
+                findBtn.disabled = true;
+                confirmBtn.style.display = 'none';
+                showStatus(status, { Caption: 'Clean up', Text: 'Looking through the libraries for old backup files… This can take a few minutes on a big library.', State: 'InProgress' });
+                postJson('SubRemover/CleanBackups', {}).then(function (r) {
+                    findBtn.disabled = false;
+                    key = r.Key;
+                    showStatus(status, r.Status);
+                    confirmBtn.style.display = r.CanDelete ? '' : 'none';
+                    confirmBtn.disabled = false;
+                }, failed('Looking'));
+            }
+            function deleteThem() {
+                var typed = window.prompt('Delete these backup files for good? The videos stay as they are now, but can never be restored from these backups. Type Delete to confirm.', '');
+                if (typed === null) return;
+                if (typed.trim().toLowerCase() !== 'delete') {
+                    showStatus(status, { Caption: 'Clean up', Text: 'Nothing deleted: type Delete to confirm.', State: 'Warning' });
+                    return;
+                }
+                confirmBtn.disabled = true;
+                findBtn.disabled = true;
+                showStatus(status, { Caption: 'Clean up', Text: 'Deleting…', State: 'InProgress' });
+                postJson('SubRemover/CleanBackups', { Key: key, Confirm: typed }).then(function (r) {
+                    findBtn.disabled = false;
+                    showStatus(status, r.Status);
+                    key = r.Key;
+                    confirmBtn.style.display = r.CanDelete ? '' : 'none';
+                    confirmBtn.disabled = false;
+                    el('srRestoreList').innerHTML = '';
+                    getJson('SubRemover/Page').then(function (p) { var c = el('srBackupCount'); if (c && p.BackupCount) c.textContent = p.BackupCount; });
+                }, failed('Deleting'));
+            }
+            return h('div', {}, [
+                h('div', { class: 'sr-buttons' }, [
+                    findBtn, confirmBtn,
+                    h('span', { class: 'sr-muted', text: 'Counts the backups that are past their time, and backup files left behind in the libraries. Nothing is deleted until you confirm.' })
+                ]),
+                status
             ]);
         }
 

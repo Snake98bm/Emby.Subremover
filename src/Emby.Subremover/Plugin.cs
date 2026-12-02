@@ -556,17 +556,23 @@ namespace Emby.Subremover
                     var entry = state.Backups.FirstOrDefault(b => string.Equals(b.BackupPath, backup.BackupPath, StringComparison.OrdinalIgnoreCase)
                                                                   && string.Equals(b.OriginalPath, backup.OriginalPath, StringComparison.OrdinalIgnoreCase));
                     if (entry == null) continue;
-                    try
+                    // Off the list only when the file is really gone: a backup that can't be reached right now stays.
+                    switch (Core.BackupCleanup.Remove(entry.BackupPath, out var why))
                     {
-                        if (File.Exists(entry.BackupPath)) { File.Delete(entry.BackupPath); deleted++; }
-                        else gone++;
-                        state.Backups.Remove(entry);
-                        log.Info("SubRemover: deleted the backup {0} of {1} (asked for on the restore list)", entry.BackupPath, entry.OriginalPath);
-                    }
-                    catch (Exception ex)
-                    {
-                        failed++;
-                        log.Error("SubRemover: couldn't delete the backup {0}: {1}", entry.BackupPath, ex.Message);
+                        case Core.BackupCleanup.Result.Deleted:
+                            deleted++;
+                            state.Backups.Remove(entry);
+                            log.Info("SubRemover: deleted the backup {0} of {1} (asked for on the restore list)", entry.BackupPath, entry.OriginalPath);
+                            break;
+                        case Core.BackupCleanup.Result.AlreadyGone:
+                            gone++;
+                            state.Backups.Remove(entry);
+                            log.Info("SubRemover: the backup {0} of {1} was already gone; taken off the restore list", entry.BackupPath, entry.OriginalPath);
+                            break;
+                        default:
+                            failed++;
+                            log.Error("SubRemover: couldn't delete the backup {0}: {1}", entry.BackupPath, why);
+                            break;
                     }
                 }
                 _state.Save(state);
@@ -574,6 +580,105 @@ namespace Emby.Subremover
                            (gone > 0 ? $"; {gone} {(gone == 1 ? "was" : "were")} already gone and came off the list" : "") +
                            (failed > 0 ? $"; {failed} couldn't be deleted (see Emby's log)" : "") + ". Those files can't be restored now.";
                 return new StatusItem(RestoreCaption, text, failed > 0 ? ItemStatus.Warning : ItemStatus.Succeeded);
+            }
+            finally
+            {
+                TaskGate.Exit();
+            }
+        }
+
+        public const string CleanupCaption = "Clean up";
+
+        internal class CleanupPlan
+        {
+            public List<BackupEntry> Old = new List<BackupEntry>();
+            public long OldBytes;
+            public List<Core.BackupCleanup.Orphan> Orphans = new List<Core.BackupCleanup.Orphan>();
+            public int Unreadable;
+
+            public List<Core.BackupCleanup.Orphan> Deletable => Orphans.Where(o => o.CanDelete).ToList();
+            public List<Core.BackupCleanup.Orphan> OnlyCopies => Orphans.Where(o => !o.CanDelete).ToList();
+            public bool Anything => Old.Count > 0 || Deletable.Count > 0;
+
+            /// <summary>Changes when what would be deleted changes: Delete only works on the list that was shown.</summary>
+            public string Key => Old.Count + "-" + OldBytes + "-" + Deletable.Count + "-" + Deletable.Sum(o => o.Bytes);
+
+            public string Describe(PluginOptions options)
+            {
+                var parts = new List<string>();
+                parts.Add(Old.Count == 0
+                    ? "No backup on the restore list is past its time"
+                    : $"{Count(Old.Count, "backup")} on the restore list {(Old.Count == 1 ? "is" : "are")} past {(Old.Count == 1 ? "its" : "their")} time ({Core.BackupCleanup.Size(OldBytes)})");
+                var deletable = Deletable;
+                parts.Add(deletable.Count == 0
+                    ? "no left-behind backup files were found in the libraries"
+                    : $"{Count(deletable.Count, "backup file")} on no list {(deletable.Count == 1 ? "was" : "were")} found in the libraries ({Core.BackupCleanup.Size(deletable.Sum(o => o.Bytes))})");
+                var text = string.Join("; ", parts) + ".";
+                var only = OnlyCopies;
+                if (only.Count > 0)
+                    text += $" {Count(only.Count, "more backup file")} on no list {(only.Count == 1 ? "is" : "are")} kept: the video next to {(only.Count == 1 ? "it" : "them")} is missing, so {(only.Count == 1 ? "it" : "they")} may be the only copy (first: {only[0].Path}).";
+                if (Unreadable > 0) text += $" {Count(Unreadable, "folder")} couldn't be read and {(Unreadable == 1 ? "was" : "were")} skipped.";
+                return text;
+            }
+
+            private static string Count(int n, string noun) => n + " " + noun + (n == 1 ? "" : "s");
+        }
+
+        /// <summary>What "Clean up old backup files" would delete: the listed backups past their time, and backup files
+        /// in the libraries that are on no list (left behind by versions before 1.0.9).</summary>
+        internal CleanupPlan PlanCleanup(SubremoverState state, PluginOptions options)
+        {
+            var plan = new CleanupPlan { Old = ScheduledTasks.RemoveSubtitlesTask.OldBackups(options, state, DateTime.UtcNow) };
+            foreach (var entry in plan.Old)
+            {
+                try { plan.OldBytes += new FileInfo(entry.BackupPath).Length; } catch (Exception) { }
+            }
+            var roots = _libraryManager.GetVirtualFolders().SelectMany(f => f.Locations ?? Array.Empty<string>()).ToList();
+            plan.Orphans = Core.BackupCleanup.FindOrphans(roots, state.Backups.Select(b => b.BackupPath), out plan.Unreadable);
+            return plan;
+        }
+
+        /// <param name="key">Null: only look and say what would be deleted. Else the key of the plan that was shown.</param>
+        internal (StatusItem Status, string Key, bool CanDelete) CleanUpBackups(string key)
+        {
+            var options = Options;
+            if (key == null)
+            {
+                var found = PlanCleanup(_state.Load(), options);
+                return (new StatusItem(CleanupCaption, found.Describe(options) + (found.Anything ? " Nothing is deleted yet." : ""),
+                    found.Anything ? ItemStatus.Warning : ItemStatus.Succeeded), found.Key, found.Anything);
+            }
+            if (!TaskGate.TryEnter())
+                return (new StatusItem(CleanupCaption, "Nothing deleted: another SubRemover task is going. Try again when it has finished.", ItemStatus.Warning), null, false);
+            try
+            {
+                var state = _state.Load();
+                var plan = PlanCleanup(state, options);
+                if (plan.Key != key)
+                    return (new StatusItem(CleanupCaption, "Nothing deleted: the backups changed since they were counted. " + plan.Describe(options), ItemStatus.Warning), plan.Key, plan.Anything);
+                var log = _applicationHost.Resolve<ILogManager>().GetLogger("SubRemover");
+                var old = ScheduledTasks.RemoveSubtitlesTask.CleanOldBackups(options, state, log, DateTime.UtcNow);
+                _state.Save(state);
+                int deleted = 0, failed = 0;
+                long bytes = old.Bytes;
+                foreach (var orphan in plan.Deletable)
+                {
+                    if (Core.BackupCleanup.Remove(orphan.Path, out var why) == Core.BackupCleanup.Result.Kept)
+                    {
+                        failed++;
+                        log.Error("SubRemover: couldn't delete the left-behind backup {0}: {1}", orphan.Path, why);
+                    }
+                    else
+                    {
+                        deleted++;
+                        bytes += orphan.Bytes;
+                        log.Info("SubRemover: deleted the left-behind backup {0} (on no list; asked for with 'Clean up old backup files')", orphan.Path);
+                    }
+                }
+                var text = $"Deleted {old.Deleted + deleted} backup file{(old.Deleted + deleted == 1 ? "" : "s")} ({Core.BackupCleanup.Size(bytes)})" +
+                           (old.Gone > 0 ? $"; {old.Gone} already gone came off the list" : "") +
+                           (old.Kept + failed > 0 ? $"; {old.Kept + failed} couldn't be deleted (see Emby's log) and will be tried again" : "") + ".";
+                return (new StatusItem(CleanupCaption, text, old.Kept + failed > 0 ? ItemStatus.Warning : ItemStatus.Succeeded), null, false);
             }
             finally
             {

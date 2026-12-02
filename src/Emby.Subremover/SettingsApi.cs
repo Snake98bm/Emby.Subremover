@@ -132,6 +132,24 @@ namespace Emby.Subremover
         public string Confirm { get; set; }
     }
 
+    [Route("/SubRemover/CleanBackups", "POST", Summary = "Counts, or deletes, old and left-behind backup files", IsHidden = true)]
+    [Authenticated(Roles = "Admin")]
+    public class CleanBackups : IReturn<CleanBackupsDto>
+    {
+        /// <summary>Empty: only count. Else the Key of the count that was shown, to delete exactly that.</summary>
+        public string Key { get; set; }
+
+        /// <summary>With Key: must be "delete" (any capitals).</summary>
+        public string Confirm { get; set; }
+    }
+
+    public class CleanBackupsDto
+    {
+        public StatusDto Status { get; set; }
+        public string Key { get; set; }
+        public bool CanDelete { get; set; }
+    }
+
     [Route("/SubRemover/LogView", "GET", Summary = "One run log, for the Logs tab", IsHidden = true)]
     [Authenticated(Roles = "Admin")]
     public class GetLogView : IReturn<LogViewDto>
@@ -500,6 +518,16 @@ namespace Emby.Subremover
             var chosen = Plugin.SelectedBackups(backups, ParseIndexes(request.Indexes));
             if (chosen.Count == 0) return Warning("Nothing deleted: no backup was selected.");
             return StatusDto.From(plugin.DeleteBackups(chosen));
+        }
+
+        // Counting changes nothing. Deleting needs the key of the count that was shown, and the typed word.
+        public object Post(CleanBackups request)
+        {
+            var delete = !string.IsNullOrEmpty(request.Key);
+            if (delete && !Plugin.IsDeleteConfirmed(request.Confirm))
+                return new CleanBackupsDto { Status = Warning("Nothing deleted: type Delete to confirm.") };
+            var (status, key, canDelete) = Plugin.CleanUpBackups(delete ? request.Key : null);
+            return new CleanBackupsDto { Status = StatusDto.From(status), Key = key, CanDelete = canDelete };
         }
 
         public object Get(GetLogView request)
