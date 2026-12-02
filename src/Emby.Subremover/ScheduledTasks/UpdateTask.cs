@@ -37,7 +37,19 @@ namespace Emby.Subremover.ScheduledTasks
             _log = logManager?.GetLogger("SubRemover");
         }
 
-        public string Name => "Check for SubRemover updates";
+        internal const string BaseName = "Check for SubRemover updates";
+
+        /// <summary>
+        /// The task's name, with what it is waiting for while it waits to restart Emby, so the dashboard's Running Tasks
+        /// list says why the bar has stopped ("Check for SubRemover updates: v1.0.10 installed, waiting to restart Emby -
+        /// someone is watching"). Emby asks for the name each time it draws the list.
+        /// </summary>
+        public string Name => NameWith(Waiting);
+
+        internal static string NameWith(string waiting) => string.IsNullOrEmpty(waiting) ? BaseName : BaseName + ": " + waiting;
+
+        /// <summary>What the task is waiting for, for its name; null when it isn't waiting.</summary>
+        internal static volatile string Waiting;
         public string Key => "SubremoverCheckForUpdates";
         public string Description => "Checks GitHub for a newer SubRemover release and, when 'Install updates automatically' is on, installs it. It starts working when Emby restarts.";
         public string Category => "SubRemover";
@@ -74,6 +86,7 @@ namespace Emby.Subremover.ScheduledTasks
             finally
             {
                 Live = null;
+                Waiting = null;
             }
         }
 
@@ -104,6 +117,7 @@ namespace Emby.Subremover.ScheduledTasks
                 {
                     waitedForOtherUpdate = true;
                     Live = $"v{version} is installed. Another plugin is checking for its own update; restarting Emby in a minute…";
+                    Waiting = $"v{version} installed, restarting Emby in a minute (another plugin is checking for its update)";
                     await Task.Delay(OtherUpdateWait, cancellationToken).ConfigureAwait(false);
                     continue;
                 }
@@ -113,6 +127,7 @@ namespace Emby.Subremover.ScheduledTasks
                     return;
                 }
                 Live = $"v{version} is installed. Waiting to restart Emby: {busy}…";
+                Waiting = $"v{version} installed, waiting to restart Emby - {busy}";
                 await Task.Delay(RestartWaitStep, cancellationToken).ConfigureAwait(false);
             }
 
@@ -122,6 +137,7 @@ namespace Emby.Subremover.ScheduledTasks
             store.Save(state);
             _log.Info("SubRemover: restarting Emby to start using v{0}", version);
             Live = $"Restarting Emby to start using v{version}…";
+            Waiting = $"v{version} installed, restarting Emby";
             _host.Restart();
         }
 
