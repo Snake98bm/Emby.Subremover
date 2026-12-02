@@ -147,6 +147,9 @@ namespace Emby.Subremover
 
         /// <summary>With Key: must be "delete" (any capitals).</summary>
         public string Confirm { get; set; }
+
+        /// <summary>With Key: the ticked backup files' paths, one per line, as the list showed them. Left out: every file marked to delete.</summary>
+        public string Paths { get; set; }
     }
 
     public class CleanBackupsDto
@@ -548,7 +551,9 @@ namespace Emby.Subremover
             var delete = !string.IsNullOrEmpty(request.Key);
             if (delete && !Plugin.IsDeleteConfirmed(request.Confirm))
                 return new CleanBackupsDto { Status = Warning("Nothing deleted: type Delete to confirm.") };
-            return CleanBackupsDto.From(delete ? Plugin.StartCleanupDelete(request.Key) : Plugin.StartCleanupLook());
+            var ticked = request.Paths == null ? null
+                : request.Paths.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).Select(p => p.Trim()).Where(p => p.Length > 0).ToList();
+            return CleanBackupsDto.From(delete ? Plugin.StartCleanupDelete(request.Key, ticked) : Plugin.StartCleanupLook());
         }
 
         public object Get(GetLogView request)

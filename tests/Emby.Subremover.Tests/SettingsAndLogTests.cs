@@ -37,7 +37,7 @@ public sealed class SettingsAndLogTests : IDisposable
     {
         // Local builds carry an alpha number ("0.6.9-alpha.3"); releases don't. The build metadata after '+' is left out.
         var version = typeof(Plugin).Assembly.GetName().Version!;
-        Assert.Matches($@"^SubRemover v{version.Major}\.{version.Minor}\.{version.Build}(-alpha\.\d+)?$", new PluginOptions().EditorTitle);
+        Assert.Matches($@"^SubRemover v{version.Major}\.{version.Minor}\.{version.Build}(-alpha\.\d+|-beta\.\d+ \(beta\))?$", new PluginOptions().EditorTitle);
     }
 
     [Fact]
