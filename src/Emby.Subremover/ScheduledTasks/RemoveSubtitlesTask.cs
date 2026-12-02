@@ -587,11 +587,13 @@ namespace Emby.Subremover.ScheduledTasks
         /// (deleted now, or its folder's listing confirms it isn't there); otherwise it stays and is tried again next
         /// time. The caller saves the state.
         /// </summary>
-        internal static OldBackupResult CleanOldBackups(PluginOptions options, SubremoverState state, ILogger log, DateTime now)
+        /// <param name="only">When given, only the old backups it says yes to (the ones ticked on the clean-up list).</param>
+        internal static OldBackupResult CleanOldBackups(PluginOptions options, SubremoverState state, ILogger log, DateTime now, Func<BackupEntry, bool> only = null)
         {
             var result = new OldBackupResult();
             foreach (var entry in OldBackups(options, state, now))
             {
+                if (only != null && !only(entry)) continue;
                 long bytes = 0;
                 try { bytes = new FileInfo(entry.BackupPath).Length; } catch (Exception) { }
                 var days = SubtitleAdFiles.IsSubtitleBackup(entry) ? options.SubtitleBackupRetentionDays : options.BackupRetentionDays;
