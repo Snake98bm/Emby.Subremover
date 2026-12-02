@@ -132,7 +132,13 @@ namespace Emby.Subremover
         public string Confirm { get; set; }
     }
 
-    [Route("/SubRemover/CleanBackups", "POST", Summary = "Counts, or deletes, old and left-behind backup files", IsHidden = true)]
+    [Route("/SubRemover/CleanBackups", "GET", Summary = "How the count or delete of old backup files is going, and its last result", IsHidden = true)]
+    [Authenticated(Roles = "Admin")]
+    public class GetCleanBackups : IReturn<CleanBackupsDto>
+    {
+    }
+
+    [Route("/SubRemover/CleanBackups", "POST", Summary = "Starts counting, or deleting, old and left-behind backup files", IsHidden = true)]
     [Authenticated(Roles = "Admin")]
     public class CleanBackups : IReturn<CleanBackupsDto>
     {
@@ -148,6 +154,19 @@ namespace Emby.Subremover
         public StatusDto Status { get; set; }
         public string Key { get; set; }
         public bool CanDelete { get; set; }
+
+        /// <summary>True: still looking or deleting; ask again with GET.</summary>
+        public bool Running { get; set; }
+        public bool Deleted { get; set; }
+
+        /// <summary>The files the count is about.</summary>
+        public List<Plugin.CleanupFile> Files { get; set; }
+
+        internal static CleanBackupsDto From(Plugin.CleanupView v) => new CleanBackupsDto
+        {
+            Status = v.Status == null ? null : StatusDto.From(v.Status), Key = v.Key, CanDelete = v.CanDelete,
+            Running = v.Running, Deleted = v.Deleted, Files = v.Files
+        };
     }
 
     [Route("/SubRemover/LogView", "GET", Summary = "One run log, for the Logs tab", IsHidden = true)]
@@ -520,14 +539,16 @@ namespace Emby.Subremover
             return StatusDto.From(plugin.DeleteBackups(chosen));
         }
 
+        public object Get(GetCleanBackups request) => CleanBackupsDto.From(Plugin.CleanupState());
+
         // Counting changes nothing. Deleting needs the key of the count that was shown, and the typed word.
+        // Both are done off the request: the answer says "going", and GET says how it ended.
         public object Post(CleanBackups request)
         {
             var delete = !string.IsNullOrEmpty(request.Key);
             if (delete && !Plugin.IsDeleteConfirmed(request.Confirm))
                 return new CleanBackupsDto { Status = Warning("Nothing deleted: type Delete to confirm.") };
-            var (status, key, canDelete) = Plugin.CleanUpBackups(delete ? request.Key : null);
-            return new CleanBackupsDto { Status = StatusDto.From(status), Key = key, CanDelete = canDelete };
+            return CleanBackupsDto.From(delete ? Plugin.StartCleanupDelete(request.Key) : Plugin.StartCleanupLook());
         }
 
         public object Get(GetLogView request)

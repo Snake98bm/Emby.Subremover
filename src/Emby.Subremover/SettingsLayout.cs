@@ -74,6 +74,7 @@ namespace Emby.Subremover
                     F(nameof(PluginOptions.RestartForUpdate)),
                     H("Advanced"),
                     F(nameof(PluginOptions.VideosAtOnce)),
+                    F(nameof(PluginOptions.KeepLogDays)),
                     F(nameof(PluginOptions.ShowInSidebar)),
                     F(nameof(PluginOptions.ReprocessAll))
                 }
