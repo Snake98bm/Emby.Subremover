@@ -126,6 +126,11 @@ namespace Emby.Subremover.ScheduledTasks
                 _store.Save(state);
             }
 
+            // Also at the start: a run that is stopped or fails never reaches the clean-up at its end, and old backups
+            // then pile up for as long as no run finishes.
+            try { CleanOldBackups(options, state); }
+            catch (Exception ex) { _log.ErrorException("SubRemover: cleaning up old backups failed", ex); }
+
             if (recheckAll && !options.DryRun)
             {
                 _log.Info("SubRemover: 'Re-check every video' is on - clearing the processed and restored lists");
@@ -553,37 +558,63 @@ namespace Emby.Subremover.ScheduledTasks
 
         private void CleanOldBackups(PluginOptions options, SubremoverState state)
         {
-            // Subtitle-file backups (ads removed) have their own, usually longer, time: they're tiny.
-            int DaysFor(BackupEntry b) => SubtitleAdFiles.IsSubtitleBackup(b) ? options.SubtitleBackupRetentionDays : options.BackupRetentionDays;
-            var now = DateTime.UtcNow;
-            var old = state.Backups.Where(b => DaysFor(b) > 0 && b.CreatedUtc < now.AddDays(-DaysFor(b))).ToList();
-            if (old.Count == 0) return;
-
-            foreach (var entry in old)
+            if (options.DryRun)
             {
-                if (options.DryRun)
-                {
+                foreach (var entry in OldBackups(options, state, DateTime.UtcNow))
                     _log.Info("SubRemover [TEST MODE]: would delete old backup {0}", entry.BackupPath);
-                    continue;
-                }
-                try
+                return;
+            }
+            var result = CleanOldBackups(options, state, _log, DateTime.UtcNow);
+            if (result.Deleted + result.Gone > 0) _store.Save(state);
+        }
+
+        internal struct OldBackupResult
+        {
+            public int Deleted, Gone, Kept;
+            public long Bytes;
+        }
+
+        /// <summary>The backups past their "Delete backups older than (days)". Subtitle-file backups have their own,
+        /// usually longer, time: they're tiny.</summary>
+        internal static List<BackupEntry> OldBackups(PluginOptions options, SubremoverState state, DateTime now)
+        {
+            int DaysFor(BackupEntry b) => SubtitleAdFiles.IsSubtitleBackup(b) ? options.SubtitleBackupRetentionDays : options.BackupRetentionDays;
+            return state.Backups.Where(b => DaysFor(b) > 0 && b.CreatedUtc < now.AddDays(-DaysFor(b))).ToList();
+        }
+
+        /// <summary>
+        /// Deletes the backups that are past their time. A backup only comes off the list when its file is really gone
+        /// (deleted now, or its folder's listing confirms it isn't there); otherwise it stays and is tried again next
+        /// time. The caller saves the state.
+        /// </summary>
+        internal static OldBackupResult CleanOldBackups(PluginOptions options, SubremoverState state, ILogger log, DateTime now)
+        {
+            var result = new OldBackupResult();
+            foreach (var entry in OldBackups(options, state, now))
+            {
+                long bytes = 0;
+                try { bytes = new FileInfo(entry.BackupPath).Length; } catch (Exception) { }
+                var days = SubtitleAdFiles.IsSubtitleBackup(entry) ? options.SubtitleBackupRetentionDays : options.BackupRetentionDays;
+                switch (BackupCleanup.Remove(entry.BackupPath, out var why))
                 {
-                    if (File.Exists(entry.BackupPath)) File.Delete(entry.BackupPath);
-                    else if (Storage.MayBeOffline(entry.BackupPath))
-                    {
-                        // Out of reach is not gone: forgetting it now would leave the file behind for good.
-                        _log.Debug("SubRemover: old backup {0} can't be reached right now; trying again next run", entry.BackupPath);
-                        continue;
-                    }
-                    state.Backups.Remove(entry);
-                    _log.Info("SubRemover: deleted backup older than {0} days: {1}", DaysFor(entry), entry.BackupPath);
-                }
-                catch (Exception ex)
-                {
-                    _log.ErrorException("SubRemover: could not delete old backup {0}", ex, entry.BackupPath);
+                    case BackupCleanup.Result.Deleted:
+                        state.Backups.Remove(entry);
+                        result.Deleted++;
+                        result.Bytes += bytes;
+                        log.Info("SubRemover: deleted backup older than {0} days: {1}", days, entry.BackupPath);
+                        break;
+                    case BackupCleanup.Result.AlreadyGone:
+                        state.Backups.Remove(entry);
+                        result.Gone++;
+                        log.Info("SubRemover: backup older than {0} days was already gone, taken off the list: {1}", days, entry.BackupPath);
+                        break;
+                    default:
+                        result.Kept++;
+                        log.Warn("SubRemover: could not delete old backup {0} ({1}); it stays on the list and is tried again next run", entry.BackupPath, why);
+                        break;
                 }
             }
-            if (!options.DryRun) _store.Save(state);
+            return result;
         }
     }
 }

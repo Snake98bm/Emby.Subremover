@@ -308,9 +308,13 @@ namespace Emby.Subremover
             (SettingsTabId.Backups, "Delete backups older than (days)",
                 "Refers to the backups of original videos that 'Backup of the original file' makes before SubRemover changes a " +
                 "video: 'movie.mkv.subremover.bak' next to it, or the copy in the backup folder. Age counts from when the backup " +
-                "was made. At the end of each run, backups older than this are deleted and drop off 'Restore originals from " +
-                "backups', so those videos can no longer be put back. Test mode only logs what it would delete. 0 keeps them " +
-                "forever. Subtitle-file backups have their own setting below."),
+                "was made. At the start and at the end of each run, backups older than this are deleted and drop off 'Restore " +
+                "originals from backups', so those videos can no longer be put back. A backup that can't be deleted or reached " +
+                "stays on the list and is tried again. Test mode only logs what it would delete. 0 keeps them forever. " +
+                "Subtitle-file backups have their own setting below. 'Clean up old backup files' does this now and also finds " +
+                "backup files in the libraries that are on no list (left behind by versions before 1.0.9); it counts first " +
+                "and deletes only after you confirm. A left-behind backup whose video is missing is never deleted: it may be " +
+                "the only copy."),
             (SettingsTabId.Backups, "Delete subtitle file backups older than (days)",
                 "Backups of .srt files that had ads taken out, were moved to fix their timing or were deleted as an out-of-sync copy ('Movie.en.srt.subremover.bak' next to it, or in the backup folder). " +
                 "They're a few dozen KB each, so they can be kept much longer than video backups. 0 keeps them forever."),
