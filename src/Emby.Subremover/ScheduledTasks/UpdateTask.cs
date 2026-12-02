@@ -27,6 +27,7 @@ namespace Emby.Subremover.ScheduledTasks
         // How long a restart waits for playback and other tasks to finish, and how often it looks.
         internal static readonly TimeSpan RestartWaitLimit = TimeSpan.FromHours(4);
         internal static readonly TimeSpan RestartWaitStep = TimeSpan.FromMinutes(5);
+        internal static readonly TimeSpan OtherUpdateWait = TimeSpan.FromMinutes(1);
 
         public UpdateTask(IApplicationHost host, ISessionManager sessions, ITaskManager tasks, ILogManager logManager)
         {
@@ -85,6 +86,7 @@ namespace Emby.Subremover.ScheduledTasks
             }
 
             var waitUntil = DateTime.UtcNow + RestartWaitLimit;
+            var waitedForOtherUpdate = false;
             while (true)
             {
                 // The setting can be turned off while this waits.
@@ -95,8 +97,16 @@ namespace Emby.Subremover.ScheduledTasks
                     return;
                 }
 
-                var busy = WhatsBusy();
-                if (busy == null) break;
+                var busy = WhatsBusy(out var otherUpdateCheck);
+                var step = RestartRules.Next(busy, otherUpdateCheck, waitedForOtherUpdate);
+                if (step == RestartStep.Restart) break;
+                if (step == RestartStep.WaitForOtherUpdate)
+                {
+                    waitedForOtherUpdate = true;
+                    Live = $"v{version} is installed. Another plugin is checking for its own update; restarting Emby in a minute…";
+                    await Task.Delay(OtherUpdateWait, cancellationToken).ConfigureAwait(false);
+                    continue;
+                }
                 if (DateTime.UtcNow >= waitUntil)
                 {
                     _log.Info("SubRemover: v{0} is installed; Emby wasn't restarted because {1}. It starts working at the next restart", version, busy);
@@ -116,15 +126,20 @@ namespace Emby.Subremover.ScheduledTasks
         }
 
         /// <summary>Why Emby shouldn't restart now, or null.</summary>
-        private string WhatsBusy()
+        private string WhatsBusy(out bool otherUpdateCheck)
         {
+            // Another plugin's update check (SubFinder's) may be waiting for a quiet moment itself: counted as a running
+            // task, each would wait for the other and Emby would restart hours late.
+            var (otherTasks, updateChecks) = RestartRules.Sort(_tasks.ScheduledTasks
+                .Where(w => w.State != TaskState.Idle && !(w.ScheduledTask is UpdateTask))
+                .Select(w => w.ScheduledTask?.Key));
+            otherUpdateCheck = updateChecks;
             if (TaskGate.IsBusy) return "another SubRemover task is running";
             // New videos waiting for their run are only remembered until Emby stops.
             if (Plugin.Instance?.NewVideos.Count > 0) return "new videos are waiting for their run";
             var playing = _sessions.Sessions.Count(s => s.NowPlayingItem != null);
             if (playing > 0) return playing == 1 ? "someone is watching" : playing + " people are watching";
-            if (_tasks.ScheduledTasks.Any(w => w.State != TaskState.Idle && !(w.ScheduledTask is UpdateTask)))
-                return "other scheduled tasks are running";
+            if (otherTasks) return "other scheduled tasks are running";
             if (IsRecording()) return "a Live TV recording is in progress";
             return null;
         }

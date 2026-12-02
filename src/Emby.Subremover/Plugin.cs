@@ -525,7 +525,7 @@ namespace Emby.Subremover
         // New videos Emby added, handed over by NewVideoWatcher: the next run checks only these.
         internal PendingVideos NewVideos { get; } = new PendingVideos();
 
-        // The videos selected on the restore list, for the restore task to take instead of the path filter.
+        // The backups selected on the restore list (their backup paths), for the restore task to take instead of the path filter.
         private List<string> _pendingRestore;
 
         internal List<string> TakePendingRestore() => System.Threading.Interlocked.Exchange(ref _pendingRestore, null);
@@ -533,7 +533,7 @@ namespace Emby.Subremover
         /// <returns>The status line to show under the Restore button.</returns>
         internal StatusItem StartRestore(IList<BackupEntry> chosen)
         {
-            _pendingRestore = chosen.Select(b => b.OriginalPath).ToList();
+            _pendingRestore = chosen.Select(b => b.BackupPath).ToList();
             _applicationHost.Resolve<ITaskManager>().QueueIfNotRunning<RestoreBackupsTask>();
             return new StatusItem(RestoreCaption,
                 $"Restoring {chosen.Count} video{(chosen.Count == 1 ? "" : "s")}, started at {DateTime.Now:HH:mm}. Its log is on the Logs tab.", ItemStatus.InProgress);

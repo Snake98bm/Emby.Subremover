@@ -120,6 +120,7 @@ namespace Emby.Subremover.ScheduledTasks
             var state = _store.Load();
             if (state.InProgress != null)
             {
+                if (Leftovers.PutBackOriginal(state.InProgress)) _log.Warn("SubRemover: put the original of {0} back; an interrupted run had set it aside", state.InProgress);
                 foreach (var file in Leftovers.Clean(state.InProgress)) _log.Info("SubRemover: deleted leftover {0} from an interrupted run", file);
                 state.InProgress = null;
                 _store.Save(state);
@@ -280,7 +281,7 @@ namespace Emby.Subremover.ScheduledTasks
                     while (ahead.Count > 0)
                     {
                         cancellationToken.ThrowIfCancellationRequested();
-                        progress.Report(100.0 * (checkedBefore + position) / Math.Max(1, total));
+                        progress.Report(PercentDone(checkedBefore + position, total, changes, limit));
                         var (item, check) = ahead.Dequeue();
                         position++;
 
@@ -356,6 +357,7 @@ namespace Emby.Subremover.ScheduledTasks
                 AlreadyDone = counts[Outcome.AlreadyDone],
                 Failed = counts[Outcome.Failed],
                 Skipped = counts[Outcome.SkippedAfterFailures],
+                NoSpace = counts[Outcome.NoSpace],
                 LogFile = runLog.FileName
             };
             _store.Save(state);
@@ -364,7 +366,25 @@ namespace Emby.Subremover.ScheduledTasks
             runLog.Summary("SubRemover finished: {0} changed, {1} would change (test mode), {2} nothing to do, {3} already done, {4} failed, {5} skipped after failing before (Errors tab). Details: {6}",
                 counts[Outcome.Changed], counts[Outcome.WouldChange], counts[Outcome.NothingToDo], counts[Outcome.AlreadyDone], counts[Outcome.Failed],
                 counts[Outcome.SkippedAfterFailures], runLog.FileName);
+            if (counts[Outcome.NoSpace] > 0)
+                runLog.Summary("SubRemover: {0} video{1} left unchanged because there wasn't enough free disk space to rewrite {2}. Free some space; the next run tries again.",
+                    counts[Outcome.NoSpace], counts[Outcome.NoSpace] == 1 ? " was" : "s were", counts[Outcome.NoSpace] == 1 ? "it" : "them");
             _log.Info(processor.Totals.Describe(options.DryRun));
+        }
+
+        /// <summary>
+        /// How far this run is, for "Running – N% done". A run with "Videos to change per run" ends when that many are
+        /// changed, long before every video is checked: its progress is the share of that limit, not the share of all
+        /// videos (which stood at a few percent for the whole run). Whichever is further counts, so the number never
+        /// goes back while videos done earlier are passed over.
+        /// </summary>
+        /// <param name="checkedSoFar">Videos checked, with those an interrupted run had already checked.</param>
+        /// <param name="limit">Videos the run may change; 0 for no limit.</param>
+        internal static double PercentDone(int checkedSoFar, int total, int changes, int limit)
+        {
+            var ofAll = 100.0 * checkedSoFar / Math.Max(1, total);
+            var ofLimit = limit > 0 ? 100.0 * changes / limit : 0;
+            return Math.Max(0, Math.Min(100, Math.Max(ofAll, ofLimit)));
         }
 
         /// <returns>How many videos a run may change; 0 is no limit. A run for new videos does all of them.</returns>
@@ -549,6 +569,12 @@ namespace Emby.Subremover.ScheduledTasks
                 try
                 {
                     if (File.Exists(entry.BackupPath)) File.Delete(entry.BackupPath);
+                    else if (Storage.MayBeOffline(entry.BackupPath))
+                    {
+                        // Out of reach is not gone: forgetting it now would leave the file behind for good.
+                        _log.Debug("SubRemover: old backup {0} can't be reached right now; trying again next run", entry.BackupPath);
+                        continue;
+                    }
                     state.Backups.Remove(entry);
                     _log.Info("SubRemover: deleted backup older than {0} days: {1}", DaysFor(entry), entry.BackupPath);
                 }

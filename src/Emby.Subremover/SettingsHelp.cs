@@ -298,7 +298,11 @@ namespace Emby.Subremover
                 "To keep it manual, leave SubRemover OCR unticked under Subtitle downloaders in your library settings."),
             (SettingsTabId.Backups, "Backup of the original file",
                 "Next to original saves 'movie.mkv.subremover.bak' beside the video (Emby ignores it). Backup folder copies originals to " +
-                "the folder you choose. None deletes the original, which isn't recommended: without a backup a change can't be undone."),
+                "the folder you choose. None deletes the original, which isn't recommended: without a backup a change can't be undone. " +
+                "A video has one backup, of its true original; later changes keep it. If you replace a video with a new copy of the same " +
+                "name, the new copy gets its own backup, and the earlier backup is renamed ('.older-' and the date) and stays on the " +
+                "restore list, marked as the backup of an earlier file. Before a video is rewritten, SubRemover checks that there is " +
+                "room for the new file (and for the backup copy); a video without room is left unchanged and tried again next run."),
             (SettingsTabId.Backups, "Backup folder",
                 "Where originals are copied when 'Backup of the original file' is Backup folder."),
             (SettingsTabId.Backups, "Delete backups older than (days)",

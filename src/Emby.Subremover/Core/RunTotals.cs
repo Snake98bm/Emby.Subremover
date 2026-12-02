@@ -29,6 +29,14 @@ namespace Emby.Subremover.Core
                 p.SetValue(this, p.GetValue(other));
         }
 
+        /// <summary>Adds another tally to this one.</summary>
+        public void Add(RunTotals other)
+        {
+            if (other == null) return;
+            foreach (var p in typeof(RunTotals).GetProperties().Where(p => p.CanWrite && p.PropertyType == typeof(int)))
+                p.SetValue(this, (int)p.GetValue(this) + (int)p.GetValue(other));
+        }
+
         /// <summary>Test mode: counts what the plan would do. Extracted files that already exist aren't written again.</summary>
         public void AddPlan(SubtitlePlan plan)
         {

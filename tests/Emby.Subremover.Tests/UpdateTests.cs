@@ -247,7 +247,7 @@ public class UpdateTests : IDisposable
         File.WriteAllText(junk, "not a dll");
         var release = ReleaseOf(BuiltVersion);
         release.assets[0].size = 0;
-        release.assets[0].digest = null;
+        release.assets[0].digest = Sha256(junk);
         var (updater, store, target) = Make(new FakeSource { Release = release, FileToServe = junk }, Older.ToString());
 
         Assert.Equal(UpdateOutcome.Failed, await updater.Run(true, false, null, CancellationToken.None));

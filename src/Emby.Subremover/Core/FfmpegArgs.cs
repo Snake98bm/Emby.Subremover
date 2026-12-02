@@ -106,7 +106,8 @@ namespace Emby.Subremover.Core
 
         // graphicsub2text exists only in Emby's ffmpeg build. The tessdata path is relative to the process working
         // directory because a Windows drive colon would need double escaping inside a filter graph.
-        public static IList<string> Ocr(string input, int streamIndex, string tesseractLanguage, string output, string tessdataFolder = "tessdata") => new List<string>
+        public static IList<string> Ocr(string input, int streamIndex, string tesseractLanguage, string output, string tessdataFolder = "tessdata") =>
+            !Tessdata.IsLanguageName(tesseractLanguage) ? throw new System.ArgumentException("Not a Tesseract language: " + tesseractLanguage) : new List<string>
         {
             "-hide_banner", "-nostdin", "-v", "error", "-y", "-i", input,
             "-filter_complex",

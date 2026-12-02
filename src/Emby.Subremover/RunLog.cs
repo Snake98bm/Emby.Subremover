@@ -167,9 +167,16 @@ namespace Emby.Subremover
             }
         }
 
+        /// <summary>"subremover-20261201-140000.txt" is a "subremover" log; "subremover-restore-20261201-140000.txt" is not.</summary>
+        internal static bool IsOfKind(string fileName, string prefix) =>
+            fileName.Length > prefix.Length + 1 && fileName.StartsWith(prefix + "-", StringComparison.OrdinalIgnoreCase) && char.IsDigit(fileName[prefix.Length + 1]);
+
         internal static void DeleteOldFiles(string directory, string prefix, int keep)
         {
+            // Only this kind of log: "subremover-*.txt" also matches "subremover-restore-..." and the other tasks' logs,
+            // which would take places among the run logs and, sorting after them, push run logs out first.
             var old = new DirectoryInfo(directory).GetFiles(prefix + "-*.txt")
+                .Where(f => IsOfKind(f.Name, prefix))
                 .OrderByDescending(f => f.Name, StringComparer.Ordinal)
                 .Skip(keep);
             foreach (var file in old)

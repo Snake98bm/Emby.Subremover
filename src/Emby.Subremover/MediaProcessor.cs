@@ -23,7 +23,10 @@ namespace Emby.Subremover
         Failed,
 
         /// <summary>Left alone: it failed "Stop trying a video after" runs in a row (Errors tab).</summary>
-        SkippedAfterFailures
+        SkippedAfterFailures,
+
+        /// <summary>Left alone for now: not enough free disk space to rewrite it. Not a failure of the video.</summary>
+        NoSpace
     }
 
     public class MediaProcessor
@@ -146,8 +149,11 @@ namespace Emby.Subremover
                 RemoveUnknownWrongTags = settings.RemoveUnknownWrongTags,
                 CheckEveryTextSubtitle = settings.CheckEveryTextSubtitle
             };
+            // Counted into the run's totals when the video takes its turn (Change), not now: videos are checked ahead,
+            // and one that the run never reaches (limit, stop) must not be counted.
+            var guessed = new RunTotals();
             if (rules.GuessUntagged || rules.FixWrongTags)
-                await GuessLanguages(path, before, settings, rules, ct).ConfigureAwait(false);
+                await GuessLanguages(path, before, settings, rules, guessed, ct).ConfigureAwait(false);
 
             var redoOlder = options.OcrExistingFile == ExistingOcrFile.RedoIfMadeByAnOlderOcr && _searchOcr != null;
             var searchRecords = redoOlder ? _searchOcr.Load() : new System.Collections.Generic.List<SearchOcrRecord>();
@@ -183,7 +189,7 @@ namespace Emby.Subremover
                 // come down now, while the video is still the original, so a later real run can't miss them.
                 var mode = options.ChangesSubtitleFiles ? HashMode.Download : HashMode.LogOnly;
                 var lookup = await _hashSubtitles.Lookup(item, languages, mode, ct, options.HashDownloadsPerDay).ConfigureAwait(false);
-                if (lookup.Check == HashCheck.TryLater) return Checked.Finished(Outcome.NothingToDo);
+                if (lookup.Check == HashCheck.TryLater) return new Checked { Outcome = Outcome.NothingToDo, Guessed = guessed };
                 if (lookup.Downloaded.Count > 0) plan = MakePlan();
             }
 
@@ -198,16 +204,12 @@ namespace Emby.Subremover
                         store.Save(state);
                     }
                 }
-                return Checked.Finished(Outcome.NothingToDo);
+                return new Checked { Outcome = Outcome.NothingToDo, Guessed = guessed };
             }
 
             LogPlan(path, plan, options.DryRun);
-            if (options.DryRun)
-            {
-                lock (Totals) Totals.AddPlan(plan);
-                return Checked.Finished(Outcome.WouldChange);
-            }
-            return new Checked { Item = item, Path = path, Before = before, Plan = plan };
+            if (options.DryRun) return new Checked { Outcome = Outcome.WouldChange, Plan = plan, Guessed = guessed };
+            return new Checked { Item = item, Path = path, Before = before, Plan = plan, Guessed = guessed };
         }
 
         /// <summary>
@@ -216,6 +218,12 @@ namespace Emby.Subremover
         /// </summary>
         public async Task<Outcome> Change(Checked video, PluginOptions options, SubremoverState state, StateStore store, CancellationToken ct)
         {
+            lock (Totals)
+            {
+                if (video.Guessed != null) Totals.Add(video.Guessed);
+                // Test mode: what the plan would do.
+                if (video.Outcome == Outcome.WouldChange && video.Plan != null) Totals.AddPlan(video.Plan);
+            }
             if (video.Outcome != null) return video.Outcome.Value;
             var path = video.Path;
 
@@ -256,6 +264,9 @@ namespace Emby.Subremover
             public ProbeResult Before { get; set; }
             public SubtitlePlan Plan { get; set; }
 
+            /// <summary>What reading the subtitle text found (languages guessed, wrong tags, SDH), for the run's totals.</summary>
+            public RunTotals Guessed { get; set; }
+
             public static Checked Finished(Outcome outcome) => new Checked { Outcome = outcome };
         }
 
@@ -277,7 +288,9 @@ namespace Emby.Subremover
         {
             lock (state)
             {
-                if (state.Backups.Any(b => string.Equals(b.OriginalPath, path, StringComparison.OrdinalIgnoreCase))) return false;
+                // A backup made before 1.0.8 has no record of the rewritten file: the video then counts as changed.
+                var stamp = MovedVideos.StampOrNull(path);
+                if (BackupLedger.For(state, path).Any(b => b.Result == null || BackupLedger.IsOurOutput(b, stamp))) return false;
             }
             return !File.Exists(path + ".audioremover.bak");
         }
@@ -285,6 +298,20 @@ namespace Emby.Subremover
         private async Task<Outcome> Apply(BaseItem item, string path, ProbeResult before, SubtitlePlan plan, PluginOptions options,
             SubremoverState state, StateStore store, CancellationToken ct)
         {
+            // Before anything is written: is there room for the new file (and the backup copy)? A full disk leaves the
+            // video alone until a later run; it doesn't count as a failure of the video.
+            if (plan.NeedsRemux)
+            {
+                bool keepsBackup;
+                lock (state) keepsBackup = BackupLedger.OriginalOf(state, path, MovedVideos.StampOrNull(path), File.Exists, out _) != null;
+                var noRoom = FreeSpace.ProblemFor(path, options.BackupMode, options.BackupFolder, keepsBackup);
+                if (noRoom != null)
+                {
+                    _log.Warn($"SubRemover: left {path} unchanged: {noRoom}. It is tried again in the next run.");
+                    return Outcome.NoSpace;
+                }
+            }
+
             // What was made next to the video, for the backup's note in the restore list.
             var made = new List<MadeFile>();
             foreach (var job in plan.Extract)
@@ -372,7 +399,7 @@ namespace Emby.Subremover
             return ocrFailed ? Outcome.Failed : Outcome.Changed;
         }
 
-        private async Task GuessLanguages(string path, ProbeResult probe, PlannerSettings settings, GuessRules rules, CancellationToken ct)
+        private async Task GuessLanguages(string path, ProbeResult probe, PlannerSettings settings, GuessRules rules, RunTotals found, CancellationToken ct)
         {
             var readings = await SubtitleLanguageGuessing.Run(_runner, path, probe, ct, rules, s => SubtitlePlanner.MightKeep(s, settings))
                 .ConfigureAwait(false);
@@ -384,19 +411,19 @@ namespace Emby.Subremover
                 var wrongTagOutcome = !rules.FixWrongTags
                     ? ". Left as tagged (Subtitles tagged with the wrong language: Leave them); only used to name its extracted file"
                     : guess.Language != null ? ". The tag is fixed" : r.Stream.RemoveAsWrongTag ? ". It gets no language and is removed" : ", so it gets no language";
-                if (guess.SdhReason != null) lock (Totals) Totals.SdhSpotted++;
+                if (guess.SdhReason != null) found.SdhSpotted++;
                 // One pre-built strings: paths may contain braces.
                 if (r.Tag == "und")
                 {
-                    if (guess.Language != null) lock (Totals) Totals.LanguagesGuessed++;
+                    if (guess.Language != null) found.LanguagesGuessed++;
                     _log.Info(guess.Language != null
                         ? $"SubRemover: {path} track #{r.Stream.index} has no language set; guessed {Languages.NameOf(guess.Language)} ({guess.Reason}){sdh}{onlyFiles}"
                         : $"SubRemover: {path} track #{r.Stream.index} has no language set and stays that way: {guess.Reason}{sdh}");
                 }
                 else if (r.WrongTag)
                 {
-                    lock (Totals) Totals.WrongTags++;
-                    if (rules.FixWrongTags) lock (Totals) Totals.WrongTagsFixed++;
+                    found.WrongTags++;
+                    if (rules.FixWrongTags) found.WrongTagsFixed++;
                     _log.Info(guess.Language != null
                         ? $"SubRemover: {path} track #{r.Stream.index} is tagged {Languages.NameOf(r.Tag)} but reads as {Languages.NameOf(guess.Language)} ({guess.Reason}){sdh}{wrongTagOutcome}"
                         : $"SubRemover: {path} track #{r.Stream.index} is tagged {Languages.NameOf(r.Tag)} but its text isn't {Languages.NameOf(r.Tag)} " +
@@ -562,7 +589,17 @@ namespace Emby.Subremover
 
         private bool Swap(string path, string temp, PluginOptions options, SubremoverState state, List<string> notes)
         {
-            var result = BackupManager.Replace(path, temp, options.BackupMode, options.BackupFolder);
+            // The backup that holds this video's original is kept; a backup of an earlier file of the same name is not it.
+            BackupEntry kept;
+            bool replaced;
+            lock (state) kept = BackupLedger.OriginalOf(state, path, MovedVideos.StampOrNull(path), File.Exists, out replaced);
+            if (replaced)
+                _log.Info("SubRemover: {0} has a backup, but the file was replaced by a new copy since. The new copy gets its own backup; the older one stays on the restore list.", path);
+
+            var result = BackupManager.ReplaceVideo(path, temp, options.BackupMode, options.BackupFolder, kept?.BackupPath);
+            lock (state) BackupLedger.Record(state, path, result, kept, replaced, result.Success ? MovedVideos.StampOrNull(path) : null, notes);
+            if (result.OlderBackupTo != null)
+                _log.Info("SubRemover: the backup {0} belongs to an earlier file of that name; renamed it to {1}", result.OlderBackupFrom, result.OlderBackupTo);
             if (!result.Success)
             {
                 _log.Error("SubRemover: {0}: {1}", path, result.Message);
@@ -571,20 +608,6 @@ namespace Emby.Subremover
             }
 
             if (result.Message != null) _log.Debug("SubRemover: {0}: {1}", path, result.Message);
-            lock (state)
-            {
-                if (result.NewBackup != null)
-                {
-                    result.NewBackup.Changes = notes;
-                    state.Backups.Add(result.NewBackup);
-                }
-                else if (result.BackupPath != null)
-                {
-                    // The backup from an earlier run is still the original: it now undoes this run's changes too.
-                    var earlier = state.Backups.LastOrDefault(b => string.Equals(b.OriginalPath, path, StringComparison.OrdinalIgnoreCase));
-                    if (earlier?.Changes != null) earlier.Changes = earlier.Changes.Concat(notes ?? new List<string>()).Distinct().ToList();
-                }
-            }
             _log.Info("SubRemover: updated {0}{1}", path, result.BackupPath != null ? " (backup: " + result.BackupPath + ")" : " (no backup kept)");
             return true;
         }

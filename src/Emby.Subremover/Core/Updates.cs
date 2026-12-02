@@ -277,6 +277,8 @@ namespace Emby.Subremover.Core
 
                 Directory.CreateDirectory(_workFolder);
                 var download = Path.Combine(_workFolder, AssetName + ".download");
+                if (!UpdateInstaller.HasChecksum(asset.digest))
+                    return Fail(state, $"v{latest} was not installed: GitHub lists no SHA-256 checksum for its file, so the download couldn't be checked.", log);
                 try
                 {
                     log?.Invoke($"SubRemover: downloading v{latest} from {asset.browser_download_url}");
@@ -308,10 +310,15 @@ namespace Emby.Subremover.Core
                 log?.Invoke($"SubRemover: installed v{latest} in {_pluginFile} (v{_running} copied to {PreviousCopy}); it starts working when Emby restarts");
                 return Done(state, UpdateOutcome.Installed);
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
                 _store.Save(state);
                 throw;
+            }
+            catch (OperationCanceledException)
+            {
+                // Nobody pressed Stop: GitHub didn't answer in time. That is a failed check, shown on the settings page.
+                return Fail(state, "The update check failed: GitHub didn't answer in time.", log);
             }
             catch (Exception ex)
             {
@@ -360,8 +367,52 @@ namespace Emby.Subremover.Core
         private static string When(DateTime utc) => utc.ToLocalTime().ToString("d MMM HH:mm", CultureInfo.InvariantCulture);
     }
 
+    /// <summary>What to do next about restarting Emby to finish an update.</summary>
+    internal enum RestartStep
+    {
+        Restart,
+        /// <summary>Something is going on that a restart would cut short: look again later.</summary>
+        Wait,
+        /// <summary>Only another plugin's update check is running: give it a moment, once, then restart.</summary>
+        WaitForOtherUpdate
+    }
+
+    /// <summary>When Emby may be restarted to finish an update, as far as the other scheduled tasks go. Knows nothing of Emby.</summary>
+    internal static class RestartRules
+    {
+        /// <summary>
+        /// Whether a scheduled task is another plugin's own update check (SubFinder's is "SubFinderCheckForUpdates").
+        /// Such a task can sit for hours waiting for a quiet moment to restart Emby itself. Counted as "a task is running",
+        /// two of them would each wait for the other to finish, and neither would ever restart.
+        /// </summary>
+        internal static bool IsUpdateCheck(string taskKey) =>
+            !string.IsNullOrEmpty(taskKey) && taskKey.EndsWith("CheckForUpdates", StringComparison.OrdinalIgnoreCase);
+
+        /// <param name="runningTaskKeys">The keys of the scheduled tasks running now, this plugin's own update check left out.</param>
+        internal static (bool OtherTasks, bool OtherUpdateChecks) Sort(IEnumerable<string> runningTaskKeys)
+        {
+            var keys = (runningTaskKeys ?? Enumerable.Empty<string>()).ToList();
+            return (keys.Any(k => !IsUpdateCheck(k)), keys.Any(IsUpdateCheck));
+        }
+
+        /// <param name="busy">Why Emby shouldn't restart now (a run, someone watching, another task, a recording), or null.</param>
+        /// <param name="otherUpdateCheck">Another plugin's update check is running.</param>
+        /// <param name="waitedForIt">That check was already given its moment.</param>
+        internal static RestartStep Next(string busy, bool otherUpdateCheck, bool waitedForIt)
+        {
+            if (busy != null) return RestartStep.Wait;
+            // It may be putting its own new file in place right now. One moment lets it finish, so one restart serves both;
+            // after that it is only waiting for a quiet moment itself.
+            return otherUpdateCheck && !waitedForIt ? RestartStep.WaitForOtherUpdate : RestartStep.Restart;
+        }
+    }
+
     internal static class UpdateInstaller
     {
+        /// <summary>GitHub lists a SHA-256 for every release file. Without one a download can't be checked, and isn't installed.</summary>
+        internal static bool HasChecksum(string digest) =>
+            !string.IsNullOrEmpty(digest) && digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) && digest.Trim().Length == 7 + 64;
+
         /// <summary>Why the downloaded file isn't the release it should be, or null when it is.</summary>
         internal static string Verify(string file, PluginVersion expected, long expectedSize, string digest)
         {
@@ -369,7 +420,7 @@ namespace Emby.Subremover.Core
             if (!info.Exists || info.Length == 0) return "the file is empty";
             if (expectedSize > 0 && info.Length != expectedSize) return $"it is {info.Length} bytes, GitHub lists {expectedSize}";
 
-            if (!string.IsNullOrEmpty(digest) && digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase))
+            if (HasChecksum(digest))
             {
                 var want = digest.Substring(7).Trim();
                 string got;
