@@ -64,7 +64,10 @@ namespace Emby.Subremover
 
         public override string Name => "SubRemover";
 
-        public override string Description => "Removes unwanted embedded subtitle tracks from video files, with test mode and backups.";
+        public override string Description => "Removes unwanted embedded subtitle tracks from video files, with test mode and backups." + (IsBeta ? " This is a beta version." : "");
+
+        /// <summary>A beta build: its version has "-beta" (1.1.0-beta.1), and it came from a GitHub pre-release.</summary>
+        public static bool IsBeta => VersionText.IndexOf("-beta", StringComparison.OrdinalIgnoreCase) >= 0;
 
         public override Guid Id => new Guid("82033f83-61d4-48e1-b20a-831041323b14");
 
@@ -151,7 +154,8 @@ namespace Emby.Subremover
             UpdateStore,
             PluginVersion.Parse(VersionText),
             PluginFile(),
-            Path.Combine(_applicationHost.Resolve<IApplicationPaths>().PluginConfigurationsPath, "subremover-update"));
+            Path.Combine(_applicationHost.Resolve<IApplicationPaths>().PluginConfigurationsPath, "subremover-update"))
+        { Beta = Options.UpdateToBeta };
 
         // Set by "Install now": the next update run installs even when installing automatically is off.
         private int _updateInstallClick;
