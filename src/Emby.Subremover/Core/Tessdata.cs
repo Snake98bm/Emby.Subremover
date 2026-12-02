@@ -26,8 +26,17 @@ namespace Emby.Subremover.Core
     /// </summary>
     public class Tessdata
     {
-        private const string FastUrl = "https://github.com/tesseract-ocr/tessdata_fast/raw/main/{0}.traineddata";
-        private const string BestUrl = "https://github.com/tesseract-ocr/tessdata_best/raw/main/{0}.traineddata";
+        // The 4.1.0 release, not the newest state of the branch: what is downloaded can't change from one day to the next.
+        // The branch is only asked when the release doesn't have the file.
+        internal const string PinnedRelease = "4.1.0";
+        private const string FastUrl = "https://github.com/tesseract-ocr/tessdata_fast/raw/{1}/{0}.traineddata";
+        private const string BestUrl = "https://github.com/tesseract-ocr/tessdata_best/raw/{1}/{0}.traineddata";
+
+        /// <summary>A language file is megabytes; an error page or a cut-off download is not taken for one.</summary>
+        internal const long SmallestFile = 100 * 1024;
+
+        internal static string UrlFor(string language, bool best, bool pinned) =>
+            string.Format(best ? BestUrl : FastUrl, language, pinned ? PinnedRelease : "main");
         private static readonly HttpClient Http = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
         private static readonly SemaphoreSlim DownloadLock = new SemaphoreSlim(1, 1);
 
@@ -42,11 +51,20 @@ namespace Emby.Subremover.Core
         /// <summary>The model's folder inside <see cref="Root"/>.</summary>
         public static string Folder(bool best) => best ? "tessdata_best" : "tessdata";
 
-        public string FileFor(string language, bool best = false) => Path.Combine(Root, Folder(best), language + ".traineddata");
+        public string FileFor(string language, bool best = false) =>
+            Path.Combine(Root, Folder(best), (IsLanguageName(language) ? language : throw new ArgumentException("Not a Tesseract language: " + language)) + ".traineddata");
+
+        /// <summary>
+        /// "eng", "chi_sim", "deu_frak": letters and underscores only. The name goes into a file path, a download
+        /// address and an ffmpeg filter, so nothing else may ever get there.
+        /// </summary>
+        public static bool IsLanguageName(string language) =>
+            language != null && System.Text.RegularExpressions.Regex.IsMatch(language, "^[a-z]{3}(_[a-z]{2,8})?$");
 
         /// <returns>null when the file is ready, otherwise why it couldn't be downloaded.</returns>
         public async Task<string> Ensure(string language, CancellationToken ct, bool best = false)
         {
+            if (!IsLanguageName(language)) return "'" + language + "' is not a Tesseract language";
             var file = FileFor(language, best);
             if (File.Exists(file)) return null;
 
@@ -57,14 +75,25 @@ namespace Emby.Subremover.Core
                 Directory.CreateDirectory(Path.GetDirectoryName(file));
                 var temp = file + ".download";
 
-                using (var response = await Http.GetAsync(string.Format(best ? BestUrl : FastUrl, language), HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
+                foreach (var pinned in new[] { true, false })
                 {
-                    if (!response.IsSuccessStatusCode) return $"download of {Folder(best)}/{language}.traineddata failed: HTTP {(int)response.StatusCode}";
-                    using (var source = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
-                    using (var target = File.Create(temp))
+                    using (var response = await Http.GetAsync(UrlFor(language, best, pinned), HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
                     {
-                        await source.CopyToAsync(target, 81920, ct).ConfigureAwait(false);
+                        if (pinned && response.StatusCode == System.Net.HttpStatusCode.NotFound) continue;
+                        if (!response.IsSuccessStatusCode) return $"download of {Folder(best)}/{language}.traineddata failed: HTTP {(int)response.StatusCode}";
+                        using (var source = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
+                        using (var target = File.Create(temp))
+                        {
+                            await source.CopyToAsync(target, 81920, ct).ConfigureAwait(false);
+                        }
+                        break;
                     }
+                }
+                var size = new FileInfo(temp).Length;
+                if (size < SmallestFile)
+                {
+                    try { File.Delete(temp); } catch (Exception) { }
+                    return $"download of {Folder(best)}/{language}.traineddata failed: only {size} bytes came, which is not a language file";
                 }
 
                 File.Move(temp, file);

@@ -39,6 +39,13 @@ namespace Emby.Subremover.Core
                 .ToList();
         }
 
+        /// <summary>
+        /// The offer an id asks for, made again from the video: only the path, the track number and the searched language
+        /// are taken from the id, and the track must be one that would be offered. Null when it wouldn't be.
+        /// </summary>
+        public static OcrOffer Verified(OcrOffer asked, ProbeResult probe) =>
+            For(probe, asked.VideoPath, asked.Language).FirstOrDefault(o => o.StreamIndex == asked.StreamIndex);
+
         // The id Emby hands back when the offer is picked. The path goes last because it may contain '|'.
         public string ToId() =>
             Convert.ToBase64String(Encoding.UTF8.GetBytes(string.Join("|", "1", StreamIndex, Language, TesseractLanguage, IsForced, IsHearingImpaired, VideoPath)))

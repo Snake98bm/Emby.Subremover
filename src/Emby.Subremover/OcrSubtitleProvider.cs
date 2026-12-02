@@ -84,8 +84,16 @@ namespace Emby.Subremover
 
         public async Task<SubtitleResponse> GetSubtitles(string id, CancellationToken cancellationToken)
         {
-            var offer = OcrOffer.FromId(id);
-            var probe = await Probe(offer.VideoPath, cancellationToken).ConfigureAwait(false);
+            // The id comes back from the caller, who may have made it up. So: the switch must be on, the video must be one
+            // Emby has in a library, and everything else is worked out again from the video itself.
+            if (Plugin.Instance?.Options?.OfferOcrInSubtitleSearch != true)
+                throw new InvalidOperationException("'Offer OCR in Emby's subtitle search' is switched off in SubRemover's settings");
+            var asked = OcrOffer.FromId(id);
+            if (string.IsNullOrEmpty(asked.VideoPath) || _libraryManager.FindByPath(asked.VideoPath, false) == null)
+                throw new InvalidOperationException("SubRemover OCR: that video isn't in an Emby library");
+            var probe = await Probe(asked.VideoPath, cancellationToken).ConfigureAwait(false);
+            var offer = (probe == null ? null : OcrOffer.Verified(asked, probe))
+                        ?? throw new InvalidOperationException($"Subtitle track #{asked.StreamIndex} of {asked.VideoPath} can't be read with OCR into that language");
             var stream = probe?.streams.FirstOrDefault(s => s.index == offer.StreamIndex && s.IsSubtitle)
                          ?? throw new InvalidOperationException($"Subtitle track #{offer.StreamIndex} is no longer in {offer.VideoPath}");
 
