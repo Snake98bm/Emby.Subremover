@@ -615,7 +615,7 @@ namespace Emby.Subremover
                 var parts = new List<string>();
                 parts.Add(Old.Count == 0
                     ? "No backup on the restore list is past its time"
-                    : $"{Count(Old.Count, "backup")} on the restore list {(Old.Count == 1 ? "is" : "are")} past {(Old.Count == 1 ? "its" : "their")} time ({Core.BackupCleanup.Size(OldBytes)})");
+                    : $"{Count(Old.Count, "backup")} on the restore list {(Old.Count == 1 ? "is" : "are")} past {(Old.Count == 1 ? "its" : "their")} time ({(OldBytes > 0 ? Core.BackupCleanup.Size(OldBytes) : "size unknown: the files can't be read right now")})");
                 var deletable = Deletable;
                 parts.Add(deletable.Count == 0
                     ? "no left-behind backup files were found in the libraries"
@@ -638,7 +638,7 @@ namespace Emby.Subremover
                     files.Add(new CleanupFile
                     {
                         Path = Old[i].BackupPath,
-                        Size = i < OldSizes.Count && OldSizes[i] > 0 ? Core.BackupCleanup.Size(OldSizes[i]) : "",
+                        Size = i < OldSizes.Count && OldSizes[i] > 0 ? Core.BackupCleanup.Size(OldSizes[i]) : "can't read",
                         Why = "Past its time (made " + Old[i].CreatedUtc.ToLocalTime().ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) + ")",
                         Delete = true
                     });
