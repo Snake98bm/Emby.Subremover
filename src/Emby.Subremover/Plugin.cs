@@ -703,9 +703,9 @@ namespace Emby.Subremover
         }
 
         /// <summary>Starts deleting what the shown count (its key) was about, and says what is going on.</summary>
-        internal CleanupView StartCleanupDelete(string key)
+        internal CleanupView StartCleanupDelete(string key, ISet<string> only = null)
         {
-            _cleanup.Start("delete", () => Saved(CleanUpBackups(key)));
+            _cleanup.Start("delete", () => Saved(CleanUpBackups(key, only)));
             return CleanupState();
         }
 
@@ -812,7 +812,7 @@ namespace Emby.Subremover
 
         /// <summary>Deletes what the count with this key was about. Looks again first: when the backups changed since,
         /// nothing is deleted and the new count is the outcome.</summary>
-        internal CleanupOutcome CleanUpBackups(string key)
+        internal CleanupOutcome CleanUpBackups(string key, ISet<string> only = null)
         {
             var options = Options;
             if (!TaskGate.TryEnter())
@@ -824,11 +824,13 @@ namespace Emby.Subremover
                 if (plan.Key != key)
                     return new CleanupOutcome { Plan = plan, Note = "Nothing deleted: the backups changed since they were counted. " };
                 var log = _applicationHost.Resolve<ILogManager>().GetLogger("SubRemover");
-                var old = ScheduledTasks.RemoveSubtitlesTask.CleanOldBackups(options, state, log, DateTime.UtcNow);
+                var old = ScheduledTasks.RemoveSubtitlesTask.CleanOldBackups(options, state, log, DateTime.UtcNow, only);
                 _state.Save(state);
                 int deleted = 0, failed = 0;
                 long bytes = old.Bytes;
-                foreach (var orphan in plan.Deletable)
+                var orphans = plan.Deletable.Where(o => only == null || only.Contains(o.Path)).ToList();
+                var left = only == null ? 0 : plan.Old.Count(e => !only.Contains(e.BackupPath)) + plan.Deletable.Count - orphans.Count;
+                foreach (var orphan in orphans)
                 {
                     if (Core.BackupCleanup.Remove(orphan.Path, out var why) == Core.BackupCleanup.Result.Kept)
                     {
@@ -844,13 +846,21 @@ namespace Emby.Subremover
                 }
                 var text = $"Deleted {old.Deleted + deleted} backup file{(old.Deleted + deleted == 1 ? "" : "s")} ({Core.BackupCleanup.Size(bytes)})" +
                            (old.Gone > 0 ? $"; {old.Gone} already gone came off the list" : "") +
-                           (old.Kept + failed > 0 ? $"; {old.Kept + failed} couldn't be deleted (see Emby's log) and will be tried again" : "") + ".";
+                           (old.Kept + failed > 0 ? $"; {old.Kept + failed} couldn't be deleted (see Emby's log) and will be tried again" : "") +
+                           (left > 0 ? $"; {left} unticked file{(left == 1 ? " was" : "s were")} left as {(left == 1 ? "it was" : "they were")}" : "") + ".";
                 return new CleanupOutcome { Done = new StatusItem(CleanupCaption, text, old.Kept + failed > 0 ? ItemStatus.Warning : ItemStatus.Succeeded) };
             }
             finally
             {
                 TaskGate.Exit();
             }
+        }
+
+        /// <summary>The files ticked in the clean-up list, one path per line; null (delete every marked file) when none are sent.</summary>
+        internal static ISet<string> PickedPaths(string lines)
+        {
+            if (string.IsNullOrWhiteSpace(lines)) return null;
+            return new HashSet<string>(lines.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries), StringComparer.Ordinal);
         }
 
         /// <summary>The word to type before backups are deleted; any capitals.</summary>
