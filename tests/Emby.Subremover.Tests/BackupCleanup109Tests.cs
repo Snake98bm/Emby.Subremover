@@ -15,7 +15,7 @@ public sealed class BackupCleanup109Tests : IDisposable
 
     private string Write(string name, string content = "x")
     {
-        var path = Path.Combine(_dir, name);
+        var path = Path.Combine(_dir, name.Replace('/', Path.DirectorySeparatorChar));
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, content);
         return path;
