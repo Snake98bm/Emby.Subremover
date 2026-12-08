@@ -463,6 +463,16 @@ public sealed class SettingsAndLogTests : IDisposable
     }
 
     [Fact]
+    public void Default_language_order_skips_blanks_and_repeats_and_is_empty_when_automatic()
+    {
+        Assert.Equal(new[] { "cze", "slo", "eng" },
+            new PluginOptions { DefaultLanguage = "cze", DefaultLanguageFallback1 = "slo", DefaultLanguageFallback2 = "eng" }.DefaultLanguageOrder());
+        Assert.Equal(new[] { "cze", "eng" },
+            new PluginOptions { DefaultLanguage = "cze", DefaultLanguageFallback1 = "cze", DefaultLanguageFallback2 = "eng" }.DefaultLanguageOrder());
+        Assert.Empty(new PluginOptions { DefaultLanguageFallback1 = "slo" }.DefaultLanguageOrder());
+    }
+
+    [Fact]
     public void A_default_language_that_is_no_longer_kept_goes_back_to_automatic()
     {
         var options = new PluginOptions { KeepLanguages = "eng,spa", DefaultLanguage = "spa" };

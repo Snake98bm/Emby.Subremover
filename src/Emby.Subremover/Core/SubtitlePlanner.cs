@@ -32,6 +32,12 @@ namespace Emby.Subremover.Core
         /// <summary>Language whose regular subtitle gets the default, when it's kept. Null: the video's own default decides.</summary>
         public string DefaultLanguage { get; set; }
 
+        /// <summary>
+        /// With <see cref="DefaultLanguage"/>: languages tried in order when a video has no subtitle in it (e.g. Czech, then
+        /// Slovak, then English). The first one the video has a subtitle in gets the default.
+        /// </summary>
+        public IList<string> DefaultLanguageFallbacks { get; set; } = new List<string>();
+
         /// <summary>Only part of the signature: the guessing itself happens before planning, on the probe.</summary>
         public bool GuessLanguages { get; set; }
         public bool GuessForFilesOnly { get; set; }
@@ -52,7 +58,9 @@ namespace Emby.Subremover.Core
             KeepUndefined, KeepForcedAnyLanguage, RemoveHearingImpaired, RemoveCommentary, ExtractTextSubtitles, RemoveExtractedFromVideo, OcrPictureSubtitles, OcrReplaceExisting, OcrRedoOlder, MakeRegularDefault, MarkDefaultInName, DefaultLanguage, GuessLanguages, GuessForFilesOnly, PreferExistingFiles,
             FixWrongTags, RemoveUnknownWrongTags, CheckEveryTextSubtitle)
             // Only added when on, so turning it off (or upgrading) doesn't make every video get checked again.
-            + (RemoveHearingImpaired && RemoveHearingImpairedAlways ? "|SdhAlways" : "");
+            + (RemoveHearingImpaired && RemoveHearingImpairedAlways ? "|SdhAlways" : "")
+            + (DefaultLanguage != null && DefaultLanguageFallbacks != null && DefaultLanguageFallbacks.Count > 0
+                ? "|Fallback=" + string.Join(",", DefaultLanguageFallbacks) : "");
     }
 
     public class ExtractJob
@@ -178,18 +186,20 @@ namespace Emby.Subremover.Core
 
             var keptText = subtitles.Where(x => IsTextCodec(x.codec_name) && ShouldKeep(x, settings, regularLanguages)).ToList();
 
+            var defaultLanguage = ChosenDefaultLanguage(subtitles, settings, regularLanguages, plan.LeftToExistingFiles);
+
             // One sidecar per video can be named ".default" so Emby turns it on: a track that gets one, in the chosen language,
             // else in the language the video flags as default, else the first in the video. Within that language a regular
             // track wins; SDH gets it when it's the only one.
             // No ".default" at all when the language the default should go to is left to an existing file: that file is the one to turn on.
-            var defaultTarget = settings.DefaultLanguage ?? subtitles.Where(f => f.Disposition("default")).Select(EffectiveLanguage).FirstOrDefault();
+            var defaultTarget = defaultLanguage ?? subtitles.Where(f => f.Disposition("default")).Select(EffectiveLanguage).FirstOrDefault();
             ProbeStream defaultSidecar = null;
             if (settings.MarkDefaultInName && (defaultTarget == null || !plan.LeftToExistingFiles.ContainsKey(defaultTarget)))
             {
                 var candidates = subtitles.Where(x => CanBeDefault(x) && !LeftToFile(x) && FileLanguage(x, settings) != null && ShouldKeep(x, settings, regularLanguages)
                                                       && (WillOcr(x, settings, keptText) || (settings.ExtractTextSubtitles && IsTextCodec(x.codec_name))))
                     .ToList();
-                defaultSidecar = Best(candidates.Where(x => SameLanguage(FileLanguage(x, settings), settings.DefaultLanguage)))
+                defaultSidecar = Best(candidates.Where(x => SameLanguage(FileLanguage(x, settings), defaultLanguage)))
                                  ?? Best(candidates.Where(x => subtitles.Any(f => f.Disposition("default") && SameLanguage(f.Language, FileLanguage(x, settings)))))
                                  ?? Best(candidates);
             }
@@ -237,7 +247,7 @@ namespace Emby.Subremover.Core
 
             var canFlag = FfmpegArgs.CanSetSubtitleFlags(videoPath);
             if (settings.MakeRegularDefault && canFlag)
-                plan.NewDefault = RegularDefault(subtitles, plan.Keep.Where(x => !LeftToFile(x)).ToList(), settings.DefaultLanguage);
+                plan.NewDefault = RegularDefault(subtitles, plan.Keep.Where(x => !LeftToFile(x)).ToList(), defaultLanguage);
 
             // Emby prefers an embedded track flagged default over a file, so in a language left to an existing file the
             // embedded flags come off. The tracks themselves stay, as a fallback if that file turns out wrong. This goes by
@@ -254,6 +264,25 @@ namespace Emby.Subremover.Core
                 plan.ClearDefault.Clear();
             }
             return plan;
+        }
+
+        // The language whose subtitle gets the default in this video: the chosen one, else the first fallback the video has a
+        // kept subtitle in that can be the default (not forced-only or commentary), by the language its text reads as or
+        // its file would be named after, or a subtitle file left to it ("Prefer subtitle files that are already there").
+        // None of them there: the chosen one, which leaves it to the video as before. Null: Automatic.
+        private static string ChosenDefaultLanguage(IList<ProbeStream> subtitles, PlannerSettings settings, ISet<string> regularLanguages,
+            IDictionary<string, string> leftToExistingFiles)
+        {
+            if (settings.DefaultLanguage == null) return null;
+            var order = new[] { settings.DefaultLanguage }.Concat(settings.DefaultLanguageFallbacks ?? new List<string>());
+            foreach (var language in order)
+            {
+                if (leftToExistingFiles.ContainsKey(language)) return language;
+                if (subtitles.Any(x => CanBeDefault(x) && ShouldKeep(x, settings, regularLanguages)
+                                       && (SameLanguage(EffectiveLanguage(x), language) || SameLanguage(FileLanguage(x, settings), language))))
+                    return language;
+            }
+            return settings.DefaultLanguage;
         }
 
         // Commentary isn't OCR'd: the text file would show up in Emby as just another subtitle in that language. Neither is

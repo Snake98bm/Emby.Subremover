@@ -379,6 +379,68 @@ public class SubtitlePlannerTests
         Assert.False(SubtitlePlanner.Plan(Movie(Sub(2, "spa"), Sub(3, "eng", isDefault: true)), settings, Video).HasWork);
     }
 
+    private static PlannerSettings CzechSlovakEnglish()
+    {
+        var settings = KeepWithRegularDefault("cze, slo, eng");
+        settings.DefaultLanguage = "cze";
+        settings.DefaultLanguageFallbacks = new List<string> { "slo", "eng" };
+        return settings;
+    }
+
+    [Fact]
+    public void The_chosen_language_wins_over_its_fallbacks()
+    {
+        var plan = SubtitlePlanner.Plan(Movie(Sub(2, "eng", isDefault: true), Sub(3, "slo"), Sub(4, "cze")), CzechSlovakEnglish(), Video);
+
+        Assert.Equal(new Dictionary<int, bool> { [2] = false, [4] = true }, plan.DefaultChanges());
+    }
+
+    [Fact]
+    public void Without_the_chosen_language_the_first_fallback_the_video_has_gets_the_default()
+    {
+        var plan = SubtitlePlanner.Plan(Movie(Sub(2, "eng", isDefault: true), Sub(3, "slo")), CzechSlovakEnglish(), Video);
+        Assert.Equal(new Dictionary<int, bool> { [2] = false, [3] = true }, plan.DefaultChanges());
+
+        plan = SubtitlePlanner.Plan(Movie(Sub(2, "ger", isDefault: true), Sub(3, "eng"), Sub(4, "slo", forced: true)), CzechSlovakEnglish(), Video);
+        Assert.Equal(3, plan.NewDefault.index);
+    }
+
+    [Fact]
+    public void With_none_of_the_languages_the_video_decides()
+    {
+        var settings = CzechSlovakEnglish();
+        settings.KeepLanguages = PlannerSettings.ParseLanguages("cze, slo, eng, spa");
+
+        Assert.False(SubtitlePlanner.Plan(Movie(Sub(2, "spa", isDefault: true)), settings, Video).HasWork);
+    }
+
+    [Fact]
+    public void Fallbacks_also_pick_the_default_subtitle_file()
+    {
+        var settings = CzechSlovakEnglish();
+        settings.MakeRegularDefault = false;
+        settings.ExtractTextSubtitles = true;
+        settings.MarkDefaultInName = true;
+
+        var plan = SubtitlePlanner.Plan(Movie(Sub(2, "eng", isDefault: true), Sub(3, "slo")), settings, Video);
+
+        Assert.EndsWith(".slo.default.srt", plan.Extract.Single(e => e.Stream.index == 3).OutputPath);
+        Assert.DoesNotContain(".default", plan.Extract.Single(e => e.Stream.index == 2).OutputPath);
+    }
+
+    [Fact]
+    public void Fallbacks_only_change_the_signature_when_set()
+    {
+        var settings = KeepWithRegularDefault("cze, slo");
+        settings.DefaultLanguage = "cze";
+        var before = settings.Signature();
+
+        settings.DefaultLanguageFallbacks = new List<string> { "slo" };
+
+        Assert.NotEqual(before, settings.Signature());
+        Assert.Equal(before, new PlannerSettings { KeepLanguages = settings.KeepLanguages, MakeRegularDefault = true, DefaultLanguage = "cze" }.Signature());
+    }
+
     [Fact]
     public void Subtitles_with_no_language_are_kept_in_the_video_but_not_extracted()
     {
