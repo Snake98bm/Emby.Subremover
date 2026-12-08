@@ -120,6 +120,28 @@ namespace Emby.Subremover
         [SelectItemsSource(DefaultLanguageSource)]
         public string DefaultLanguage { get; set; } = string.Empty;
 
+        [DisplayName("...if the video has none in that language, then")]
+        [Description("Fallback: this language's subtitle becomes the default instead.")]
+        [SelectItemsSource(DefaultLanguageSource)]
+        [VisibleCondition(nameof(DefaultLanguage), ValueCondition.IsNotEqual, "")]
+        public string DefaultLanguageFallback1 { get; set; } = string.Empty;
+
+        [DisplayName("...if none in that language either, then")]
+        [Description("Second fallback. None in any of them: the video decides.")]
+        [SelectItemsSource(DefaultLanguageSource)]
+        [VisibleCondition(nameof(DefaultLanguage), ValueCondition.IsNotEqual, "")]
+        public string DefaultLanguageFallback2 { get; set; } = string.Empty;
+
+        /// <summary>The default subtitle language and its fallbacks, in order, without blanks or repeats. Empty when the
+        /// default is Automatic (the fallbacks are hidden then and don't count).</summary>
+        internal List<string> DefaultLanguageOrder() => string.IsNullOrWhiteSpace(DefaultLanguage)
+            ? new List<string>()
+            : new[] { DefaultLanguage, DefaultLanguageFallback1, DefaultLanguageFallback2 }
+                .Where(l => !string.IsNullOrWhiteSpace(l))
+                .Select(Languages.Normalize)
+                .Distinct(System.StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
         [DisplayName("Extract kept text subtitles to .srt files")]
         [Description("Saves kept text subtitles as files next to the video.")]
         public bool ExtractTextSubtitles { get; set; }

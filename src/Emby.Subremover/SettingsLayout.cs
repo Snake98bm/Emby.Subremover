@@ -100,7 +100,9 @@ namespace Emby.Subremover
                     F(nameof(PluginOptions.RemoveCommentary)),
                     H("Default track"),
                     F(nameof(PluginOptions.MakeRegularDefault)),
-                    F(nameof(PluginOptions.DefaultLanguage))
+                    F(nameof(PluginOptions.DefaultLanguage)),
+                    F(nameof(PluginOptions.DefaultLanguageFallback1)),
+                    F(nameof(PluginOptions.DefaultLanguageFallback2))
                 }
             },
             new TabLayout
@@ -281,9 +283,13 @@ namespace Emby.Subremover
             if (string.IsNullOrWhiteSpace(options.SubtitleAdText)) options.SubtitleAdText = SubtitleAdRules.DefaultList;
 
             // The default can only be a language that's kept.
-            if (!string.IsNullOrEmpty(options.DefaultLanguage) &&
-                Plugin.DefaultLanguageChoicesFor(options.KeepLanguages).All(c => c.Value != options.DefaultLanguage))
+            var keptChoices = Plugin.DefaultLanguageChoicesFor(options.KeepLanguages);
+            if (!string.IsNullOrEmpty(options.DefaultLanguage) && keptChoices.All(c => c.Value != options.DefaultLanguage))
                 options.DefaultLanguage = string.Empty;
+            if (!string.IsNullOrEmpty(options.DefaultLanguageFallback1) && keptChoices.All(c => c.Value != options.DefaultLanguageFallback1))
+                options.DefaultLanguageFallback1 = string.Empty;
+            if (!string.IsNullOrEmpty(options.DefaultLanguageFallback2) && keptChoices.All(c => c.Value != options.DefaultLanguageFallback2))
+                options.DefaultLanguageFallback2 = string.Empty;
             return null;
         }
 

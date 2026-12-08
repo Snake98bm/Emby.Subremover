@@ -91,7 +91,8 @@ namespace Emby.Subremover
             RemoveUnknownWrongTags = o.WrongLanguageTags == WrongLanguageTags.FixTheTag && o.RemoveWrongTagsLeftUndefined,
             CheckEveryTextSubtitle = o.WrongLanguageTags == WrongLanguageTags.FixTheTag && o.CheckEveryTextSubtitle,
             PreferExistingFiles = o.PreferExistingFiles,
-            DefaultLanguage = string.IsNullOrWhiteSpace(o.DefaultLanguage) ? null : Languages.Normalize(o.DefaultLanguage)
+            DefaultLanguage = string.IsNullOrWhiteSpace(o.DefaultLanguage) ? null : Languages.Normalize(o.DefaultLanguage),
+            DefaultLanguageFallbacks = o.DefaultLanguageOrder().Skip(1).ToList()
         };
 
         /// <summary>Checks and, when needed, changes one video.</summary>

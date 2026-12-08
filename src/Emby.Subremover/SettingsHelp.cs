@@ -141,6 +141,13 @@ namespace Emby.Subremover
                 "Overrides the video: the regular subtitle in this language becomes the default (the flag in the video and the '.default' " +
                 "file name), even if the video marks another track or none, so Emby turns it on. When the language only has SDH, the SDH " +
                 "track gets it. Only the languages you keep are listed; save to update the list. Automatic: the video decides."),
+            (SettingsTabId.Subtitles, "...if the video has none in that language, then",
+                "Fallback languages, tried in order when a video has no subtitle in the default language: for example Czech, then " +
+                "Slovak, then English. The first of them the video has a subtitle in (not forced or commentary) becomes the default " +
+                "the same way. When it has none in any of them, the video decides. Only shown when a default language is chosen."),
+            (SettingsTabId.Subtitles, "...if none in that language either, then",
+                "The second fallback, tried when the video has no subtitle in the default language or the first fallback. None: no " +
+                "second fallback."),
             (SettingsTabId.SubtitleFiles, "Extract kept text subtitles to .srt files",
                 "Saves kept text subtitles (SRT, ASS and similar) as files next to the video, which Emby shows as external subtitles. " +
                 "Picture subtitles (PGS/DVD) can't be extracted as text; see OCR. Subtitles with no language set stay in the video."),

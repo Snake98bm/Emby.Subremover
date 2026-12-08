@@ -71,7 +71,9 @@ define([], function () {
             values[name] = value;
             markDirty();
             applyConditions();
-            if (name === 'KeepLanguages' && redraw.DefaultLanguage) redraw.DefaultLanguage();
+            if (name === 'KeepLanguages') {
+                ['DefaultLanguage', 'DefaultLanguageFallback1', 'DefaultLanguageFallback2'].forEach(function (n) { if (redraw[n]) redraw[n](); });
+            }
         }
 
         function showStatus(box, status) {
@@ -116,6 +118,10 @@ define([], function () {
         }
 
         function choicesFor(field) {
+            if (field.Source === 'DefaultLanguage' && field.Name !== 'DefaultLanguage') {
+                // A fallback: "None" instead of "Automatic".
+                return [{ Value: '', Name: 'None' }].concat(choicesFor({ Source: 'DefaultLanguage', Name: 'DefaultLanguage' }).slice(1));
+            }
             if (field.Options) return field.Options;
             if (field.Source === 'Libraries') return page.Libraries || [];
             if (field.Source === 'Languages') return page.Languages || [];
