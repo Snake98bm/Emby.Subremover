@@ -23,7 +23,9 @@ SKIP_DIRS = {'@Recycle', '@Recently-Snapshot', '.@__thumb', '@eaDir', '.streams'
              'metadata', '.trickplay', '#recycle'}
 CHUNK = 64 * 1024
 MIB = 1024 * 1024
-ZERO_FLAG_MIB = 4      # zero runs at least this long are reported
+ZERO_FLAG_MIB = 4      # one zero run at least this long is reported
+ZERO_TOTAL_MIB = 4     # or this much zero data in total, in any number of runs
+ZERO_RUNS = 3          # or this many separate zero runs
 
 
 def run(cmd, timeout):
@@ -73,7 +75,7 @@ def zero_scan(path, size, step):
             hi = min(hi + CHUNK, size)
             last_end = hi
             regions.append([lo, hi])
-    return [r for r in regions if r[1] - r[0] >= ZERO_FLAG_MIB * MIB]
+    return regions
 
 
 def decode_test(path, start, secs=6):
@@ -225,9 +227,13 @@ def check(path, root, step):
         if kbps < 250:
             add('low_bitrate', '%d kbit/s overall' % kbps)
     zr = zero_scan(path, st.st_size, step)
-    for lo, hi in zr:
-        add('zeroed', '%.0f MiB of zeros at %.1f%%-%.1f%% of file'
-            % ((hi - lo) / MIB, lo * 100 / st.st_size, hi * 100 / st.st_size))
+    total = sum(hi - lo for lo, hi in zr)
+    longest = max((hi - lo for lo, hi in zr), default=0)
+    if zr and (longest >= ZERO_FLAG_MIB * MIB or total >= ZERO_TOTAL_MIB * MIB
+               or len(zr) >= ZERO_RUNS):
+        where = ', '.join('%.1f%%' % (lo * 100 / st.st_size) for lo, hi in zr[:6])
+        add('zeroed', 'zeros found in %d places (sampled), at least %.1f MiB, longest %.1f MiB; at %s%s'
+            % (len(zr), total / MIB, longest / MIB, where, ' ...' if len(zr) > 6 else ''))
     if v and fmt:
         rc3, fr3, e3 = decode_test(path, 0)
         if fr3 == 0 or rc3 != 0:
