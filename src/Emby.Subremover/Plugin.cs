@@ -229,7 +229,7 @@ namespace Emby.Subremover
             _state.Load().Failures.OrderByDescending(kv => kv.Value.LastUtc).ThenBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase).ToList();
 
         /// <summary>
-        /// "Retry now" / "Retry on next run": forgets the failures of the chosen videos (only ones on the list: the paths
+        /// "Retry now" / "Clear try count": forgets the failures of the chosen videos (only ones on the list: the paths
         /// come from the browser) and, for Retry now, starts a run for just those.
         /// </summary>
         internal StatusItem RetryFailed(IEnumerable<string> paths, bool runNow)

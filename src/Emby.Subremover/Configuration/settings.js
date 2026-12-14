@@ -1080,8 +1080,42 @@ define([], function () {
                     h('a', { class: 'sr-btn', id: 'srFailLogOpen', target: '_blank', rel: 'noopener', text: 'Open in a new window ↗' }),
                     h('a', { class: 'sr-btn', id: 'srFailLogDownload', text: '⬇ Download' })
                 ]),
-                h('textarea', { id: 'srFailLogText', rows: 16, readonly: true, spellcheck: 'false' })
+                h('div', { id: 'srFailLogTable' })
             ]);
+        }
+
+        // "What's been going on": the failures log as a table, newest first, like the Restore list.
+        // A line is "2026-12-14 08:19:37  FORGOTTEN \\nas\Movies\X\X.mkv: the next run tries it again".
+        var HISTORY_KIND = { FAILED: ['Failed', 'test'], REJECTED: ['Rejected', 'test'], NOTHING: ['Nothing on offer', 'off'], SKIPPED: ['Skipped', 'off'],
+            WORKED: ['Worked', 'real'], FOUND: ['Found', 'real'], RETRY: ['Retry', 'real'], FORGOTTEN: ['Try count cleared', 'real'], RUN: ['Whole run', 'test'],
+            SOURCE: ['Account', 'test'], REMOVED: ['Removed', 'off'] };
+        function historyTable(box, text) {
+            box.innerHTML = '';
+            var lines = (text || '').split(/\r?\n/).filter(function (l) { return l.trim(); });
+            if (!lines.length) { box.appendChild(h('div', { class: 'sr-muted', text: 'Nothing yet.' })); return; }
+            var max = 300;
+            var table = h('table', { class: 'sr-table' }, [h('tr', {}, [h('th', { text: 'When' }), h('th', { text: 'What' }), h('th', { text: 'Video' })])]);
+            lines.slice(0, max).forEach(function (line) {
+                var m = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})(?::\d{2})?\s+([A-Z]+)\s+(.*)$/.exec(line);
+                if (!m) { table.appendChild(h('tr', {}, [h('td', {}), h('td', {}), h('td', { class: 'sr-change', text: line })])); return; }
+                var rest = m[4], path = null, said = rest;
+                var cut = rest.indexOf(': ');
+                if (cut > 0 && /[\\\/]/.test(rest.substring(0, cut))) { path = rest.substring(0, cut); said = rest.substring(cut + 2); }
+                var kind = HISTORY_KIND[m[3]] || [m[3].charAt(0) + m[3].slice(1).toLowerCase(), 'off'];
+                var slash = path ? Math.max(path.lastIndexOf('\\'), path.lastIndexOf('/')) : -1;
+                table.appendChild(h('tr', {}, [
+                    h('td', { style: 'white-space: nowrap' }, [h('div', { text: m[2] }), h('div', { class: 'sr-folder', text: m[1] })]),
+                    h('td', {}, [h('span', { class: 'sr-mode sr-mode-' + kind[1], text: kind[0].toUpperCase() })]),
+                    h('td', {}, [
+                        path ? h('div', { class: 'sr-file', text: path.substring(slash + 1) }) : null,
+                        path ? h('div', { class: 'sr-folder', text: path.substring(0, slash) }) : null,
+                        h('div', { class: 'sr-change', text: said })
+                    ])
+                ]));
+            });
+            var scroller = h('div', { class: 'sr-scroll', style: 'max-height: 40em; overflow-y: auto' }, [table]);
+            box.appendChild(h('div', { class: 'sr-card' }, [scroller]));
+            if (lines.length > max) box.appendChild(h('div', { class: 'sr-muted', text: 'Showing the newest ' + max + ' of ' + lines.length + ' lines. Open or download the log for the rest.' }));
         }
 
         // after: a status to show once the list is drawn again (what Retry said), instead of the list's own summary.
@@ -1090,7 +1124,7 @@ define([], function () {
             var status = el('srErrorsStatus');
             if (!list) return;
             getJson('SubRemover/Failures').then(function (r) {
-                el('srFailLogText').value = r.LogText || 'Nothing yet.';
+                historyTable(el('srFailLogTable'), r.LogText);
                 el('srFailLogOpen').href = r.LogOpenUrl;
                 el('srFailLogDownload').href = r.LogDownloadUrl;
                 drawErrors(r);
@@ -1117,7 +1151,7 @@ define([], function () {
 
             var boxes = [];
             var retryBtn = h('button', { type: 'button', class: 'sr-btn sr-primary', text: '↻ Retry now', disabled: true, onclick: function () { retry(true); } });
-            var laterBtn = h('button', { type: 'button', class: 'sr-btn', text: 'Retry on next run', disabled: true, onclick: function () { retry(false); } });
+            var laterBtn = h('button', { type: 'button', class: 'sr-btn', text: '✕ Clear try count', title: 'Forget the failed runs of the ticked videos: the next run tries them again', disabled: true, onclick: function () { retry(false); } });
             var all = h('input', { type: 'checkbox', title: 'Select all', onchange: function () {
                 boxes.forEach(function (b) { b.checked = all.checked; });
                 update();
@@ -1170,7 +1204,7 @@ define([], function () {
             });
             var scroller = h('div', { class: 'sr-scroll' }, [table]);
             list.appendChild(h('div', { class: 'sr-card' }, [scroller, h('div', { class: 'sr-buttons' }, [retryBtn, laterBtn,
-                h('span', { class: 'sr-muted', text: 'Retry now runs just these (no limit per run). Retry on next run only forgets their failures.' })])]));
+                h('span', { class: 'sr-muted', text: 'Retry now runs just these (no limit per run). Clear try count forgets their failed runs, so the next run tries them again.' })])]));
             if (items.length > 10) {
                 scroller.style.maxHeight = '40em';
                 scroller.style.overflowY = 'auto';

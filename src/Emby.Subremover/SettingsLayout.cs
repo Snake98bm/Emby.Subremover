@@ -192,6 +192,7 @@ namespace Emby.Subremover
                     F(nameof(PluginOptions.BackupMode)),
                     F(nameof(PluginOptions.BackupFolder)),
                     F(nameof(PluginOptions.BackupRetentionDays)),
+                    F(nameof(PluginOptions.KeepFreeGb)),
                     F(nameof(PluginOptions.SubtitleBackupRetentionDays)),
                     H("Restore"),
                     W(RestoreWidget)

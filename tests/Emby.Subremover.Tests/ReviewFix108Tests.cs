@@ -507,6 +507,23 @@ public sealed class ReviewFix108Tests : IDisposable
     }
 
     [Fact]
+    public void Keep_free_stops_a_rewrite_that_would_leave_too_little()
+    {
+        // 105 GB free, a 10 GB video: room for the file, but it would leave under 100 GB.
+        Assert.Contains("kept free where the video is", FreeSpace.Problem(10 * GB, 105 * GB, false, null, false, 100 * GB));
+        Assert.Null(FreeSpace.Problem(10 * GB, 120 * GB, false, null, false, 100 * GB));
+        // A copied backup on the same share pays twice.
+        Assert.NotNull(FreeSpace.Problem(10 * GB, 115 * GB, true, 115 * GB, true, 100 * GB));
+        Assert.Null(FreeSpace.Problem(10 * GB, 125 * GB, true, 125 * GB, true, 100 * GB));
+        // A backup folder on another drive is held to the same floor.
+        Assert.Contains("kept free in the backup folder", FreeSpace.Problem(10 * GB, 500 * GB, true, 105 * GB, false, 100 * GB));
+        // 0 = off: only the old room check.
+        Assert.Null(FreeSpace.Problem(10 * GB, 15 * GB, false, null, false, 0));
+        // Unknown free space never blocks.
+        Assert.Null(FreeSpace.Problem(10 * GB, null, false, null, false, 100 * GB));
+    }
+
+    [Fact]
     public void Free_space_of_a_real_folder_can_be_read()
     {
         var free = FreeSpace.Available(_dir);

@@ -16,6 +16,15 @@ A new list on the Subtitle files tab, **Off subtitles Find subtitles looks for a
 
 A Scan run, and a run whose steps 2 to 5 are in Test mode, only say in the log which videos they would mark.
 
+## Errors tab: easier to read, Clear try count
+
+- *What's been going on* on the **Errors** tab (and on the *Not found* tab of Find subtitles) is now a table: **When**, **What** (a coloured tag such as FAILED, WORKED, TRY COUNT CLEARED) and **Video**, newest first, instead of a block of log text.
+- The **Retry on next run** button is now **✕ Clear try count**. It does the same: the picked videos forget their failed runs, so the next run tries them again.
+
+## New: keep free space on the share
+
+New setting on the **Backups** tab: **Keep this much free space (GB)**, default **100**. Before a video is rewritten, SubTools checks that the new file and its backup would still leave that much free where the video is (and in the backup folder, when backups are copied to another drive). If not, the video is skipped for this run with the reason in the run log, and tried again once there is room. Backups stay until they are older than *Delete backups older than*, so a share that is nearly full could otherwise fill up in a few runs. 0 turns it off.
+
 ## Install
 
 Pre-release: servers with *Update to beta versions* on get it at their next update check, or click **Install now** on the Run tab. Everything in 1.3.0-beta.3 is included.

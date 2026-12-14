@@ -288,6 +288,12 @@ namespace Emby.Subremover
         [MaxValue(3650)]
         public int BackupRetentionDays { get; set; }
 
+        [DisplayName("Keep this much free space (GB)")]
+        [Description("A video is only rewritten when at least this much stays free afterwards, where the video is and in the backup folder. Otherwise it's left unchanged until a later run (not an error). Each rewritten video keeps a full-size backup until it's old enough to delete, so this stops a run before the share fills up. 0: only the room the change itself needs.")]
+        [MinValue(0)]
+        [MaxValue(100000)]
+        public int KeepFreeGb { get; set; } = 100;
+
         [DisplayName("Delete subtitle file backups older than (days)")]
         [Description("Backups of .srt files SubRemover changed or deleted (ads taken out, timing fixed). They're tiny. 0 keeps them forever.")]
         [MinValue(0)]

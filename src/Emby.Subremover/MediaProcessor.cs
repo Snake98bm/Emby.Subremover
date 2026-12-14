@@ -400,7 +400,7 @@ namespace Emby.Subremover
             {
                 bool keepsBackup;
                 lock (state) keepsBackup = BackupLedger.OriginalOf(state, path, MovedVideos.StampOrNull(path), File.Exists, out _) != null;
-                var noRoom = FreeSpace.ProblemFor(path, options.BackupMode, options.BackupFolder, keepsBackup);
+                var noRoom = FreeSpace.ProblemFor(path, options.BackupMode, options.BackupFolder, keepsBackup, (long)options.KeepFreeGb << 30);
                 if (noRoom != null)
                 {
                     _log.Warn($"SubRemover: left {path} unchanged: {noRoom}. It is tried again in the next run.");

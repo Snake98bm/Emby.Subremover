@@ -393,6 +393,12 @@ namespace Emby.Subremover
                 "backup files in the libraries that are on no list (left behind by versions before 1.0.9); it counts first, lists the files, " +
                 "and deletes only after you confirm. A left-behind backup whose video is missing is never deleted: it may be " +
                 "the only copy."),
+            (SettingsTabId.Backups, "Keep this much free space (GB)",
+                "Before a video is rewritten, SubTools checks the free space where the video is (and in the backup folder when " +
+                "backups are copied there). When the new file and its backup would leave less than this free, the video is " +
+                "skipped for this run with the reason in the run log, and it is tried again on a later run once there is room. " +
+                "Backups are only deleted when they are older than 'Delete backups older than', so a nearly full share fills up " +
+                "quickly; this stops runs before it does. 0 turns it off (the check for room for the new file itself stays)."),
             (SettingsTabId.Backups, "Delete subtitle file backups older than (days)",
                 "Backups of .srt files that had ads taken out, were moved to fix their timing or were deleted as an out-of-sync copy ('Movie.en.srt.subremover.bak' next to it, or in the backup folder). " +
                 "They're a few dozen KB each, so they can be kept much longer than video backups. 0 keeps them forever."),
@@ -415,7 +421,7 @@ namespace Emby.Subremover
             (SettingsTabId.Errors, "Videos that failed",
                 "Every video that failed in a recent run: how many runs in a row, the reason the last time, and each attempt with " +
                 "a link to that run's log. 'Retry now' forgets the failures and starts a run for just the ticked videos (no limit " +
-                "per run); 'Retry on next run' only forgets them, so the next scheduled run tries them again. Neither works while " +
+                "per run); 'Clear try count' only forgets them, so the next scheduled run tries them again. Neither works while " +
                 "a SubRemover task is running. 'What's been going on' is subremover-failures.log in Emby's log folder: every " +
                 "failure, skip and retry, newest first. It's one file that is added to, not one per run, so it can't fill the " +
                 "disk: once it passes about 1 MB, its oldest lines are removed, leaving the newest half (about 500 KB, several " +
