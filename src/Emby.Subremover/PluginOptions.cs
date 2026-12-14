@@ -52,6 +52,14 @@ namespace Emby.Subremover
         /// <see cref="SubtitleFilesInTestMode"/>.</summary>
         internal bool ChangesSubtitleFiles => !DryRun || SubtitleFilesInTestMode;
 
+        [DisplayName("Find subtitles for videos that have none")]
+        [Description("Downloads a matching, checked subtitle, within the daily download limit. Set up on the Find subtitles tab.")]
+        public bool RunFindSubtitles { get; set; } = true;
+
+        [DisplayName("Remove unwanted subtitle tracks from videos")]
+        [Description("What stays and what goes is set on the Remove subtitles tab. Off: no video is rewritten.")]
+        public bool RunRemoveTracks { get; set; } = true;
+
         [DisplayName("Libraries to process")]
         [Description("Only videos in these libraries are checked.")]
         [EditMultilSelect]
@@ -155,6 +163,11 @@ namespace Emby.Subremover
         [DisplayName("Convert picture subtitles to text (OCR)")]
         [Description("Turns picture subtitles (PGS/DVD) into text files.")]
         public bool OcrPictureSubtitles { get; set; }
+
+        [DisplayName("...only as a last resort: when no text subtitle is there and Find subtitles found none")]
+        [Description("A real subtitle beats OCR. Videos that Find subtitles still has to look for wait; OCR follows once it found nothing.")]
+        [VisibleCondition(nameof(OcrPictureSubtitles), SimpleCondition.IsTrue)]
+        public bool OcrLastResort { get; set; } = true;
 
         [DisplayName("Offer OCR in Emby's subtitle search")]
         [Description("Adds an OCR choice to Emby's Search for Subtitles.")]

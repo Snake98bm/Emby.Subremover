@@ -33,9 +33,14 @@ namespace Emby.Subremover
         internal const string Field = "field";
         internal const string Widget = "widget";
 
+        /// <summary>
+        /// A step of the run, on the Run tab: an on/off setting drawn as a numbered line. It may also be a field on the
+        /// tab with its details; both show the same setting.
+        /// </summary>
+        internal const string Step = "step";
+
         // The page's own parts, drawn by settings.js.
         internal const string RunWidget = "run";
-        internal const string FinderRunWidget = "finderRun";
         internal const string QuickSetupWidget = "quickSetup";
         internal const string RestoreWidget = "restore";
         internal const string LogsWidget = "logs";
@@ -58,6 +63,17 @@ namespace Emby.Subremover
         private static (string, string) H(string text) => (Heading, text);
         private static (string, string) F(string property) => (Field, property);
         private static (string, string) W(string widget) => (Widget, widget);
+        private static (string, string) S(string property) => (Step, property);
+
+        /// <summary>The run's steps, in the order a run does them.</summary>
+        internal static readonly string[] Steps =
+        {
+            nameof(PluginOptions.RunFindSubtitles),
+            nameof(PluginOptions.RunRemoveTracks),
+            nameof(PluginOptions.OcrPictureSubtitles),
+            nameof(PluginOptions.RemoveSubtitleAds),
+            nameof(PluginOptions.FixSubtitleTiming)
+        };
 
         internal static readonly TabLayout[] Tabs =
         {
@@ -65,10 +81,15 @@ namespace Emby.Subremover
             {
                 Id = SettingsTabId.Run, Name = "Run", Entries = new[]
                 {
-                    // Both runs start here: the one that removes and fixes, and the one that finds subtitles.
+                    // One run does everything that is ticked, in this order.
                     W(RunWidget),
-                    W(FinderRunWidget),
-                    H("Settings for removing and fixing"),
+                    H("What a run does, in this order"),
+                    S(Steps[0]),
+                    S(Steps[1]),
+                    S(Steps[2]),
+                    S(Steps[3]),
+                    S(Steps[4]),
+                    H("Settings for every run"),
                     F(nameof(PluginOptions.DryRun)),
                     F(nameof(PluginOptions.SubtitleFilesInTestMode)),
                     F(nameof(PluginOptions.Libraries)),
@@ -149,6 +170,7 @@ namespace Emby.Subremover
                 {
                     H("Picture subtitles to text"),
                     F(nameof(PluginOptions.OcrPictureSubtitles)),
+                    F(nameof(PluginOptions.OcrLastResort)),
                     F(nameof(PluginOptions.OcrExistingFile)),
                     F(nameof(PluginOptions.OfferOcrInSubtitleSearch)),
                     F(nameof(PluginOptions.OcrModel))
@@ -197,7 +219,7 @@ namespace Emby.Subremover
 
         /// <summary>Every setting on the page, in page order.</summary>
         internal static IEnumerable<string> FieldNames =>
-            Tabs.SelectMany(t => t.Entries).Where(e => e.Kind == Field).Select(e => e.Value);
+            Tabs.SelectMany(t => t.Entries).Where(e => e.Kind == Field || e.Kind == Step).Select(e => e.Value).Distinct();
 
         internal static PropertyInfo Property(string name) =>
             typeof(PluginOptions).GetProperty(name, BindingFlags.Public | BindingFlags.Instance);
@@ -326,8 +348,8 @@ namespace Emby.Subremover
             Entries = t.Entries.Select(e => new EntryDto
             {
                 Kind = e.Kind,
-                Text = e.Kind == Field ? null : e.Value,
-                Field = e.Kind == Field ? Describe(e.Value) : null
+                Text = e.Kind == Field || e.Kind == Step ? null : e.Value,
+                Field = e.Kind == Field || e.Kind == Step ? Describe(e.Value) : null
             }).ToList(),
             Help = SettingsHelp.For(t.Id).Select(h => new HelpDto
             {

@@ -29,7 +29,17 @@ It was inspired by the old *SubKiller* plugin, which no longer works on current 
 
 ## Find subtitles (was SubFinder)
 
-From 1.3.0 SubTools also does what the SubFinder plugin did: for each movie and episode with no text subtitle in the languages you pick, it finds a matching `.srt` within the provider's daily download limit, checks it against the video (language, length, timing) and keeps it next to the video. It is the **Find subtitles** tab of the SubTools page, with its own tabs: Settings, Account, Matching, Order and quota, **Hash-matched** (the downloads by video hash that used to be on the Subtitle files tab), Found and Not found. Its run starts and stops on the **Run** tab, next to the run that removes and fixes, and its logs are on the one **Logs** tab: pick **Find subtitles** under Tool. Its daily run starts by itself shortly before the limit resets and shows under Scheduled Tasks → SubTools → Find subtitles.
+From 1.3.0 SubTools also does what the SubFinder plugin did: for each movie and episode with no text subtitle in the languages you pick, it finds a matching `.srt` within the provider's daily download limit, checks it against the video (language, length, timing) and keeps it next to the video. It is the **Find subtitles** tab of the SubTools page, with its own tabs: Settings, Account, Matching, Order and quota, **Hash-matched** (the downloads by video hash that used to be on the Subtitle files tab), Found and Not found. Its logs are on the one **Logs** tab: pick **Find subtitles** under Tool.
+
+**One run, in order (from 1.3.0-beta.3).** There is one run, started and stopped on the **Run** tab or scheduled under Scheduled Tasks → SubTools → *SubTools run*. It does every step that is ticked on the Run tab, in this order:
+
+1. **Find subtitles** for videos that have none.
+2. **Remove unwanted subtitle tracks** from videos. With this off no video is ever rewritten; the other steps still work.
+3. **OCR** picture subtitles to text, as a **last resort**: only where no text subtitle file is there and step 1 found nothing. Finding is limited by the daily download limit, so a video Find subtitles hasn't reached yet waits, and its OCR waits with it (its log line says `ocr later`). OCR follows in the first run after Find subtitles gave up on the video (its Not found tab). Forced subtitles never wait. Turn *...only as a last resort* off on the OCR tab to OCR straight away as before.
+4. **Remove ads** from subtitle files.
+5. **Fix subtitle file timing**. Steps 4 and 5 also cover the files the run just downloaded or made.
+
+In Test mode step 1 only says what it would download. On a day when no SubTools run found subtitles, a run that only finds subtitles still starts by itself shortly before the limit resets (Find subtitles → Settings; it shows under Scheduled Tasks → SubTools → Find subtitles), so servers that don't schedule the full run keep working as before.
 
 **Coming from SubFinder:** SubTools reads SubFinder's own files in Emby's plugin settings folder (`SubFinder.json` with its OpenSubtitles account, the download record and the Errors list), so it carries on where SubFinder left off with nothing to set up. While SubFinder 1.0.x is still installed it keeps running and SubTools' finder stays off, so the two never spend the same downloads. SubFinder 1.1.0 (which SubFinder installs by itself) steps aside for SubTools; uninstall SubFinder after that.
 

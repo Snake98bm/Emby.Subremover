@@ -12,9 +12,9 @@ namespace Emby.Subremover.Finder
         internal static readonly (SettingsTabId Tab, string Setting, string Text)[] Entries =
         {
             (SettingsTabId.Settings, "Running",
-                "Runs start and stop on the SubTools Run tab, under Find subtitles. Run now there follows the same daily budget as the run " +
-                "that starts by itself: it downloads only what's left of today's limit. The status there shows progress, and the log " +
-                "appears on the Logs tab under \"Find subtitles\"."),
+                "Finding subtitles is the first step of SubTools' run, which starts and stops on the Run tab. Every run keeps to the " +
+                "daily budget: it downloads only what's left of today's limit. The status on the Run tab shows what the last run " +
+                "found, and its log is on the Logs tab under \"Find subtitles\"."),
             (SettingsTabId.Settings, "Test mode (nothing is downloaded)",
                 "Each run searches as usual and writes to its log which subtitle it would download for each video, and why that one. " +
                 "Searching is free, so nothing comes off the daily limit and nothing is saved or recorded. Leave it on for your first " +
@@ -24,11 +24,13 @@ namespace Emby.Subremover.Finder
             (SettingsTabId.Settings, "Only videos whose path contains",
                 "Only videos whose full path contains this text are looked at; capitals don't matter. For several, separate them with " +
                 "';' (not commas, titles contain those): 'My Movie (2020); My Show'. Leave empty for everything."),
-            (SettingsTabId.Settings, "Start by itself every day",
-                "OpenSubtitles gives each account a number of downloads a day and resets the count at midnight UTC. SubFinder starts " +
-                "shortly before that (60 minutes, unless you change it on the Order and quota tab), so it uses what Emby and your other " +
-                "plugins left over that day and wastes nothing. The time is kept in UTC, so it doesn't move when the clocks change. " +
-                "If Emby was off at the start time, the run starts when Emby is back, as long as that's before the reset."),
+            (SettingsTabId.Settings, "Start by itself when no SubTools run found subtitles that day",
+                "Finding subtitles is the first step of SubTools' run (Run tab), so a SubTools run that is scheduled every day does " +
+                "all the finding and nothing else needs to start. This is for the days without one: OpenSubtitles gives each account " +
+                "a number of downloads a day and resets the count at midnight UTC, and when no SubTools run found subtitles in the " +
+                "past day, a run that only finds subtitles starts shortly before that (60 minutes, unless you change it on the " +
+                "Order and quota tab), so the day's downloads aren't wasted. The time is kept in UTC, so it doesn't move when the " +
+                "clocks change. If Emby was off at the start time, the run starts when Emby is back, as long as that's before the reset."),
             (SettingsTabId.Settings, "Videos to ask about per run",
                 "Searching costs nothing, but providers turn away programs that ask too much. A run stops after asking about this many " +
                 "videos; the next run carries on with the ones after them, because a video with nothing on offer isn't asked about " +

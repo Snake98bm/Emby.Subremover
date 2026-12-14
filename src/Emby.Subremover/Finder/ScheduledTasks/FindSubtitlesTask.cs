@@ -58,7 +58,8 @@ namespace Emby.Subremover.Finder.ScheduledTasks
         public string Key => "SubToolsFindSubtitles";
         public string Description =>
             "Downloads a matching, checked .srt subtitle for videos that have none, within the daily download limit. " +
-            "SubTools starts it by itself shortly before the limit resets. Configure under Plugins → SubTools: Find subtitles.";
+            "It is also the first step of SubTools' own run (the SubTools run task), which is the one to schedule; on a day " +
+            "without such a run SubTools starts this one by itself shortly before the limit resets. Configure under Plugins → SubTools, Find subtitles tab.";
         public string Category => "SubTools";
 
         // No trigger of its own: SubFinder's timer starts it by UTC time, which an Emby trigger (local time) can't follow.
@@ -74,14 +75,49 @@ namespace Emby.Subremover.Finder.ScheduledTasks
                 _embyLog.Warn("SubTools: finding subtitles is off: " + blocked);
                 return;
             }
-            var options = plugin.Options;
-            var retry = plugin.TakeRetryPaths();
+            var summary = await RunOnce(plugin.Options, plugin.TakeRetryPaths(), null, false, cancellationToken, progress).ConfigureAwait(false);
+            if (summary == null) _embyLog.Info("SubFinder: not started: a SubTools run is finding subtitles right now");
+        }
+
+        // One at a time: this task, or the first step of a SubTools run. Both write the same state and download record.
+        private static int _running;
+
+        /// <summary>A find is going right now: this task, or the first step of a SubTools run.</summary>
+        internal static bool Busy => Volatile.Read(ref _running) != 0;
+
+        /// <summary>
+        /// One run: by this task, or as the first step of a SubTools run.
+        /// </summary>
+        /// <param name="retry">Only these videos, ticked on the Not found tab; null otherwise.</param>
+        /// <param name="only">Only these videos (ones Emby just added); null for every video.</param>
+        /// <param name="asStep">The first step of a SubTools run, which carries on whatever this finds.</param>
+        /// <returns>What it did; null when it didn't start because another one is going.</returns>
+        internal async Task<RunSummary> RunOnce(FinderPluginOptions options, ISet<string> retry, ISet<string> only, bool asStep,
+            CancellationToken cancellationToken, IProgress<double> progress)
+        {
+            if (Interlocked.CompareExchange(ref _running, 1, 0) != 0) return null;
+            try
+            {
+                return await RunLocked(options, retry, only, asStep, cancellationToken, progress).ConfigureAwait(false);
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _running, 0);
+            }
+        }
+
+        private async Task<RunSummary> RunLocked(FinderPluginOptions options, ISet<string> retry, ISet<string> only, bool asStep,
+            CancellationToken cancellationToken, IProgress<double> progress)
+        {
+            var plugin = FinderModule.Instance;
             var store = new FinderStateStore(_configFolder, _json);
             using (var log = new RunLog(_logDirectory, RunLog.RunLogPrefix, _embyLog))
             {
-                log.Summary("SubFinder {0}: {1}{2}. Details: {3}", FinderModule.VersionText,
+                log.Summary("SubFinder {0}: {1}{2}{3}. Details: {4}", FinderModule.VersionText,
                     options.TestMode ? "test run (nothing is downloaded)" : "finding subtitles",
-                    retry != null ? $", retrying {retry.Count} video{(retry.Count == 1 ? "" : "s")} from the Not found tab" : "", log.FileName);
+                    retry != null ? $", retrying {retry.Count} video{(retry.Count == 1 ? "" : "s")} from the Not found tab"
+                    : only != null ? $" for {only.Count} video{(only.Count == 1 ? "" : "s")} just added to the library" : "",
+                    asStep ? " (first step of a SubTools run)" : "", log.FileName);
                 FinderStateFile state;
                 try
                 {
@@ -95,7 +131,7 @@ namespace Emby.Subremover.Finder.ScheduledTasks
                     throw;
                 }
                 // A retry from the Errors tab and a test run leave the list and the version alone.
-                if (retry == null && !options.TestMode)
+                if (retry == null && only == null && !options.TestMode)
                 {
                     var forgotten = Failures.ForgetAfterUpdate(state, FinderModule.VersionText, options.RetryAfterUpdate);
                     if (forgotten.Count > 0)
@@ -109,7 +145,7 @@ namespace Emby.Subremover.Finder.ScheduledTasks
                 RunSummary summary;
                 try
                 {
-                    summary = await Run(log, options, state, store, retry, cancellationToken, progress).ConfigureAwait(false);
+                    summary = await Run(log, options, state, store, retry, only, cancellationToken, progress).ConfigureAwait(false);
                 }
                 // Only Stop ends a run this way. The same error from something that gave up waiting is a failure.
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -127,13 +163,17 @@ namespace Emby.Subremover.Finder.ScheduledTasks
                 summary.FinishedUtc = DateTime.UtcNow;
                 summary.LogFile = log.FileName;
                 state.LastRun = summary;
+                // A real run by SubTools: the daily start of its own isn't needed while these keep coming.
+                // Not a run for a few new videos: that one didn't go through the list.
+                if (asStep && only == null && !options.TestMode && summary.Problem == null) state.LastStepUtc = summary.FinishedUtc;
                 store.Save(state);
                 log.Summary("SubFinder finished: {0}", summary.Problem != null ? "didn't run: " + summary.Problem : SubtitleFinder.Describe(summary));
+                return summary;
             }
         }
 
         private async Task<RunSummary> Run(RunLog log, FinderPluginOptions options, FinderStateFile state, FinderStateStore store, ISet<string> retry,
-            CancellationToken ct, IProgress<double> progress)
+            ISet<string> only, CancellationToken ct, IProgress<double> progress)
         {
             var languages = options.WantedLanguageList().ToList();
             if (string.IsNullOrWhiteSpace(options.Libraries) || languages.Count == 0)
@@ -199,9 +239,10 @@ namespace Emby.Subremover.Finder.ScheduledTasks
                 };
 
             // ---- the videos, in the chosen order
-            var videos = VideoList.Find(_libraryManager, options, retry, log);
+            var videos = VideoList.Find(_libraryManager, options, retry ?? only, log);
             var paths = videos.Select(v => v.Path).ToList();
-            if (!options.TestMode && retry == null)
+            // Only with the whole list: with a few videos every other one would look moved or gone.
+            if (!options.TestMode && retry == null && only == null)
             {
                 var followed = record.FollowMoves(paths, File.Exists) + Failures.FollowMoves(state, paths, File.Exists);
                 if (followed > 0) log.Info($"SubFinder: {followed} moved or renamed video{(followed == 1 ? "" : "s")} kept their download record");

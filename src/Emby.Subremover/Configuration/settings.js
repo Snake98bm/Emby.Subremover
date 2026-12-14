@@ -42,6 +42,24 @@ define([], function () {
 
     var STATE_CLASS = { Succeeded: 'ok', Failed: 'err', Warning: 'warn', InProgress: 'busy', Unavailable: 'warn', Unknown: 'warn' };
 
+    var FINDER_PAGE = '#!/configurationpage?name=SubToolsFinderSettings';
+
+    // The run's steps (Run tab): the tab each one's settings are on, and what the step line says about it.
+    var STEP_TAB = {
+        RunFindSubtitles: { Id: 'Find', Name: 'Find subtitles' },
+        RunRemoveTracks: { Id: 'Subtitles', Name: 'Remove subtitles' },
+        OcrPictureSubtitles: { Id: 'Ocr', Name: 'OCR' },
+        RemoveSubtitleAds: { Id: 'SubtitleFiles', Name: 'Subtitle files' },
+        FixSubtitleTiming: { Id: 'SubtitleFiles', Name: 'Subtitle files' }
+    };
+    var STEP_NOTE = {
+        RunFindSubtitles: 'Downloads a matching, checked subtitle for videos that have none, within the daily download limit.',
+        RunRemoveTracks: 'Takes out the subtitle tracks you don\'t keep. Off: no video is rewritten.',
+        OcrPictureSubtitles: 'Turns picture subtitles (PGS/DVD) into text files. A last resort: only where step 1 found nothing.',
+        RemoveSubtitleAds: 'Takes ad lines out of the subtitle files next to your videos, also the ones step 1 just downloaded.',
+        FixSubtitleTiming: 'Measures each subtitle file against the video\'s speech and shifts the ones that are off.'
+    };
+
     return function (view) {
         var page = null;        // what GET SubRemover/Page returned
         var values = {};        // setting name -> value text, as it will be saved
@@ -67,10 +85,17 @@ define([], function () {
             setSaveStatus('Unsaved changes — click Save.');
         }
 
+        // A setting can show twice (a step on the Run tab, and on the tab with its details): every control of it is told.
+        function onRedraw(name, fn) {
+            var before = redraw[name];
+            redraw[name] = before ? function () { before(); fn(); } : fn;
+        }
+
         function setValue(name, value) {
             values[name] = value;
             markDirty();
             applyConditions();
+            if (STEP_TAB[name] && redraw[name]) redraw[name]();
             if (name === 'KeepLanguages') {
                 ['DefaultLanguage', 'DefaultLanguageFallback1', 'DefaultLanguageFallback2'].forEach(function (n) { if (redraw[n]) redraw[n](); });
             }
@@ -90,7 +115,6 @@ define([], function () {
             view.querySelectorAll('.sr-tab').forEach(function (b) { b.setAttribute('aria-selected', b.getAttribute('data-tab') === id ? 'true' : 'false'); });
             view.querySelectorAll('.sr-panel').forEach(function (p) { p.classList.toggle('sr-active', p.getAttribute('data-panel') === id); });
             try { sessionStorage.setItem('subRemoverTab', id); } catch (e) { }
-            if (id === 'Run') loadFinderRun();
             if (id === 'Logs') loadLog(null);
             if (id === 'Backups') loadReasons();
             if (id === 'Errors') loadErrors();
@@ -146,11 +170,29 @@ define([], function () {
         function boolControl(field) {
             var box = h('input', { type: 'checkbox', checked: values[field.Name] === 'true',
                 onchange: function () { setValue(field.Name, box.checked ? 'true' : 'false'); } });
-            redraw[field.Name] = function () { box.checked = values[field.Name] === 'true'; };
+            onRedraw(field.Name, function () { box.checked = values[field.Name] === 'true'; });
             return h('label', { class: 'sr-check' }, [box, h('span', {}, [
                 h('strong', { text: field.Label }),
                 field.Description ? h('br') : null,
                 field.Description ? h('span', { class: 'sr-muted', text: field.Description }) : null
+            ])]);
+        }
+
+        // One step of the run, on the Run tab: its number, its on/off box and where its settings are.
+        function stepControl(field, number) {
+            fields[field.Name] = fields[field.Name] || field;
+            var box = h('input', { type: 'checkbox', checked: values[field.Name] === 'true',
+                onchange: function () { setValue(field.Name, box.checked ? 'true' : 'false'); } });
+            onRedraw(field.Name, function () { box.checked = values[field.Name] === 'true'; });
+            var where = STEP_TAB[field.Name];
+            var link = where.Id === 'Find'
+                ? h('a', { class: 'sr-link', href: FINDER_PAGE, text: where.Name + ' tab' })
+                : h('a', { class: 'sr-link', href: '#', text: where.Name + ' tab', onclick: function (e) { e.preventDefault(); showTab(where.Id); } });
+            return h('label', { class: 'sr-check sr-step' }, [h('span', { class: 'sr-stepno', text: number + '.' }), box, h('span', {}, [
+                h('strong', { text: field.Label }),
+                h('br'),
+                h('span', { class: 'sr-muted', text: (STEP_NOTE[field.Name] || field.Description) + ' Settings: ' }),
+                link
             ])]);
         }
 
@@ -253,58 +295,18 @@ define([], function () {
 
         // ---------------------------------------------------------------- the page's own parts
 
-        // The Run tab starts both runs. Each is a card with its own button and status.
+        // One run does every step that is ticked below, in order. It starts and stops here.
         function runWidget() {
             var box = h('div', { class: 'sr-status', id: 'srRunStatus', role: 'status' });
             showStatus(box, page.Status);
             return h('div', { class: 'sr-card' }, [
-                h('h3', { text: 'Remove and fix subtitles' }),
+                h('h3', { text: 'Run' }),
                 h('div', { class: 'sr-buttons' }, [
                     h('button', { type: 'button', class: 'sr-btn sr-primary', text: '▶ Run now', onclick: runNow }),
-                    h('span', { class: 'sr-muted', text: 'Saves your settings, then starts a run. It uses the Remove subtitles, Subtitle files, OCR and Backups tabs. Scheduled runs: Scheduled Tasks → SubTools.' })
+                    h('button', { type: 'button', class: 'sr-btn', text: '■ Stop', onclick: stopRun }),
+                    h('span', { class: 'sr-muted', text: 'Saves your settings, then does every step ticked below, in that order. Scheduled runs: Scheduled Tasks → SubTools → SubTools run.' })
                 ]),
                 box
-            ]);
-        }
-
-        // Find subtitles: its run starts and stops here; its settings are on the Find subtitles tab.
-        function showFinderRun(r) {
-            if (!r) return;
-            showStatus(el('srFindStatus'), r.Status);
-            showStatus(el('srFindQuota'), r.Quota);
-        }
-
-        var finderTimer;
-        function pollFinder(status) {
-            clearTimeout(finderTimer);
-            if (hidden || !status || (status.State !== 'InProgress' && status.Text !== 'Stopping…')) return;
-            finderTimer = setTimeout(function () {
-                getJson('SubTools/Finder/Status').then(function (r) { showFinderRun(r); pollFinder(r.Status); }, function () { pollFinder(status); });
-            }, 4000);
-        }
-
-        function loadFinderRun() {
-            getJson('SubTools/Finder/Status').then(function (r) { showFinderRun(r); pollFinder(r && r.Status); }, function () { });
-        }
-
-        function finderRunWidget() {
-            function failed(what) {
-                return function (err) {
-                    errorText(err).then(function (t) { showStatus(el('srFindStatus'), { Caption: 'Status', Text: 'Couldn\'t ' + what + ': ' + t, State: 'Failed' }); });
-                };
-            }
-            function after(r) { showFinderRun(r); pollFinder({ State: 'InProgress' }); }
-            return h('div', { class: 'sr-card' }, [
-                h('h3', { text: 'Find subtitles' }),
-                h('div', { class: 'sr-buttons' }, [
-                    h('button', { type: 'button', class: 'sr-btn sr-primary', text: '▶ Run now',
-                        onclick: function () { postJson('SubTools/Finder/Run').then(after, failed('start')); } }),
-                    h('button', { type: 'button', class: 'sr-btn', text: '■ Stop',
-                        onclick: function () { postJson('SubTools/Finder/Stop').then(after, failed('stop')); } }),
-                    h('span', { class: 'sr-muted', text: 'Starts a run within today\'s downloads. It also runs by itself each day. Its settings are on the Find subtitles tab.' })
-                ]),
-                h('div', { class: 'sr-status', id: 'srFindStatus', role: 'status' }),
-                h('div', { class: 'sr-status', id: 'srFindQuota', role: 'status' })
             ]);
         }
 
@@ -1080,7 +1082,7 @@ define([], function () {
             return node;
         }
 
-        var WIDGETS = { run: runWidget, finderRun: finderRunWidget, quickSetup: quickSetupWidget, restore: restoreWidget, logs: logsWidget, subAds: adsWidget, subTiming: timingWidget, builtInTiming: builtInTimingWidget, errors: errorsWidget, update: updateWidget };
+        var WIDGETS = { run: runWidget, quickSetup: quickSetupWidget, restore: restoreWidget, logs: logsWidget, subAds: adsWidget, subTiming: timingWidget, builtInTiming: builtInTimingWidget, errors: errorsWidget, update: updateWidget };
 
         // ---------------------------------------------------------------- draw
 
@@ -1098,9 +1100,11 @@ define([], function () {
                 tabs.appendChild(h('button', { type: 'button', class: 'sr-tab', role: 'tab', 'data-tab': tab.Id, text: tab.Name,
                     onclick: function () { showTab(tab.Id); } }));
                 var panel = h('section', { class: 'sr-panel', 'data-panel': tab.Id });
+                var stepNo = 0;
                 tab.Entries.forEach(function (e) {
                     if (e.Kind === 'heading') panel.appendChild(h('h3', { text: e.Text }));
                     else if (e.Kind === 'field') panel.appendChild(fieldControl(e.Field));
+                    else if (e.Kind === 'step') panel.appendChild(stepControl(e.Field, ++stepNo));
                     else if (WIDGETS[e.Text]) panel.appendChild(WIDGETS[e.Text]());
                 });
                 if (tab.Help && tab.Help.length) {
@@ -1112,7 +1116,7 @@ define([], function () {
             });
             // Finding subtitles has its own page (it has its own settings and tabs); its tab here, after the subtitle-file tabs,
             // opens that page.
-            var find = h('a', { class: 'sr-tab', role: 'tab', 'data-tab': 'Find', href: '#!/configurationpage?name=SubToolsFinderSettings',
+            var find = h('a', { class: 'sr-tab', role: 'tab', 'data-tab': 'Find', href: FINDER_PAGE,
                 'aria-selected': 'false', text: 'Find subtitles' });
             var after = tabs.querySelector('[data-tab="Ocr"]') || tabs.querySelector('[data-tab="SubtitleFiles"]');
             tabs.insertBefore(find, after ? after.nextSibling : null);
@@ -1178,10 +1182,19 @@ define([], function () {
             });
         }
 
-        // While a run is going, the status line follows it.
+        function stopRun() {
+            postJson('SubRemover/Stop').then(function (s) {
+                showStatus(el('srRunStatus'), s);
+                pollIfRunning({ State: 'InProgress' });
+            }, function (err) {
+                errorText(err).then(function (t) { showStatus(el('srRunStatus'), { Caption: 'Status', Text: 'Couldn\'t stop: ' + t, State: 'Failed' }); });
+            });
+        }
+
+        // While a run is going (or stopping), the status line follows it.
         function pollIfRunning(status) {
             clearTimeout(pollTimer);
-            if (hidden || !status || status.State !== 'InProgress') return;
+            if (hidden || !status || (status.State !== 'InProgress' && status.Text !== 'Stopping…')) return;
             pollTimer = setTimeout(function () {
                 getJson('SubRemover/Status').then(function (s) {
                     var box = el('srRunStatus');
@@ -1201,7 +1214,6 @@ define([], function () {
             clearTimeout(adTimer);
             clearTimeout(timingTimer);
             clearTimeout(updateTimer);
-            clearTimeout(finderTimer);
         });
     };
 });

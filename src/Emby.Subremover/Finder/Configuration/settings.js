@@ -272,13 +272,20 @@ define([], function () {
         }
 
         function runNoteWidget() {
-            return h('div', { class: 'sr-muted' }, [
-                'A run starts by itself each day. To start or stop one now, and to see how it\'s going, use the ',
+            return h('div', {}, [lastRunWidget(), h('div', { class: 'sr-muted' }, [
+                'Finding subtitles is the first step of every SubTools run. To start or stop a run, and to see how it\'s going, use the ',
                 h('a', { href: '#!/configurationpage?name=SubRemoverSettings', text: 'Run tab', onclick: function () { openToolTab('Run'); } }),
                 '. Its logs are on the ',
                 h('a', { href: '#!/configurationpage?name=SubRemoverSettings', text: 'Logs tab', onclick: function () { openToolTab('Logs'); } }),
                 '.'
-            ]);
+            ])]);
+        }
+
+        // What the last find did, whichever run did it.
+        function lastRunWidget() {
+            var box = h('div', { class: 'sr-status', id: 'srFindLast', role: 'status' });
+            showStatus(box, page.Status && Object.assign({}, page.Status, { Caption: 'Last time' }));
+            return box;
         }
 
         function quotaWidget() {

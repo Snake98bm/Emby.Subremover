@@ -13,10 +13,12 @@ namespace Emby.Subremover
         public static StatusItem Started(DateTime nowLocal) =>
             new StatusItem(Caption, $"Started at {nowLocal:HH:mm}. Reopen this page to see progress and the result.", ItemStatus.InProgress);
 
-        public static StatusItem Describe(TaskState? state, double? progress, TaskResult lastTaskResult, RunSummary lastRun)
+        /// <param name="step">What a running run is doing right now ("finding subtitles"), or null.</param>
+        public static StatusItem Describe(TaskState? state, double? progress, TaskResult lastTaskResult, RunSummary lastRun, string step = null)
         {
             if (state == TaskState.Running)
-                return new StatusItem(Caption, progress.HasValue ? $"Running – {Math.Round(progress.Value)}% done" : "Running", ItemStatus.InProgress);
+                return new StatusItem(Caption, (progress.HasValue ? $"Running – {Math.Round(progress.Value)}% done" : "Running") +
+                                               (string.IsNullOrEmpty(step) ? "" : $" ({step})"), ItemStatus.InProgress);
 
             if (state == TaskState.Cancelling)
                 return new StatusItem(Caption, "Stopping…", ItemStatus.Warning);
@@ -36,13 +38,18 @@ namespace Emby.Subremover
             if (lastRun.Problem != null)
                 return new StatusItem(Caption, $"Didn't run at {When(lastRun.FinishedUtc)}: {lastRun.Problem}", ItemStatus.Failed);
 
+            var find = string.IsNullOrEmpty(lastRun.Find) ? "" : " Find subtitles: " + lastRun.Find;
+            if (lastRun.FindOnly)
+                return new StatusItem(Caption, $"Last run {When(lastRun.FinishedUtc)}: only found subtitles (no libraries are ticked below for the other steps).{find} Log: {lastRun.LogFile}",
+                    ItemStatus.Succeeded);
+
             var counts = lastRun.DryRun
                 ? $"{lastRun.WouldChange} would change"
                 : $"{lastRun.Changed} changed";
             var text = $"Last run {When(lastRun.FinishedUtc)}{(lastRun.DryRun ? " (test mode)" : "")}: {counts}, " +
                        $"{lastRun.NothingToDo + lastRun.AlreadyDone} already fine, {lastRun.Failed} failed" +
                        (lastRun.Skipped > 0 ? $", {lastRun.Skipped} skipped after failing before (Errors tab)" : "") +
-                       (lastRun.NoSpace > 0 ? $", {lastRun.NoSpace} left unchanged: not enough free disk space" : "") + $". Log: {lastRun.LogFile}";
+                       (lastRun.NoSpace > 0 ? $", {lastRun.NoSpace} left unchanged: not enough free disk space" : "") + $".{find} Log: {lastRun.LogFile}";
             return new StatusItem(Caption, text, lastRun.Failed > 0 || lastRun.NoSpace > 0 ? ItemStatus.Warning : ItemStatus.Succeeded);
         }
 

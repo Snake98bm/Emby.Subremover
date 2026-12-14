@@ -39,6 +39,12 @@ namespace Emby.Subremover
     {
     }
 
+    [Route("/SubRemover/Stop", "POST", Summary = "Stops the run", IsHidden = true)]
+    [Authenticated(Roles = "Admin")]
+    public class StopRun : IReturn<StatusDto>
+    {
+    }
+
     [Route("/SubRemover/Status", "GET", Summary = "The run status line", IsHidden = true)]
     [Authenticated(Roles = "Admin")]
     public class GetRunStatus : IReturn<StatusDto>
@@ -475,6 +481,8 @@ namespace Emby.Subremover
         }
 
         public object Post(StartRun request) => StatusDto.From(Plugin.RunNow());
+
+        public object Post(StopRun request) => StatusDto.From(Plugin.StopRun());
 
         public object Get(GetRunStatus request) => StatusDto.From(Plugin.CurrentStatus());
 

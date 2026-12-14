@@ -22,7 +22,7 @@ namespace Emby.Subremover.Finder
     {
         public const string PageDescription =
             "Finds a matching .srt subtitle file for each movie and episode that has no text subtitle in the languages you pick. " +
-            "It runs once a day, shortly before the subtitle provider's daily download limit resets, and uses what's left of it. " +
+            "It is the first step of every SubTools run and keeps within the subtitle provider's daily download limit. " +
             "Every download is checked against the video's speech before it's kept. No video file is ever changed.";
 
         public override string EditorTitle => "SubFinder";
@@ -47,8 +47,8 @@ namespace Emby.Subremover.Finder
         [Description("Empty = everything. Several texts: separate them with ';', e.g. 'My Movie (2020); My Show'.")]
         public string OnlyPathContains { get; set; } = string.Empty;
 
-        [DisplayName("Start by itself every day")]
-        [Description("Starts a run shortly before the daily limit resets (see the Order and quota tab), so whatever is left of the day's downloads gets used.")]
+        [DisplayName("Start by itself when no SubTools run found subtitles that day")]
+        [Description("SubTools' own runs find subtitles as their first step (Run tab). On a day without one, a run of its own starts shortly before the daily limit resets (see the Order and quota tab).")]
         public bool AutoStart { get; set; } = true;
 
         [DisplayName("Videos to ask about per run")]

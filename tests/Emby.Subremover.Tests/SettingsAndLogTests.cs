@@ -340,8 +340,17 @@ public sealed class SettingsAndLogTests : IDisposable
         Assert.Contains(hash.Entries, e => e.Field?.Name == nameof(PluginOptions.DownloadHashMatchedSubtitles));
         Assert.DoesNotContain(tabs[2].Entries, e => e.Text == SettingsLayout.HashWidget);
         Assert.Equal(SettingsLayout.RunWidget, tabs[0].Entries[0].Text);
-        // The Run tab starts both runs: removing and fixing, and finding subtitles.
-        Assert.Equal(SettingsLayout.FinderRunWidget, tabs[0].Entries[1].Text);
+        // One run does everything: its steps are listed on the Run tab, in the order a run does them, each with its switch.
+        Assert.Equal(new[]
+            {
+                nameof(PluginOptions.RunFindSubtitles), nameof(PluginOptions.RunRemoveTracks), nameof(PluginOptions.OcrPictureSubtitles),
+                nameof(PluginOptions.RemoveSubtitleAds), nameof(PluginOptions.FixSubtitleTiming)
+            },
+            tabs[0].Entries.Where(e => e.Kind == SettingsLayout.Step).Select(e => e.Field.Name));
+        Assert.All(tabs[0].Entries.Where(e => e.Kind == SettingsLayout.Step), e => Assert.Equal("bool", e.Field.Kind));
+        // A step that has a tab of its own is a setting there too; both show the same value, which is saved once.
+        Assert.Contains(tabs[2].Entries, e => e.Kind == SettingsLayout.Field && e.Field.Name == nameof(PluginOptions.FixSubtitleTiming));
+        Assert.Single(SettingsLayout.FieldNames, n => n == nameof(PluginOptions.FixSubtitleTiming));
         Assert.Equal(nameof(PluginOptions.DryRun), tabs[0].Entries.First(e => e.Kind == SettingsLayout.Field).Field.Name);
         Assert.Contains(tabs[1].Entries, e => e.Kind == SettingsLayout.Widget && e.Text == SettingsLayout.QuickSetupWidget);
         Assert.Contains(tabs[4].Entries, e => e.Kind == SettingsLayout.Widget && e.Text == SettingsLayout.RestoreWidget);
@@ -403,7 +412,9 @@ public sealed class SettingsAndLogTests : IDisposable
             foreach (var field in tab.Entries.Where(e => e.Kind == SettingsLayout.Field))
                 Assert.Contains(tab.Help, e => field.Field.Label.StartsWith(e.Setting));
         }
-        Assert.StartsWith("When on, nothing is changed", SettingsHelp.For(SettingsTabId.Run)[1].Text);
+        Assert.StartsWith("When on, nothing is changed", SettingsHelp.For(SettingsTabId.Run).Single(e => e.Setting == "Test mode (dry run)").Text);
+        // The run's steps are explained on the Run tab, also the ones whose settings are on another tab.
+        Assert.Contains(SettingsHelp.For(SettingsTabId.Run), e => e.Setting == "What a run does, in this order");
     }
 
     [Fact]

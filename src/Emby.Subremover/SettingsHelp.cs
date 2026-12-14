@@ -16,7 +16,27 @@ namespace Emby.Subremover
         internal static readonly (SettingsTabId Tab, string Setting, string Text)[] Entries =
         {
             (SettingsTabId.Run, "Run now",
-                "Saves your settings and starts a run. The status under the button shows progress, and the log appears on the Logs tab. You can also run or schedule it from Settings > Scheduled Tasks > SubRemover."),
+                "Saves your settings and starts a run; Stop ends it after the video it is working on. The status under the buttons " +
+                "shows progress and what the last run did, and the logs appear on the Logs tab. To have it run by itself, give " +
+                "'SubTools run' a schedule under Settings > Scheduled Tasks > SubTools."),
+            (SettingsTabId.Run, "What a run does, in this order",
+                "There is one run. It does every step that is ticked, from top to bottom, and skips the ones that aren't: " +
+                "1. finds subtitles for videos that have none; 2. removes the subtitle tracks you don't keep; 3. turns picture " +
+                "subtitles into text with OCR, only where step 1 found nothing; 4. takes ads out of subtitle files; 5. fixes their " +
+                "timing. The order matters: a downloaded subtitle beats an OCR one, so finding goes first, and the clean-up at " +
+                "the end also covers the files the run just downloaded or made. Each step's own settings are on its tab; a step " +
+                "ticked here is the same setting as the one on that tab."),
+            (SettingsTabId.Run, "Find subtitles for videos that have none",
+                "The run's first step, set up on the Find subtitles tab (libraries, languages, account). It downloads within the " +
+                "provider's daily limit, so with many videos waiting it takes several days to get to all of them; the videos it " +
+                "hasn't reached keep waiting, and their OCR waits with them. Its details go to its own log (Logs tab, Tool: Find " +
+                "subtitles), and the run's log says what it did. In Test mode it only says what it would download. Not set up yet: " +
+                "the step is skipped. A run started for a retry from the Errors tab doesn't do it."),
+            (SettingsTabId.Run, "Remove unwanted subtitle tracks from videos",
+                "The step that rewrites videos: subtitle tracks you don't keep come out, by the settings on the Remove subtitles tab " +
+                "(languages, SDH, commentary, default track, wrong language tags). Off: no video is ever rewritten. The other steps " +
+                "still work: kept subtitles can still be extracted and read by OCR, languages are only guessed to name extracted " +
+                "files, and subtitle files are still cleaned up."),
             (SettingsTabId.Run, "Test mode (dry run)",
                 "When on, nothing is changed: each run only writes to its log what it WOULD do. Leave it on for your first run and turn it " +
                 "off when the log looks right. Test mode checks the same videos a real run would."),
@@ -295,6 +315,15 @@ namespace Emby.Subremover
                 "Reads kept picture subtitles (PGS/DVD) with OCR and saves them as text next to the video, e.g. 'Movie.pgs.eng.srt'. The " +
                 "picture track stays in the video. Skipped when the video also has a text subtitle in that language, and for commentary. " +
                 "The language data (about 4 MB per language) is downloaded the first time. OCR can misread words."),
+            (SettingsTabId.Ocr, "...only as a last resort",
+                "A downloaded subtitle was typed by a person; OCR guesses at letters. With this on, a picture subtitle is only " +
+                "read by OCR when there is nothing better: no text subtitle file in its language is next to the video, and Find " +
+                "subtitles has had its turn with the video and found nothing (the video is on its Not found tab, or it doesn't " +
+                "look for that video or language at all). Until then the video waits, and its log line says 'ocr later'. Each " +
+                "run looks at the waiting videos again without reading them, so OCR follows in the first run after Find subtitles " +
+                "gave up. Find subtitles not in use (not set up, in test mode, or never run): nothing waits for it. Forced " +
+                "subtitles (foreign lines only) never wait: no download replaces those. Off: OCR reads every kept picture subtitle " +
+                "straight away, as before 1.3."),
             (SettingsTabId.Ocr, "How OCR text is cleaned up",
                 "Every OCR file goes through these fixes before it's saved. Timing (all languages): Blu-ray subtitles carry no end " +
                 "time, so each line ends when the screen clears, and the last one gets a few seconds; the empty 'clear' pictures are " +

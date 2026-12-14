@@ -111,6 +111,14 @@ namespace Emby.Subremover.Core
                 }
             }
 
+            // A video whose OCR waits for Find subtitles keeps waiting at its new path.
+            foreach (var m in moved)
+            {
+                if (!state.OcrWaiting.TryGetValue(m.Key, out var waiting) || state.OcrWaiting.ContainsKey(m.Value)) continue;
+                state.OcrWaiting.Remove(m.Key);
+                state.OcrWaiting[m.Value] = waiting;
+            }
+
             return moved.Select(m => new Move { From = m.Key, To = m.Value }).ToList();
         }
 

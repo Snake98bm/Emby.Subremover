@@ -1,14 +1,46 @@
-# SubTools 1.3.0-beta.3: one layout
+# SubTools 1.3.0-beta.3: one run, one layout
 
-SubTools now reads as one page. Nothing changes in how anything runs, and no setting moved to a different file.
+SubTools is now one tool with one run. **What a run does changed in this version**, so read the first two sections before you update.
+
+## One run does everything, in order
+
+There used to be two runs: one that removed and fixed, and one that found subtitles. Now there is one. **Run now** (or the schedule of *SubTools run* under Scheduled Tasks → SubTools) does every step that is ticked on the Run tab, in this order:
+
+1. **Find subtitles** for videos that have none.
+2. **Remove unwanted subtitle tracks** from videos.
+3. **Convert picture subtitles to text (OCR)**, only where step 1 found nothing.
+4. **Remove ads** from subtitle files.
+5. **Fix subtitle file timing**.
+
+Each step has a tick box on the Run tab and a link to the tab with its settings. Steps 3 to 5 are the same settings as before, shown in both places.
+
+- **New: "Remove unwanted subtitle tracks from videos" can be switched off.** Then no video is ever rewritten, and the other steps still work (extracting, OCR, cleaning up subtitle files).
+- Under Scheduled Tasks the run is now called **SubTools run** (it was *Remove unwanted subtitles*). A schedule you set for it stays.
+- **Stop** is on the Run tab now, next to Run now. The status line says which step is running and what Find subtitles did.
+- The run's log says what step 1 did; the details stay in Find subtitles' own log (Logs tab, Tool: Find subtitles).
+- In **Test mode** step 1 only says what it would download.
+- **The daily start of Find subtitles** (shortly before the download limit resets) now only happens on a day when no SubTools run found subtitles. If you schedule the full run every day, that one run does it all. If you never schedule it, finding carries on by itself exactly as before.
+
+## OCR is the last resort
+
+A downloaded subtitle was typed by a person; OCR guesses at letters. So a picture subtitle (PGS, DVD) is now only read by OCR when there is nothing better:
+
+- no text subtitle file in its language is next to the video, and
+- Find subtitles has had its turn with the video and found nothing.
+
+Finding is limited by the provider's daily download limit, so with many videos waiting it can take days to reach one. Until then that video's OCR waits too, and its log line says `ocr later`. OCR follows in the first run after Find subtitles gave up on the video (it is on the Not found tab then). Forced subtitles (foreign lines only) never wait, because no download replaces them. If Find subtitles isn't in use, nothing waits for it.
+
+This is the new setting **...only as a last resort** on the OCR tab, on by default. Turn it off to OCR every kept picture subtitle straight away, as before. Because the rule changed, the first run after the update checks every video again (only if OCR is on).
+
+## One layout
 
 **The tabs:** Run · **Remove subtitles** (was Subtitles) · Subtitle files · **OCR** · **Find subtitles** · Backups · Errors · Logs
 
-- **One Run tab starts everything.** It has two cards: **Remove and fix subtitles** and **Find subtitles**, each with its own Run now button and status (Find subtitles also has Stop and today's downloads). The Run now button in the page header is gone, because there are two runs now.
-- **OCR has its own tab.** Its four settings used to be at the bottom of Subtitle files.
-- **Find subtitles** sits after Subtitle files and OCR. Its own tabs no longer repeat the names above them: **Settings** (was Run), Account, Matching, Order and quota, Hash-matched, **Found** (was Successes) and **Not found** (was Errors). The three counts above them say Still need a subtitle, Found and Not found.
+- **OCR has its own tab.** Its settings used to be at the bottom of Subtitle files.
+- **Find subtitles** sits after Subtitle files and OCR. Its own tabs no longer repeat the names above them: **Settings** (was Run), Account, Matching, Order and quota, Hash-matched, **Found** (was Successes) and **Not found** (was Errors). The three counts above them say Still need a subtitle, Found and Not found. Its Settings tab shows what the last find did.
 - **Errors** now only means videos that failed while removing and fixing. **Logs** is the one place for logs of both tools (pick the tool there).
 - Both pages have the same heading, and the SubTools tab row stays highlighted on Find subtitles.
+- The Run now button in the page header is gone; it is on the Run tab.
 - Find subtitles is no longer a sidebar item of its own; open it from its tab. (Its *Show in the server sidebar menu* setting is gone.)
 
 Press **Ctrl+F5** once after Emby restarts so the pages show the new layout.

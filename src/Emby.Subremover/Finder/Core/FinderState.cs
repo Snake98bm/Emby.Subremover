@@ -111,6 +111,12 @@ namespace Emby.Subremover.Finder.Core
         /// <summary>When Emby's account last refused a download (its allowance was used up).</summary>
         public DateTime? EmbyRefusedUtc { get; set; }
 
+        /// <summary>
+        /// When a SubTools run last found subtitles as its first step (a real run, not a test). While these keep coming,
+        /// the daily start before the limit resets isn't needed.
+        /// </summary>
+        public DateTime? LastStepUtc { get; set; }
+
         /// <summary>The SubFinder version of the last run, so the first run on a new version can retry the Errors list.</summary>
         public string LastVersion { get; set; }
     }

@@ -6,6 +6,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using Emby.Subremover.Core;
 using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Entities.Movies;
+using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Providers;
 using MediaBrowser.Model.IO;
@@ -52,6 +54,12 @@ namespace Emby.Subremover
 
         private void NoteProblem(string path, string problem) => _problems[path] = problem;
 
+        /// <summary>
+        /// "OCR is the last resort": what Find subtitles looks for and has given up on, read once for this run. Null when
+        /// Find subtitles isn't in use: then no OCR waits for it.
+        /// </summary>
+        public FindFirstInfo FindFirst { get; set; }
+
         /// <summary>Why <paramref name="path"/> failed in this run, if it did; forgotten once taken.</summary>
         public string TakeProblem(string path) => _problems.TryRemove(path, out var p) ? p : null;
 
@@ -70,7 +78,23 @@ namespace Emby.Subremover
             _log = log;
         }
 
-        public static PlannerSettings SettingsFrom(PluginOptions o) => new PlannerSettings
+        public static PlannerSettings SettingsFrom(PluginOptions o) => o.RunRemoveTracks ? SettingsWithRemoving(o) : WithoutRemoving(SettingsWithRemoving(o));
+
+        // "Remove unwanted subtitle tracks from videos" is off: nothing that rewrites a video stays on. Languages are
+        // still guessed, but only to name extracted files.
+        private static PlannerSettings WithoutRemoving(PlannerSettings s)
+        {
+            s.LeaveVideoAlone = true;
+            s.RemoveExtractedFromVideo = false;
+            s.MakeRegularDefault = false;
+            s.GuessForFilesOnly = s.GuessLanguages;
+            s.FixWrongTags = false;
+            s.RemoveUnknownWrongTags = false;
+            s.CheckEveryTextSubtitle = false;
+            return s;
+        }
+
+        private static PlannerSettings SettingsWithRemoving(PluginOptions o) => new PlannerSettings
         {
             KeepLanguages = PlannerSettings.ParseLanguages(o.KeepLanguages),
             KeepUndefined = o.KeepUndefined,
@@ -91,6 +115,7 @@ namespace Emby.Subremover
             RemoveUnknownWrongTags = o.WrongLanguageTags == WrongLanguageTags.FixTheTag && o.RemoveWrongTagsLeftUndefined,
             CheckEveryTextSubtitle = o.WrongLanguageTags == WrongLanguageTags.FixTheTag && o.CheckEveryTextSubtitle,
             PreferExistingFiles = o.PreferExistingFiles,
+            OcrLastResort = o.OcrPictureSubtitles && o.OcrLastResort,
             DefaultLanguage = string.IsNullOrWhiteSpace(o.DefaultLanguage) ? null : Languages.Normalize(o.DefaultLanguage),
             DefaultLanguageFallbacks = o.DefaultLanguageOrder().Skip(1).ToList()
         };
@@ -118,6 +143,7 @@ namespace Emby.Subremover
             }
 
             var stamp = FileStamp.Of(path);
+            RecheckOcrWait(path, options, state);
             bool alreadyDone;
             lock (state) alreadyDone = state.Processed.TryGetValue(path, out var done) && done.Matches(stamp);
             if (alreadyDone) return Checked.Finished(Outcome.AlreadyDone);
@@ -144,8 +170,8 @@ namespace Emby.Subremover
             var settings = SettingsFrom(options);
             var rules = new GuessRules
             {
-                GuessUntagged = options.GuessLanguages && (!options.GuessForFilesOnly || options.ExtractTextSubtitles),
-                UntaggedFilesOnly = options.GuessForFilesOnly,
+                GuessUntagged = options.GuessLanguages && (!settings.GuessForFilesOnly || options.ExtractTextSubtitles),
+                UntaggedFilesOnly = settings.GuessForFilesOnly,
                 FixWrongTags = settings.FixWrongTags,
                 RemoveUnknownWrongTags = settings.RemoveUnknownWrongTags,
                 CheckEveryTextSubtitle = settings.CheckEveryTextSubtitle
@@ -165,10 +191,14 @@ namespace Emby.Subremover
             SubtitlePlan MakePlan()
             {
                 SubtitlePlan made;
+                // Outside the lock: it lists the video's folder.
+                var holds = settings.OcrLastResort
+                    ? OcrLastResort.Holds(path, before, OcrLastResort.FileNamesNextTo(path), FindFirst, item is Movie || item is Episode)
+                    : null;
                 lock (state)
                 {
                     var existing = options.PreferExistingFiles ? ExistingSubtitles.Find(path, state.MadeFileSet()) : null;
-                    made = SubtitlePlanner.Plan(before, settings, path, existing, OcrFileIsCurrent);
+                    made = SubtitlePlanner.Plan(before, settings, path, existing, OcrFileIsCurrent, holds);
                 }
 
                 // Files Emby saved from the subtitle search, made by an older OCR: redone in place, like our own OCR files.
@@ -194,9 +224,18 @@ namespace Emby.Subremover
                 if (lookup.Downloaded.Count > 0) plan = MakePlan();
             }
 
+            // Noted now, also for a video that is changed below: its OCR still follows once Find subtitles found nothing.
+            var waiting = plan.OcrWaitingLanguages();
+            lock (state)
+            {
+                if (waiting.Count > 0) state.OcrWaiting[path] = waiting;
+                else state.OcrWaiting.Remove(path);
+            }
+
             if (!plan.HasWork)
             {
-                _log.Debug("SubRemover: nothing to do for {0}", path);
+                if (plan.OcrHeld.Count > 0) _log.Info("SubRemover: {0}", DescribeHeld(path, plan));
+                else _log.Debug("SubRemover: nothing to do for {0}", path);
                 if (!options.DryRun)
                 {
                     lock (state)
@@ -211,6 +250,44 @@ namespace Emby.Subremover
             LogPlan(path, plan, options.DryRun);
             if (options.DryRun) return new Checked { Outcome = Outcome.WouldChange, Plan = plan, Guessed = guessed };
             return new Checked { Item = item, Path = path, Before = before, Plan = plan, Guessed = guessed };
+        }
+
+        /// <summary>
+        /// "OCR is the last resort": a video whose OCR waited for Find subtitles is looked at again, without reading the
+        /// video. Once Find subtitles has found nothing (or no longer looks), its "already done" mark comes off, so it is
+        /// planned again and OCR runs.
+        /// </summary>
+        private void RecheckOcrWait(string path, PluginOptions options, SubremoverState state)
+        {
+            List<string> waiting;
+            lock (state)
+            {
+                if (!state.OcrWaiting.TryGetValue(path, out waiting)) return;
+            }
+            var result = options.OcrPictureSubtitles && options.OcrLastResort
+                ? OcrLastResort.Recheck(path, waiting, OcrLastResort.FileNamesNextTo(path), FindFirst)
+                : OcrWait.Release;
+            if (result == OcrWait.StillWaiting) return;
+            lock (state)
+            {
+                state.OcrWaiting.Remove(path);
+                if (result == OcrWait.Release) state.Processed.Remove(path);
+            }
+            // One pre-built string: paths may contain braces.
+            _log.Info(result == OcrWait.Found
+                ? $"SubRemover: {path}: a text subtitle file is there now ({string.Join(", ", waiting)}), so no OCR is needed"
+                : $"SubRemover: {path}: Find subtitles has no subtitle for it ({string.Join(", ", waiting)}), so OCR takes over");
+        }
+
+        internal static string DescribeHeld(string path, SubtitlePlan plan)
+        {
+            string Tracks(OcrHold why) => string.Join(", ", plan.OcrHeld.Where(h => h.Why == why).Select(h => h.Stream.Describe()));
+            var there = Tracks(OcrHold.TextFileThere);
+            var wait = Tracks(OcrHold.WaitingForFind);
+            return path + ": no OCR " +
+                   (there.Length > 0 ? "for " + there + " (a text subtitle file in that language is already there)" : "") +
+                   (there.Length > 0 && wait.Length > 0 ? "; none yet " : wait.Length > 0 ? "yet " : "") +
+                   (wait.Length > 0 ? "for " + wait + " (Find subtitles looks first; OCR follows if it finds nothing)" : "");
         }
 
         /// <summary>
@@ -456,6 +533,10 @@ namespace Emby.Subremover
                    "\n    remove:  " + Streams(plan.Remove) +
                    "\n    extract: " + Files(plan.Extract.Select(e => (e.Stream, e.OutputPath))) +
                    "\n    ocr:     " + Files(plan.Ocr.Select(e => (e.Stream, e.OutputPath))) +
+                   (plan.OcrHeld.Any(h => h.Why == OcrHold.TextFileThere)
+                       ? "\n    no ocr:  " + Streams(plan.OcrHeld.Where(h => h.Why == OcrHold.TextFileThere).Select(h => h.Stream)) + " (a text subtitle file in that language is already there)" : "") +
+                   (plan.OcrHeld.Any(h => h.Why == OcrHold.WaitingForFind)
+                       ? "\n    ocr later: " + Streams(plan.OcrHeld.Where(h => h.Why == OcrHold.WaitingForFind).Select(h => h.Stream)) + " (Find subtitles looks first; OCR follows if it finds nothing)" : "") +
                    (plan.NewDefault != null ? "\n    default: " + plan.NewDefault.Describe() : "") +
                    (plan.LeftToExistingFiles.Count > 0
                        ? "\n    existing: " + string.Join(", ", plan.LeftToExistingFiles.Select(kv => kv.Key + " -> " + kv.Value)) +

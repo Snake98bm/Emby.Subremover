@@ -132,6 +132,8 @@ namespace Emby.Subremover.Finder
         {
             get
             {
+                // Also as the first step of a SubTools run, which holds the same state in memory.
+                if (FindSubtitlesTask.Busy) return true;
                 var worker = Worker();
                 return worker != null && worker.State != TaskState.Idle;
             }
@@ -147,6 +149,25 @@ namespace Emby.Subremover.Finder
             Interlocked.Exchange(ref _retryPaths, null);
             _applicationHost.Resolve<ITaskManager>().QueueIfNotRunning<FindSubtitlesTask>();
             return Status("Status", $"Started at {DateTime.Now:HH:mm}.", "InProgress");
+        }
+
+        /// <summary>
+        /// The first step of a SubTools run: finds subtitles before anything is removed or read by OCR.
+        /// </summary>
+        /// <param name="testOnly">The SubTools run is in test mode: nothing is downloaded here either.</param>
+        /// <param name="only">Only these videos (ones Emby just added); null for every video.</param>
+        /// <returns>What it did, or null with <paramref name="skipped"/> saying why it didn't run.</returns>
+        internal async Task<(RunSummary Summary, string Skipped)> RunAsStep(bool testOnly, ISet<string> only, CancellationToken ct, IProgress<double> progress)
+        {
+            var blocked = Blocked();
+            if (blocked != null) return (null, blocked);
+            var options = OptionsForEditing();
+            if (string.IsNullOrWhiteSpace(options.Libraries) || !options.WantedLanguageList().Any())
+                return (null, "it isn't set up yet: choose its libraries and languages on the Find subtitles tab");
+            if (!(Worker()?.ScheduledTask is FindSubtitlesTask task)) return (null, "its task isn't loaded yet");
+            if (testOnly) options.TestMode = true;
+            var summary = await task.RunOnce(options, null, only, true, ct, progress).ConfigureAwait(false);
+            return summary == null ? (null, "a Find subtitles run is going already") : (summary, null);
         }
 
         internal FinderStatusDto Stop()
@@ -167,6 +188,7 @@ namespace Emby.Subremover.Finder
                 if (worker?.State == TaskState.Running)
                     return Status("Status", worker.CurrentProgress.HasValue ? $"Running – {Math.Round(worker.CurrentProgress.Value)}% of the list looked at" : "Running", "InProgress");
                 if (worker?.State == TaskState.Cancelling) return Status("Status", "Stopping…", "Warning");
+                if (FindSubtitlesTask.Busy) return Status("Status", "Running, as the first step of a SubTools run (Run tab).", "InProgress");
 
                 var last = StateStore.Load().LastRun;
                 var result = worker?.LastExecutionResult;
@@ -226,12 +248,14 @@ namespace Emby.Subremover.Finder
                 }
                 else lines.Add("Emby's account: off.");
 
-                if (options.AutoStart)
+                if (RunSchedule.StepKeepsGoing(now, state.LastStepUtc))
+                    lines.Add("Next run: with the next SubTools run (Run tab), as its first step.");
+                else if (options.AutoStart)
                 {
                     var next = RunSchedule.NextStartUtc(now, options.MinutesBeforeReset, options.FollowOwnReset, state.OwnQuota?.ResetUtc, state.StartedForResetUtc);
                     lines.Add(next <= now ? "Next run: starting within a few minutes." : $"Next run starts by itself {When(next)} ({next:HH:mm} UTC).");
                 }
-                else lines.Add("Next run: only when you click Run now (Start by itself is off).");
+                else lines.Add("Next run: with the next SubTools run (Run tab).");
 
                 return Status("Today's downloads", string.Join("\n", lines), warn ? "Warning" : "None");
             }
