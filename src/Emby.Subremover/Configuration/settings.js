@@ -80,6 +80,7 @@ define([], function () {
         var loaded = false;
         var dirty = false;
         var pollTimer = null;
+        var findTimer = null;
         // Set while the page is hidden: no status polling then, and a reply still on its way doesn't start it again.
         var hidden = false;
         var backupList = null;  // what GET SubRemover/Backups returned, while the restore list is open
@@ -399,10 +400,13 @@ define([], function () {
                 h('div', { class: 'sr-buttons' }, [
                     h('button', { type: 'button', class: 'sr-btn sr-primary', text: '▶ Run now', onclick: runNow }),
                     h('button', { type: 'button', class: 'sr-btn', text: '■ Stop', onclick: stopRun }),
-                    h('span', { class: 'sr-muted', text: 'Saves your settings, then does every step ticked below, in that order. Scheduled runs: Scheduled Tasks → SubTools → SubTools run.' })
+                    h('button', { type: 'button', class: 'sr-btn', id: 'srFindOnly', text: '🔍 Find subtitles only', onclick: findOnly,
+                        title: 'Runs only step 1 (Find subtitles) now, until today\'s downloads run out. No track is removed and no video is changed.' }),
+                    h('span', { class: 'sr-muted', text: 'Run now saves your settings, then does every step ticked below, in that order. Find subtitles only does just step 1. Scheduled runs: Scheduled Tasks → SubTools → SubTools run.' })
                 ]),
                 runModes(),
-                box
+                box,
+                h('div', { class: 'sr-status', id: 'srFindOnlyStatus', role: 'status' })
             ]);
         }
 
@@ -1322,6 +1326,10 @@ define([], function () {
                 draw();
                 setSaveStatus('');
                 pollIfRunning(p.Status);
+                // A Find subtitles only run that is going: its line follows it.
+                getJson('SubTools/Finder/Status').then(function (r) {
+                    if (r && r.Status && r.Status.State === 'InProgress') { showFindOnly(r); pollFindOnly(r.Status); }
+                }, function () { });
                 pollAds(p.AdStatus && p.AdStatus.Status);
                 pollTiming(p.TimingStatus && p.TimingStatus.Status);
                 pollUpdate(p.UpdateStatus && p.UpdateStatus.Status);
@@ -1364,7 +1372,43 @@ define([], function () {
             });
         }
 
+        // Step 1 on its own (Find subtitles' own run): its status line follows it while it goes.
+        function findOnly() {
+            save().then(function (ok) {
+                if (!ok) return;
+                postJson('SubTools/Finder/Run').then(function (r) {
+                    showFindOnly(r);
+                    pollFindOnly({ State: 'InProgress' });
+                }, function (err) {
+                    errorText(err).then(function (t) { showStatus(el('srFindOnlyStatus'), { Caption: 'Find subtitles', Text: 'Couldn\'t start: ' + t, State: 'Failed' }); });
+                });
+            });
+        }
+
+        function showFindOnly(r) {
+            var box = el('srFindOnlyStatus');
+            if (!box || !r || !r.Status) return;
+            var text = r.Status.Text || '';
+            if (r.Quota && r.Quota.Text) text += (text ? ' ' : '') + r.Quota.Text;
+            showStatus(box, { Caption: 'Find subtitles', Text: text, State: r.Status.State });
+        }
+
+        function pollFindOnly(status) {
+            clearTimeout(findTimer);
+            if (hidden || !status || (status.State !== 'InProgress' && status.Text !== 'Stopping…')) return;
+            findTimer = setTimeout(function () {
+                getJson('SubTools/Finder/Status').then(function (r) {
+                    showFindOnly(r);
+                    pollFindOnly(r.Status);
+                }, function () { pollFindOnly(status); });
+            }, 4000);
+        }
+
         function stopRun() {
+            // Stops Find subtitles too when it was started on its own (Find subtitles only).
+            postJson('SubTools/Finder/Stop').then(function (r) {
+                if (r && r.Status && r.Status.Text === 'Stopping…') { showFindOnly(r); pollFindOnly(r.Status); }
+            }, function () { });
             postJson('SubRemover/Stop').then(function (s) {
                 showStatus(el('srRunStatus'), s);
                 pollIfRunning({ State: 'InProgress' });
@@ -1393,6 +1437,7 @@ define([], function () {
         view.addEventListener('viewhide', function () {
             hidden = true;
             clearTimeout(pollTimer);
+            clearTimeout(findTimer);
             clearTimeout(adTimer);
             clearTimeout(timingTimer);
             clearTimeout(updateTimer);

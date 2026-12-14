@@ -18,7 +18,9 @@ namespace Emby.Subremover
             (SettingsTabId.Run, "Run now",
                 "Saves your settings and starts a run; Stop ends it after the video it is working on. The status under the buttons " +
                 "shows progress and what the last run did, and the logs appear on the Logs tab. To have it run by itself, give " +
-                "'SubTools run' a schedule under Settings > Scheduled Tasks > SubTools."),
+                "'SubTools run' a schedule under Settings > Scheduled Tasks > SubTools. \"Find subtitles only\" runs just step 1 " +
+                "now, for every video that needs a subtitle, until today's downloads run out: no track is removed and no video is " +
+                "changed. It keeps to step 1's Test mode, and Stop ends it too."),
             (SettingsTabId.Run, "What a run does, in this order",
                 "There is one run. It does every step that is ticked, from top to bottom, and skips the ones that aren't: " +
                 "1. finds subtitles for videos that have none; 2. removes the subtitle tracks you don't keep; 3. turns picture " +
