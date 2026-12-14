@@ -95,9 +95,8 @@ namespace Emby.Subremover.Finder
                 DisplayName = "SubTools: Find subtitles",
                 EmbeddedResourcePath = "Emby.Subremover.Finder.Configuration.settings.html",
                 IsMainConfigPage = false,
-                EnableInMainMenu = Options.ShowInSidebar,
-                MenuSection = "server",
-                MenuIcon = "subtitles"
+                // A tab of SubTools' page, not a sidebar item of its own.
+                EnableInMainMenu = false
             },
             new PluginPageInfo
             {
@@ -371,7 +370,7 @@ namespace Emby.Subremover.Finder
             }
             catch (Exception ex)
             {
-                return Status(caption, text + " The Errors tab couldn't be brought up to date: " + ex.Message, "Warning");
+                return Status(caption, text + " The Not found tab couldn't be brought up to date: " + ex.Message, "Warning");
             }
             return Status(caption, text, result.Failed > 0 ? "Warning" : "Succeeded");
         }
@@ -409,7 +408,7 @@ namespace Emby.Subremover.Finder
             }
 
             var log = FailureLog;
-            foreach (var p in chosen) log.Write((runNow ? "RETRY    " : "FORGOTTEN ") + p + (runNow ? ": retry started from the Errors tab" : ": the next run tries it again"));
+            foreach (var p in chosen) log.Write((runNow ? "RETRY    " : "FORGOTTEN ") + p + (runNow ? ": retry started from the Not found tab" : ": the next run tries it again"));
             var what = chosen.Count == 1 ? "1 video" : chosen.Count + " videos";
             if (!runNow) return Status(caption, $"The next run tries {what} again.", "Succeeded");
 

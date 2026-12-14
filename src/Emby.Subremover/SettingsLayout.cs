@@ -34,6 +34,7 @@ namespace Emby.Subremover
 
         // The page's own parts, drawn by settings.js.
         internal const string RunWidget = "run";
+        internal const string FinderRunWidget = "finderRun";
         internal const string QuickSetupWidget = "quickSetup";
         internal const string RestoreWidget = "restore";
         internal const string LogsWidget = "logs";
@@ -63,7 +64,10 @@ namespace Emby.Subremover
             {
                 Id = SettingsTabId.Run, Name = "Run", Entries = new[]
                 {
+                    // Both runs start here: the one that removes and fixes, and the one that finds subtitles.
                     W(RunWidget),
+                    W(FinderRunWidget),
+                    H("Settings for removing and fixing"),
                     F(nameof(PluginOptions.DryRun)),
                     F(nameof(PluginOptions.SubtitleFilesInTestMode)),
                     F(nameof(PluginOptions.Libraries)),

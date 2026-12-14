@@ -63,13 +63,12 @@ namespace Emby.Subremover.Finder
         [MaxValue(365)]
         public int KeepLogDays { get; set; } = 30;
 
-        [DisplayName("Show in the server sidebar menu")]
-        [Description("Adds SubFinder to the Server section of the sidebar. Takes effect after an Emby restart and Ctrl+F5.")]
+        /// <summary>From SubFinder's own page; unused now that finding subtitles is a tab of SubTools (kept so SubFinder.json still reads).</summary>
         public bool ShowInSidebar { get; set; } = true;
 
         // ---- Account
 
-        [DisplayName("Use SubFinder's own OpenSubtitles account")]
+        [DisplayName("Use an OpenSubtitles account of its own")]
         [Description("Downloads with the account below first, and only uses Emby's account once this one has none left.")]
         public bool UseOwnAccount { get; set; }
 
@@ -213,7 +212,7 @@ namespace Emby.Subremover.Finder
         public int RetryErrorDownloads { get; set; } = 2;
 
         [DisplayName("Try every video on this list again after SubTools updates")]
-        [Description("The first run on a new SubFinder version forgets the list below, since the new version may choose or check subtitles better. A subtitle that failed the checks before is never downloaded again.")]
+        [Description("The first run on a new SubTools version forgets the list below, since the new version may choose or check subtitles better. A subtitle that failed the checks before is never downloaded again.")]
         public bool RetryAfterUpdate { get; set; } = true;
 
         [DisplayName("Ask again after this many days when nothing was on offer")]

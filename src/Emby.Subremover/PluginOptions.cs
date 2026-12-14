@@ -35,8 +35,9 @@ namespace Emby.Subremover
         internal const string DefaultLanguageSource = "DefaultLanguage";
 
         internal const string PageDescription =
-            "Removes unwanted embedded subtitle tracks from your videos. Leave Test mode on for your first run and check its log " +
-            "on the Logs tab. Each tab explains its settings at the bottom.";
+            "Removes unwanted subtitle tracks from your videos, cleans up and times subtitle files, and finds subtitles for videos " +
+            "that have none. Leave Test mode on for your first run and check its log on the Logs tab. Each tab explains its " +
+            "settings at the bottom.";
 
         [DisplayName("Test mode (dry run)")]
         [Description("Nothing is changed; the log shows what would happen.")]

@@ -50,7 +50,7 @@ namespace Emby.Subremover.Finder.Core
                     record.Update(e.Id, x =>
                     {
                         x.Result = DownloadResults.Removed;
-                        x.Reason = "removed on the Successes tab";
+                        x.Reason = "removed on the Found tab";
                     });
                     Failures.Forget(state, e.VideoPath);
                     log?.Write($"REMOVED  {e.SavedPath}: \"{e.ReleaseName}\" won't be downloaded for this video again; the next run tries another");

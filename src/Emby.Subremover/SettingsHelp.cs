@@ -179,7 +179,7 @@ namespace Emby.Subremover
                 "original hash. Neither changes a video. A download run stops at the daily limit or when the downloader refuses " +
                 "and carries on where it stopped next time. Count and Download both save where they got to: one that was stopped or " +
                 "cut off by an Emby restart carries on next time, with its totals so far; tick Start over to begin again. Also under " +
-                "Scheduled Tasks → SubRemover, where it follows Test mode."),
+                "Scheduled Tasks → SubTools, where it follows Test mode."),
             (SettingsTabId.HashMatched, "...at most this many downloads a day",
                 "Caps the hash-matched subtitles downloaded each day, by SubRemover and AudioRemover together, counted by the UTC day " +
                 "the way OpenSubtitles counts. It leaves the rest of the downloader's allowance (20 a day on a free OpenSubtitles " +
@@ -216,7 +216,7 @@ namespace Emby.Subremover
                 "Neither changes a video, and neither runs next to a run or a restore. Both also look for ads the list misses: a " +
                 "web or e-mail address, or a credit-like line at the start or end, in at least two different films or shows. One " +
                 "show's own plug for its website isn't suggested. Tick the suggestions you want, click Add to the list, then " +
-                "Save. Also under Scheduled Tasks → SubRemover, where it follows Test mode."),
+                "Save. Also under Scheduled Tasks → SubTools, where it follows Test mode."),
             (SettingsTabId.SubtitleFiles, "Fix subtitle file timing",
                 "During runs, measures the .srt files of the videos the run checked against the speech in the video (the centre channel " +
                 "of 5.1 and 7.1 audio, where films put the dialogue) and finds how far each file is off. A file that is off by the " +
@@ -265,7 +265,7 @@ namespace Emby.Subremover
                 "everything. Both save where they got to: a run that's stopped, cut off by an Emby restart, " +
                 "or paused by 'Videos per timing run' carries on from there next time, with its totals. Tick Start over to begin " +
                 "again and measure every file. Neither changes a video, and neither runs next to a run, a restore or the ads task. " +
-                "Also under Scheduled Tasks → SubRemover, where it follows Test mode."),
+                "Also under Scheduled Tasks → SubTools, where it follows Test mode."),
             (SettingsTabId.SubtitleFiles, "...check the subtitles built into videos too",
                 "The text subtitle tracks inside a video can be out of sync too (the release they came from was cut or timed " +
                 "differently). With this on, Scan run and Fix timing now (and runs with 'Fix subtitle file timing') also write " +

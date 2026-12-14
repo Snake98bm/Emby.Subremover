@@ -95,14 +95,14 @@ define([], function () {
 
         var countsTimer = null;
 
-        function countTile(label, value, note, tab, cls) {
+        function countTile(label, value, note, tab, cls, tabName) {
             var parts = [
                 h('span', { class: 'sr-count-num', text: value == null ? '–' : Number(value).toLocaleString() }),
                 h('span', { class: 'sr-count-label', text: label }),
                 note ? h('span', { class: 'sr-count-note', text: note }) : null
             ];
             return tab
-                ? h('button', { type: 'button', class: 'sr-count' + (cls ? ' ' + cls : ''), title: 'Open the ' + tab + ' tab', onclick: function () { showTab(tab); } }, parts)
+                ? h('button', { type: 'button', class: 'sr-count' + (cls ? ' ' + cls : ''), title: 'Open the ' + tabName + ' tab', onclick: function () { showTab(tab); } }, parts)
                 : h('div', { class: 'sr-count' + (cls ? ' ' + cls : '') }, parts);
         }
 
@@ -110,9 +110,9 @@ define([], function () {
             var box = el('srCounts');
             if (!box || !c) return;
             box.innerHTML = '';
-            box.appendChild(countTile('Still need subtitles', c.StillNeeded, c.StillNeededNote, null));
-            box.appendChild(countTile('Subtitles found', c.Found, null, 'Successes'));
-            box.appendChild(countTile('Errors', c.Errors, null, 'Errors', c.Errors > 0 ? 'err' : ''));
+            box.appendChild(countTile('Still need a subtitle', c.StillNeeded, c.StillNeededNote, null));
+            box.appendChild(countTile('Found', c.Found, null, 'Successes', '', 'Found'));
+            box.appendChild(countTile('Not found', c.Errors, null, 'Errors', c.Errors > 0 ? 'err' : '', 'Not found'));
             if (c.Problem) box.appendChild(h('div', { class: 'sr-count-note', text: c.Problem }));
         }
 
@@ -129,13 +129,12 @@ define([], function () {
         // ---------------------------------------------------------------- tabs
 
         function showTab(id) {
-            view.querySelectorAll('.sr-tab').forEach(function (b) { b.setAttribute('aria-selected', b.getAttribute('data-tab') === id ? 'true' : 'false'); });
+            el('srTabs').querySelectorAll('.sr-tab').forEach(function (b) { b.setAttribute('aria-selected', b.getAttribute('data-tab') === id ? 'true' : 'false'); });
             view.querySelectorAll('.sr-panel').forEach(function (p) { p.classList.toggle('sr-active', p.getAttribute('data-panel') === id); });
             try { sessionStorage.setItem('subFinderTab', id); } catch (e) { }
-            if (id === 'Logs') loadLog(null);
             if (id === 'Successes') loadSuccesses();
             if (id === 'Errors') loadErrors();
-            if (id === 'Order' || id === 'Run') refreshStatus();
+            if (id === 'Order') refreshStatus();
         }
 
         // ---------------------------------------------------------------- settings
@@ -267,19 +266,18 @@ define([], function () {
 
         // ---------------------------------------------------------------- the page's own parts
 
-        function runWidget() {
-            var box = h('div', { class: 'sr-status', id: 'srRunStatus', role: 'status' });
-            var quota = h('div', { class: 'sr-status', id: 'srRunQuota', role: 'status' });
-            showStatus(box, page.Status);
-            showStatus(quota, page.Quota);
-            return h('div', {}, [
-                h('div', { class: 'sr-buttons' }, [
-                    h('button', { type: 'button', class: 'sr-btn sr-primary', text: '▶ Run now', onclick: runNow }),
-                    h('button', { type: 'button', class: 'sr-btn', text: '■ Stop', onclick: stopRun }),
-                    h('span', { class: 'sr-muted', text: 'Run now saves your settings, then starts a run within today\'s downloads.' })
-                ]),
-                box,
-                quota
+        // Runs start and stop on SubTools' Run tab; this tab is what a run does.
+        function openToolTab(id) {
+            try { sessionStorage.setItem('subRemoverTab', id); } catch (e) { }
+        }
+
+        function runNoteWidget() {
+            return h('div', { class: 'sr-muted' }, [
+                'A run starts by itself each day. To start or stop one now, and to see how it\'s going, use the ',
+                h('a', { href: '#!/configurationpage?name=SubRemoverSettings', text: 'Run tab', onclick: function () { openToolTab('Run'); } }),
+                '. Its logs are on the ',
+                h('a', { href: '#!/configurationpage?name=SubRemoverSettings', text: 'Logs tab', onclick: function () { openToolTab('Logs'); } }),
+                '.'
             ]);
         }
 
@@ -335,7 +333,7 @@ define([], function () {
                 h('h3', { text: 'Subtitles kept' }),
                 h('div', { class: 'sr-buttons' }, [
                     h('button', { type: 'button', class: 'sr-btn', text: '⟳ Refresh', onclick: function () { loadSuccesses(); } }),
-                    h('span', { class: 'sr-muted', text: 'Every subtitle SubFinder downloaded and kept, newest first.' })
+                    h('span', { class: 'sr-muted', text: 'Every subtitle downloaded and kept, newest first.' })
                 ]),
                 h('div', { class: 'sr-status', id: 'srSuccessStatus', role: 'status' }),
                 h('div', { id: 'srSuccessList' }),
@@ -352,7 +350,7 @@ define([], function () {
         function loadSuccesses(after) {
             var status = el('srSuccessStatus');
             if (!el('srSuccessList')) return;
-            loadList(status, 'Successes', 'SubTools/Finder/Successes', undefined, function (r) {
+            loadList(status, 'Found', 'SubTools/Finder/Successes', undefined, function (r) {
                 el('srSuccessLogText').value = r.LogText || 'Nothing yet.';
                 el('srSuccessLogOpen').href = r.LogOpenUrl;
                 el('srSuccessLogDownload').href = r.LogDownloadUrl;
@@ -368,10 +366,10 @@ define([], function () {
             list.innerHTML = '';
             var items = r.Items || [];
             if (!items.length) {
-                showStatus(status, { Caption: 'Successes', Text: 'No subtitle kept yet.', State: 'None' });
+                showStatus(status, { Caption: 'Found', Text: 'No subtitle kept yet.', State: 'None' });
                 return;
             }
-            showStatus(status, { Caption: 'Successes', State: 'Succeeded', Text: r.Total + (r.Total === 1 ? ' subtitle' : ' subtitles') + ' kept.' +
+            showStatus(status, { Caption: 'Found', State: 'Succeeded', Text: r.Total + (r.Total === 1 ? ' subtitle' : ' subtitles') + ' kept.' +
                 (r.Total > items.length ? ' The newest ' + items.length + ' are listed.' : '') + (r.Note ? ' ' + r.Note : '') });
 
             var boxes = [];
@@ -395,7 +393,7 @@ define([], function () {
                 postJson('SubTools/Finder/Successes/Remove', { Ids: picked.join('\n') }).then(function (s) {
                     loadSuccesses(s);
                 }, function (err) {
-                    errorText(err).then(function (t) { showStatus(status, { Caption: 'Successes', Text: 'Couldn\'t remove: ' + t, State: 'Failed' }); });
+                    errorText(err).then(function (t) { showStatus(status, { Caption: 'Found', Text: 'Couldn\'t remove: ' + t, State: 'Failed' }); });
                     update();
                 });
             }
@@ -463,7 +461,7 @@ define([], function () {
         function loadErrors(after) {
             var status = el('srErrorsStatus');
             if (!el('srErrorsList')) return;
-            loadList(status, 'Errors', 'SubTools/Finder/Failures', { Show: el('srErrorsShow').value }, function (r) {
+            loadList(status, 'Not found', 'SubTools/Finder/Failures', { Show: el('srErrorsShow').value }, function (r) {
                 el('srFailLogText').value = r.LogText || 'Nothing yet.';
                 el('srFailLogOpen').href = r.LogOpenUrl;
                 el('srFailLogDownload').href = r.LogDownloadUrl;
@@ -485,11 +483,11 @@ define([], function () {
             list.innerHTML = '';
             var items = r.Items || [];
             if (!items.length) {
-                showStatus(status, { Caption: 'Errors', Text: 'Nothing on this list.', State: 'Succeeded' });
+                showStatus(status, { Caption: 'Not found', Text: 'Nothing on this list.', State: 'Succeeded' });
                 return;
             }
             var skipped = items.filter(function (x) { return x.Skipped; }).length;
-            showStatus(status, { Caption: 'Errors', State: skipped ? 'Warning' : 'None', Text:
+            showStatus(status, { Caption: 'Not found', State: skipped ? 'Warning' : 'None', Text:
                 r.Total + (r.Total === 1 ? ' video' : ' videos') + ' on this list' +
                 (r.Total > items.length ? ' (the newest ' + items.length + ' shown)' : '') +
                 (skipped ? '; ' + skipped + (skipped === 1 ? ' is' : ' are') + ' skipped by runs now (failed ' + r.MaxRuns + ' runs in a row).' : '.') });
@@ -515,7 +513,7 @@ define([], function () {
                     loadErrors(s);
                     if (now) pollIfRunning({ State: 'InProgress' });
                 }, function (err) {
-                    errorText(err).then(function (t) { showStatus(status, { Caption: 'Errors', Text: 'Retry failed: ' + t, State: 'Failed' }); });
+                    errorText(err).then(function (t) { showStatus(status, { Caption: 'Not found', Text: 'Retry failed: ' + t, State: 'Failed' }); });
                     update();
                 });
             }
@@ -558,112 +556,6 @@ define([], function () {
                 scroller.style.maxHeight = '40em';
                 scroller.style.overflowY = 'auto';
             }
-        }
-
-        // ---------------------------------------------------------------- Logs tab
-
-        function logsWidget() {
-            var select = h('select', { id: 'srLogPick', onchange: function () { loadLog(select.value); } });
-            (page.Logs || []).forEach(function (n) { select.appendChild(h('option', { value: n, text: n })); });
-            if (!(page.Logs || []).length) select.appendChild(h('option', { value: '', text: 'No runs yet' }));
-            var show = h('select', { id: 'srLogShow', onchange: function () { loadLog(select.value); } }, [
-                h('option', { value: 'all', text: 'Everything' }),
-                h('option', { value: 'problems', text: 'Problems (warnings and errors)' })
-            ]);
-            var details = h('input', { type: 'checkbox', id: 'srLogHideDetails', checked: true, onchange: function () { loadLog(select.value); } });
-            return h('div', {}, [
-                h('div', { class: 'sr-field' }, [
-                    h('label', { for: 'srLogPick', text: 'Logs' }),
-                    select,
-                    h('div', { class: 'sr-help', text: 'Pick an older run to see its log.' })
-                ]),
-                h('div', { class: 'sr-field' }, [h('label', { for: 'srLogShow', text: 'Show' }), show]),
-                h('label', { class: 'sr-check' }, [details, h('span', { text: 'Hide details (Debug lines: every subtitle that was left out and why, every video with nothing on offer)' })]),
-                h('div', { class: 'sr-buttons' }, [
-                    h('a', { class: 'sr-btn', id: 'srLogOpen', target: '_blank', rel: 'noopener', text: 'Open in a new window ↗' }),
-                    h('a', { class: 'sr-btn', id: 'srLogDownload', text: '⬇ Download' }),
-                    h('button', { type: 'button', class: 'sr-btn', text: '⟳ Refresh', onclick: function () { loadLog(select.value); } })
-                ]),
-                h('textarea', { id: 'srLogText', rows: 24, readonly: true, spellcheck: 'false' })
-            ]);
-        }
-
-        function loadLog(name) {
-            var select = el('srLogPick');
-            if (!select) return;
-            // No name (opening the tab): the server sends the newest log, including runs since this page was opened.
-            var show = el('srLogShow');
-            var hide = el('srLogHideDetails');
-            getJson('SubTools/Finder/LogView', { Name: name || '', Show: show ? show.value : 'all', HideDetails: !!(hide && hide.checked) }).then(function (r) {
-                el('srLogText').value = r.Text || '';
-                var has = !!r.Name;
-                [['srLogOpen', r.OpenUrl], ['srLogDownload', r.DownloadUrl]].forEach(function (x) {
-                    var a = el(x[0]);
-                    a.style.display = has ? '' : 'none';
-                    if (has) a.href = x[1];
-                });
-                if (has) {
-                    if (![].some.call(select.options, function (o) { return o.value === r.Name; })) {
-                        select.insertBefore(h('option', { value: r.Name, text: r.Name }), select.firstChild);
-                    }
-                    select.value = r.Name;
-                }
-            }, function (err) {
-                errorText(err).then(function (t) { el('srLogText').value = 'Couldn\'t read the log: ' + t; });
-            });
-        }
-
-        // ---------------------------------------------------------------- updates: status, Check now, Install now
-
-        function showUpdate(u) {
-            var box = el('srUpdateStatus');
-            if (!box || !u) return;
-            showStatus(box, u.Status);
-            var install = el('srUpdateInstall');
-            install.style.display = u.Available ? '' : 'none';
-            install.textContent = '⬇ Install v' + (u.Available || '') + ' now';
-            var notes = el('srUpdateNotes');
-            notes.style.display = u.ReleaseUrl ? '' : 'none';
-            if (u.ReleaseUrl) notes.href = u.ReleaseUrl;
-        }
-
-        function startUpdate(install) {
-            // Saved first, so the check goes by "Install updates automatically" as the page shows it.
-            save().then(function (ok) {
-                if (!ok) return;
-                postJson('SubTools/Finder/Update', { Install: install }).then(function (u) {
-                    showUpdate(u);
-                    pollUpdate(u.Status);
-                }, function (err) {
-                    errorText(err).then(function (t) { showStatus(el('srUpdateStatus'), { Caption: 'Updates', Text: 'Couldn\'t start: ' + t, State: 'Failed' }); });
-                });
-            });
-        }
-
-        var updateTimer;
-        function pollUpdate(status) {
-            clearTimeout(updateTimer);
-            if (hidden || !status || status.State !== 'InProgress') return;
-            updateTimer = setTimeout(function () {
-                getJson('SubTools/Finder/Update/Status').then(function (u) {
-                    showUpdate(u);
-                    pollUpdate(u.Status);
-                }, function () { pollUpdate(status); });
-            }, 3000);
-        }
-
-        function updateWidget() {
-            var node = h('div', {}, [
-                h('div', { class: 'sr-buttons' }, [
-                    h('button', { type: 'button', class: 'sr-btn', text: '🔄 Check for updates now', onclick: function () { startUpdate(false); } }),
-                    h('button', { type: 'button', class: 'sr-btn sr-primary', id: 'srUpdateInstall', style: 'display:none', onclick: function () { startUpdate(true); } }),
-                    h('a', { class: 'sr-btn', id: 'srUpdateNotes', target: '_blank', rel: 'noopener', style: 'display:none', text: 'Release notes ↗' })
-                ]),
-                h('div', { class: 'sr-status', id: 'srUpdateStatus', role: 'status' })
-            ]);
-            // Drawn once it's on the page, since showUpdate finds its parts by id.
-            setTimeout(function () { showUpdate(page && page.UpdateStatus); }, 0);
-            return node;
         }
 
         // ---------------------------------------------------------------- Hash-matched tab (SubTools' own settings)
@@ -709,13 +601,15 @@ define([], function () {
             }, 4000);
         }
 
-        var WIDGETS = { hashSubs: hashWidget, run: runWidget, account: accountWidget, quota: quotaWidget, successes: successesWidget, errors: errorsWidget, logs: logsWidget, update: updateWidget };
+        var WIDGETS = { hashSubs: hashWidget, runNote: runNoteWidget, account: accountWidget, quota: quotaWidget, successes: successesWidget, errors: errorsWidget, };
 
         // ---------------------------------------------------------------- draw
 
         function draw() {
-            el('srTitle').textContent = page.Title;
-            el('srLead').textContent = page.Description;
+            // The same heading as SubTools' page: this is its Find subtitles tab.
+            el('srTitle').textContent = (toolPage && toolPage.Title) || 'SubTools';
+            el('srLead').textContent = (toolPage && toolPage.Description) || '';
+            el('srFindLead').textContent = page.Description;
             var tabs = el('srTabs');
             var panels = el('srPanels');
             tabs.innerHTML = '';
@@ -740,9 +634,10 @@ define([], function () {
             });
             applyConditions();
 
-            var start = 'Run';
-            try { start = sessionStorage.getItem('subFinderTab') || 'Run'; } catch (e) { }
-            if (!page.Tabs.some(function (t) { return t.Id === start; })) start = 'Run';
+            var first = page.Tabs[0].Id;
+            var start = first;
+            try { start = sessionStorage.getItem('subFinderTab') || first; } catch (e) { }
+            if (!page.Tabs.some(function (t) { return t.Id === start; })) start = first;
             showTab(start);
         }
 
@@ -757,7 +652,7 @@ define([], function () {
             toolTabs.forEach(function (t) {
                 row.appendChild(h('a', { class: 'sr-tab', role: 'tab', 'aria-selected': 'false', text: t.Name,
                     href: '#!/configurationpage?name=SubRemoverSettings',
-                    onclick: function () { try { sessionStorage.setItem('subRemoverTab', t.Id); } catch (e) { } } }));
+                    onclick: function () { openToolTab(t.Id); } }));
                 if (t.Id === 'SubtitleFiles') row.appendChild(here);   // same place as on SubTools' page
             });
             if (!here.parentNode) row.appendChild(here);
@@ -861,28 +756,6 @@ define([], function () {
             getJson('SubTools/Finder/Status').then(showRun, function () { });
         }
 
-        function runNow() {
-            save().then(function (ok) {
-                if (!ok) return;
-                postJson('SubTools/Finder/Run').then(function (r) {
-                    showRun(r);
-                    pollIfRunning({ State: 'InProgress' });
-                }, function (err) {
-                    errorText(err).then(function (t) { showStatus(el('srRunStatus'), { Caption: 'Status', Text: 'Couldn\'t start: ' + t, State: 'Failed' }); });
-                });
-            });
-        }
-
-        function stopRun() {
-            postJson('SubTools/Finder/Stop').then(function (r) {
-                showRun(r);
-                pollIfRunning({ State: 'InProgress' });
-            }, function (err) {
-                errorText(err).then(function (t) { showStatus(el('srRunStatus'), { Caption: 'Status', Text: 'Couldn\'t stop: ' + t, State: 'Failed' }); });
-            });
-        }
-
-        // While a run is going, the status line follows it.
         function pollIfRunning(status) {
             clearTimeout(pollTimer);
             if (hidden || !status || (status.State !== 'InProgress' && status.Text !== 'Stopping…')) return;
@@ -898,13 +771,11 @@ define([], function () {
 
         el('srForm').addEventListener('submit', function (e) { e.preventDefault(); save(); return false; });
         el('srSaveTop').addEventListener('click', function () { save(); });
-        el('srRunTop').addEventListener('click', function () { showTab('Run'); runNow(); });
 
         view.addEventListener('viewshow', function () { hidden = false; load(); });
         view.addEventListener('viewhide', function () {
             hidden = true;
             clearTimeout(pollTimer);
-            clearTimeout(updateTimer);
             clearTimeout(hashTimer);
             clearTimeout(countsTimer);
         });

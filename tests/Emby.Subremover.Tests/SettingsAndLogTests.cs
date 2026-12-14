@@ -340,7 +340,9 @@ public sealed class SettingsAndLogTests : IDisposable
         Assert.Contains(hash.Entries, e => e.Field?.Name == nameof(PluginOptions.DownloadHashMatchedSubtitles));
         Assert.DoesNotContain(tabs[2].Entries, e => e.Text == SettingsLayout.HashWidget);
         Assert.Equal(SettingsLayout.RunWidget, tabs[0].Entries[0].Text);
-        Assert.Equal(nameof(PluginOptions.DryRun), tabs[0].Entries[1].Field.Name);
+        // The Run tab starts both runs: removing and fixing, and finding subtitles.
+        Assert.Equal(SettingsLayout.FinderRunWidget, tabs[0].Entries[1].Text);
+        Assert.Equal(nameof(PluginOptions.DryRun), tabs[0].Entries.First(e => e.Kind == SettingsLayout.Field).Field.Name);
         Assert.Contains(tabs[1].Entries, e => e.Kind == SettingsLayout.Widget && e.Text == SettingsLayout.QuickSetupWidget);
         Assert.Contains(tabs[3].Entries, e => e.Kind == SettingsLayout.Widget && e.Text == SettingsLayout.RestoreWidget);
         Assert.Contains(tabs[4].Entries, e => e.Kind == SettingsLayout.Widget && e.Text == SettingsLayout.ErrorsWidget);

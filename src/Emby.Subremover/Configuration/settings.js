@@ -90,6 +90,7 @@ define([], function () {
             view.querySelectorAll('.sr-tab').forEach(function (b) { b.setAttribute('aria-selected', b.getAttribute('data-tab') === id ? 'true' : 'false'); });
             view.querySelectorAll('.sr-panel').forEach(function (p) { p.classList.toggle('sr-active', p.getAttribute('data-panel') === id); });
             try { sessionStorage.setItem('subRemoverTab', id); } catch (e) { }
+            if (id === 'Run') loadFinderRun();
             if (id === 'Logs') loadLog(null);
             if (id === 'Backups') loadReasons();
             if (id === 'Errors') loadErrors();
@@ -252,15 +253,58 @@ define([], function () {
 
         // ---------------------------------------------------------------- the page's own parts
 
+        // The Run tab starts both runs. Each is a card with its own button and status.
         function runWidget() {
             var box = h('div', { class: 'sr-status', id: 'srRunStatus', role: 'status' });
             showStatus(box, page.Status);
-            return h('div', {}, [
+            return h('div', { class: 'sr-card' }, [
+                h('h3', { text: 'Remove and fix subtitles' }),
                 h('div', { class: 'sr-buttons' }, [
                     h('button', { type: 'button', class: 'sr-btn sr-primary', text: '▶ Run now', onclick: runNow }),
-                    h('span', { class: 'sr-muted', text: 'Saves your settings, then starts a run. Scheduled runs: Scheduled Tasks → SubRemover.' })
+                    h('span', { class: 'sr-muted', text: 'Saves your settings, then starts a run. It uses the Subtitles, Subtitle files and Backups tabs. Scheduled runs: Scheduled Tasks → SubTools.' })
                 ]),
                 box
+            ]);
+        }
+
+        // Find subtitles: its run starts and stops here; its settings are on the Find subtitles tab.
+        function showFinderRun(r) {
+            if (!r) return;
+            showStatus(el('srFindStatus'), r.Status);
+            showStatus(el('srFindQuota'), r.Quota);
+        }
+
+        var finderTimer;
+        function pollFinder(status) {
+            clearTimeout(finderTimer);
+            if (hidden || !status || (status.State !== 'InProgress' && status.Text !== 'Stopping…')) return;
+            finderTimer = setTimeout(function () {
+                getJson('SubTools/Finder/Status').then(function (r) { showFinderRun(r); pollFinder(r.Status); }, function () { pollFinder(status); });
+            }, 4000);
+        }
+
+        function loadFinderRun() {
+            getJson('SubTools/Finder/Status').then(function (r) { showFinderRun(r); pollFinder(r && r.Status); }, function () { });
+        }
+
+        function finderRunWidget() {
+            function failed(what) {
+                return function (err) {
+                    errorText(err).then(function (t) { showStatus(el('srFindStatus'), { Caption: 'Status', Text: 'Couldn\'t ' + what + ': ' + t, State: 'Failed' }); });
+                };
+            }
+            function after(r) { showFinderRun(r); pollFinder({ State: 'InProgress' }); }
+            return h('div', { class: 'sr-card' }, [
+                h('h3', { text: 'Find subtitles' }),
+                h('div', { class: 'sr-buttons' }, [
+                    h('button', { type: 'button', class: 'sr-btn sr-primary', text: '▶ Run now',
+                        onclick: function () { postJson('SubTools/Finder/Run').then(after, failed('start')); } }),
+                    h('button', { type: 'button', class: 'sr-btn', text: '■ Stop',
+                        onclick: function () { postJson('SubTools/Finder/Stop').then(after, failed('stop')); } }),
+                    h('span', { class: 'sr-muted', text: 'Starts a run within today\'s downloads. It also runs by itself each day. Its settings are on the Find subtitles tab.' })
+                ]),
+                h('div', { class: 'sr-status', id: 'srFindStatus', role: 'status' }),
+                h('div', { class: 'sr-status', id: 'srFindQuota', role: 'status' })
             ]);
         }
 
@@ -1036,7 +1080,7 @@ define([], function () {
             return node;
         }
 
-        var WIDGETS = { run: runWidget, quickSetup: quickSetupWidget, restore: restoreWidget, logs: logsWidget, subAds: adsWidget, subTiming: timingWidget, builtInTiming: builtInTimingWidget, errors: errorsWidget, update: updateWidget };
+        var WIDGETS = { run: runWidget, finderRun: finderRunWidget, quickSetup: quickSetupWidget, restore: restoreWidget, logs: logsWidget, subAds: adsWidget, subTiming: timingWidget, builtInTiming: builtInTimingWidget, errors: errorsWidget, update: updateWidget };
 
         // ---------------------------------------------------------------- draw
 
@@ -1149,7 +1193,6 @@ define([], function () {
 
         el('srForm').addEventListener('submit', function (e) { e.preventDefault(); save(); return false; });
         el('srSaveTop').addEventListener('click', function () { save(); });
-        el('srRunTop').addEventListener('click', function () { showTab('Run'); runNow(); });
 
         view.addEventListener('viewshow', function () { hidden = false; load(); });
         view.addEventListener('viewhide', function () {
@@ -1158,6 +1201,7 @@ define([], function () {
             clearTimeout(adTimer);
             clearTimeout(timingTimer);
             clearTimeout(updateTimer);
+            clearTimeout(finderTimer);
         });
     };
 });

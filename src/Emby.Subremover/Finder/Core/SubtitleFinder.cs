@@ -151,7 +151,7 @@ namespace Emby.Subremover.Finder.Core
             await Pass(videos, false).ConfigureAwait(false);
             if (_settings.RetryErrorsWhenDone && !_settings.TestMode && Totals.Stopped == null && givenUp.Count > 0)
             {
-                _log.Info($"SubFinder: no other video needs a download; trying the {givenUp.Count} skipped video{(givenUp.Count == 1 ? "" : "s")} on the Errors tab again, " +
+                _log.Info($"SubFinder: no other video needs a download; trying the {givenUp.Count} skipped video{(givenUp.Count == 1 ? "" : "s")} on the Not found tab again, " +
                           $"up to {_settings.RetryErrorDownloads} download{(_settings.RetryErrorDownloads == 1 ? "" : "s")} each");
                 _perVideo = Math.Max(1, _settings.RetryErrorDownloads);
                 total += givenUp.Count;
@@ -708,9 +708,9 @@ namespace Emby.Subremover.Finder.Core
                 sb.Append($"{t.Kept + t.Shifted} subtitle{(t.Kept + t.Shifted == 1 ? "" : "s")} kept" + (t.Shifted > 0 ? $" ({t.Shifted} moved to fit)" : "") + $", {t.Rejected} rejected");
             sb.Append($"; {t.Searched} videos asked about, {t.NothingFound} with nothing on offer");
             if (t.FailedChecks > 0) sb.Append($", {t.FailedChecks} whose downloads all failed the checks");
-            if (t.NotSaved > 0) sb.Append($", {t.NotSaved} whose subtitle couldn't be saved (Errors tab)");
-            if (t.TriedAgain > 0) sb.Append($", {t.TriedAgain} from the Errors tab tried again");
-            if (t.Skipped > 0) sb.Append($", {t.Skipped} skipped (looked at before; Errors tab)");
+            if (t.NotSaved > 0) sb.Append($", {t.NotSaved} whose subtitle couldn't be saved (Not found tab)");
+            if (t.TriedAgain > 0) sb.Append($", {t.TriedAgain} from the Not found tab tried again");
+            if (t.Skipped > 0) sb.Append($", {t.Skipped} skipped (looked at before; Not found tab)");
             if (t.NotThere > 0) sb.Append($", {t.NotThere} whose file wasn't there");
             sb.Append($". Downloads used: {t.OwnUsed} on SubFinder's own account, {t.EmbyUsed} on Emby's");
             if (t.TestMode) sb.Append(" (would be)");

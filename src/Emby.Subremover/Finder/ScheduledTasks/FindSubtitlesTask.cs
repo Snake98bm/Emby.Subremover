@@ -81,7 +81,7 @@ namespace Emby.Subremover.Finder.ScheduledTasks
             {
                 log.Summary("SubFinder {0}: {1}{2}. Details: {3}", FinderModule.VersionText,
                     options.TestMode ? "test run (nothing is downloaded)" : "finding subtitles",
-                    retry != null ? $", retrying {retry.Count} video{(retry.Count == 1 ? "" : "s")} from the Errors tab" : "", log.FileName);
+                    retry != null ? $", retrying {retry.Count} video{(retry.Count == 1 ? "" : "s")} from the Not found tab" : "", log.FileName);
                 FinderStateFile state;
                 try
                 {
@@ -100,7 +100,7 @@ namespace Emby.Subremover.Finder.ScheduledTasks
                     var forgotten = Failures.ForgetAfterUpdate(state, FinderModule.VersionText, options.RetryAfterUpdate);
                     if (forgotten.Count > 0)
                     {
-                        log.Summary("SubFinder was updated to {0}: trying the {1} video{2} on the Errors tab again.", FinderModule.VersionText,
+                        log.Summary("SubFinder was updated to {0}: trying the {1} video{2} on the Not found tab again.", FinderModule.VersionText,
                             forgotten.Count, forgotten.Count == 1 ? "" : "s");
                         var failureLog = plugin.FailureLog;
                         foreach (var p in forgotten) failureLog.Write("FORGOTTEN " + p + ": SubFinder was updated to " + FinderModule.VersionText + ", so this run tries it again");
@@ -137,7 +137,7 @@ namespace Emby.Subremover.Finder.ScheduledTasks
         {
             var languages = options.WantedLanguageList().ToList();
             if (string.IsNullOrWhiteSpace(options.Libraries) || languages.Count == 0)
-                return new RunSummary { Problem = "choose libraries (Run tab) and languages to find (Matching tab) first", TestMode = options.TestMode };
+                return new RunSummary { Problem = "choose libraries (Settings tab) and languages to find (Matching tab) first", TestMode = options.TestMode };
 
             var record = new DownloadRecord(_configFolder, _json);
             // Read now: a record that can't be read stops the run here, before anything is asked for or downloaded.

@@ -458,7 +458,7 @@ public sealed class SubtitleFinderTests : IDisposable
         Assert.Equal(new[] { "1", "2", "3", "4", "5" }, _own.Downloads);
         Assert.Equal(1, third.Totals.TriedAgain);
         Assert.Equal(0, third.Totals.Skipped);
-        Assert.Contains("1 from the Errors tab tried again", SubtitleFinder.Describe(third.Totals));
+        Assert.Contains("1 from the Not found tab tried again", SubtitleFinder.Describe(third.Totals));
     }
 
     [Fact]
@@ -919,7 +919,7 @@ public sealed class SubtitleFinderTests : IDisposable
         Assert.EndsWith("Stopped early: no downloads are left.", text);
 
         Assert.DoesNotContain("couldn't be saved", text);
-        Assert.Contains(", 2 whose subtitle couldn't be saved (Errors tab)", SubtitleFinder.Describe(new RunSummary { NotSaved = 2 }));
+        Assert.Contains(", 2 whose subtitle couldn't be saved (Not found tab)", SubtitleFinder.Describe(new RunSummary { NotSaved = 2 }));
         Assert.DoesNotContain("wasn't there", text);
         Assert.Contains(", 7 whose file wasn't there.", SubtitleFinder.Describe(new RunSummary { NotThere = 7 }));
     }
