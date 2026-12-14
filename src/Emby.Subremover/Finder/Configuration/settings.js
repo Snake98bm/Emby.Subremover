@@ -288,21 +288,51 @@ define([], function () {
             return h('a', attrs);
         }
 
+        // Find subtitles on its own: start and stop it here, with how it's going and the downloads left today. A SubTools
+        // run (Run tab) does the same as its first step.
         function runNoteWidget() {
-            return h('div', {}, [lastRunWidget(), h('div', { class: 'sr-muted' }, [
-                'Finding subtitles is the first step of every SubTools run. It looks in the libraries ticked on the Run tab, like every other step. Its Test mode is there too. To start or stop a run, and to see how it\'s going, use the ',
-                toolTabLink('Run', { text: 'Run tab' }),
-                '. Its logs are on the ',
-                toolTabLink('Logs', { text: 'Logs tab' }),
-                '.'
-            ])]);
+            var status = h('div', { class: 'sr-status', id: 'srRunStatus', role: 'status' });
+            var quota = h('div', { class: 'sr-status', id: 'srRunQuota', role: 'status' });
+            showStatus(status, page.Status);
+            showStatus(quota, page.Quota);
+            return h('div', { class: 'sr-card' }, [
+                h('h3', { text: 'Run Find subtitles on its own' }),
+                h('div', { class: 'sr-buttons' }, [
+                    h('button', { type: 'button', class: 'sr-btn sr-primary', id: 'srFindNow', text: '▶ Find subtitles now', onclick: findNow }),
+                    h('button', { type: 'button', class: 'sr-btn', text: '■ Stop', onclick: stopFind })
+                ]),
+                h('div', { class: 'sr-muted' }, [
+                    'Saves your settings, then looks for subtitles for every video that needs one, until today\'s downloads run out. ' +
+                    'Nothing else is done: no track is removed and no video is changed. It keeps to the libraries ticked on the ',
+                    toolTabLink('Run', { text: 'Run tab' }),
+                    ' and to its Test mode there. Finding subtitles is also the first step of every SubTools run. Its logs are on the ',
+                    toolTabLink('Logs', { text: 'Logs tab' }),
+                    '.'
+                ]),
+                status,
+                quota
+            ]);
         }
 
-        // What the last find did, whichever run did it.
-        function lastRunWidget() {
-            var box = h('div', { class: 'sr-status', id: 'srFindLast', role: 'status' });
-            showStatus(box, page.Status && Object.assign({}, page.Status, { Caption: 'Last time' }));
-            return box;
+        function findNow() {
+            save().then(function (ok) {
+                if (!ok) return;
+                postJson('SubTools/Finder/Run').then(function (r) {
+                    showRun(r);
+                    pollIfRunning({ State: 'InProgress' });
+                }, function (err) {
+                    errorText(err).then(function (t) { showStatus(el('srRunStatus'), { Caption: 'Status', Text: 'Couldn\'t start: ' + t, State: 'Failed' }); });
+                });
+            });
+        }
+
+        function stopFind() {
+            postJson('SubTools/Finder/Stop').then(function (r) {
+                showRun(r);
+                pollIfRunning(r.Status);
+            }, function (err) {
+                errorText(err).then(function (t) { showStatus(el('srRunStatus'), { Caption: 'Status', Text: 'Couldn\'t stop: ' + t, State: 'Failed' }); });
+            });
         }
 
         function quotaWidget() {

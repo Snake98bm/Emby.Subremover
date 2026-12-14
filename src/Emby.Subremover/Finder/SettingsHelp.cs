@@ -12,9 +12,11 @@ namespace Emby.Subremover.Finder
         internal static readonly (SettingsTabId Tab, string Setting, string Text)[] Entries =
         {
             (SettingsTabId.Settings, "Running",
-                "Finding subtitles is the first step of SubTools' run, which starts and stops on the Run tab. Every run keeps to the " +
-                "daily budget: it downloads only what's left of today's limit. The status on the Run tab shows what the last run " +
-                "found, and its log is on the Logs tab under \"Find subtitles\"."),
+                "Finding subtitles is the first step of SubTools' run, which starts and stops on the Run tab. To find subtitles and " +
+                "do nothing else, click \"Find subtitles now\" at the top of this tab (or \"Find subtitles only\" on the Run tab): " +
+                "it saves your settings, looks for every video that needs a subtitle and stops when today's downloads run out; Stop " +
+                "ends it early. Every run keeps to the daily budget: it downloads only what's left of today's limit, shown under " +
+                "the buttons for each account. Its log is on the Logs tab under \"Find subtitles\"."),
             (SettingsTabId.Settings, "Which videos",
                 "Find subtitles looks in the libraries ticked on the Run tab (\"Libraries to process\"), narrowed by \"Only process " +
                 "paths containing\" there. Every step of a run uses that one list. Its logs are kept as long as the Run tab's " +
