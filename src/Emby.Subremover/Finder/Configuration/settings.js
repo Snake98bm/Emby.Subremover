@@ -705,8 +705,28 @@ define([], function () {
 
         // ---------------------------------------------------------------- load / save / run
 
+        // SubTools' own tabs, so this page reads as SubTools' "Find subtitles" tab. A click there opens SubTools' page on
+        // that tab (its page starts on the tab kept under subRemoverTab).
+        function drawToolTabs(toolTabs) {
+            var row = el('srToolTabs');
+            row.innerHTML = '';
+            toolTabs.forEach(function (t) {
+                row.appendChild(h('a', { class: 'sr-tab', role: 'tab', 'aria-selected': 'false', text: t.Name,
+                    href: '#!/configurationpage?name=SubRemoverSettings',
+                    onclick: function () { try { sessionStorage.setItem('subRemoverTab', t.Id); } catch (e) { } } }));
+            });
+            row.appendChild(h('span', { class: 'sr-tab', role: 'tab', 'aria-selected': 'true', text: 'Find subtitles' }));
+        }
+
+        var TOOL_TABS = [{ Id: 'Run', Name: 'Run' }, { Id: 'Subtitles', Name: 'Subtitles' }, { Id: 'SubtitleFiles', Name: 'Subtitle files' },
+            { Id: 'Backups', Name: 'Backups' }, { Id: 'Errors', Name: 'Errors' }, { Id: 'Logs', Name: 'Logs' }];
+
         function load() {
             el('srLoadError').textContent = '';
+            drawToolTabs(TOOL_TABS);
+            getJson('SubRemover/Page').then(function (p) {
+                if (p && p.Tabs && p.Tabs.length) drawToolTabs(p.Tabs.map(function (t) { return { Id: t.Id, Name: t.Name }; }));
+            }, function () { });
             getJson('SubTools/Finder/Page').then(function (p) {
                 page = p;
                 values = Object.assign({}, p.Values);

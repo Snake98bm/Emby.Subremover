@@ -1064,6 +1064,9 @@ define([], function () {
                 }
                 panels.appendChild(panel);
             });
+            // Finding subtitles has its own page (it has its own settings and tabs); its tab here opens that page.
+            tabs.appendChild(h('a', { class: 'sr-tab', role: 'tab', 'data-tab': 'Find', href: '#!/configurationpage?name=SubToolsFinderSettings',
+                'aria-selected': 'false', text: 'Find subtitles' }));
             applyConditions();
 
             var start = 'Run';
