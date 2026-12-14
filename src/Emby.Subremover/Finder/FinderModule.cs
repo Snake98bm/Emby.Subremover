@@ -188,8 +188,9 @@ namespace Emby.Subremover.Finder
             var blocked = Blocked();
             if (blocked != null) return Status("Status", "Not started: " + blocked, "Failed");
             Interlocked.Exchange(ref _retryPaths, null);
+            Interlocked.Exchange(ref _startedByHand, 1);
             _applicationHost.Resolve<ITaskManager>().QueueIfNotRunning<FindSubtitlesTask>();
-            return Status("Status", $"Started at {DateTime.Now:HH:mm}.", "InProgress");
+            return Status("Status", $"Started at {DateTime.Now:HH:mm}: straight to the videos that need a subtitle.", "InProgress");
         }
 
         /// <summary>
@@ -493,6 +494,11 @@ namespace Emby.Subremover.Finder
         private HashSet<string> _retryPaths;
 
         internal ISet<string> TakeRetryPaths() => Interlocked.Exchange(ref _retryPaths, null);
+
+        // Set by "Find subtitles now" / "Find subtitles only": that run goes straight to the videos that need a download.
+        private int _startedByHand;
+
+        internal bool TakeStartedByHand() => Interlocked.Exchange(ref _startedByHand, 0) == 1;
 
         internal List<KeyValuePair<string, FailedVideo>> FailedVideoList() =>
             StateStore.Load().Failures.OrderByDescending(kv => kv.Value.LastUtc).ThenBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase).ToList();

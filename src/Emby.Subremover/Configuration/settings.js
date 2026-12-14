@@ -401,7 +401,7 @@ define([], function () {
                     h('button', { type: 'button', class: 'sr-btn sr-primary', text: '▶ Run now', onclick: runNow }),
                     h('button', { type: 'button', class: 'sr-btn', text: '■ Stop', onclick: stopRun }),
                     h('button', { type: 'button', class: 'sr-btn', id: 'srFindOnly', text: '🔍 Find subtitles only', onclick: findOnly,
-                        title: 'Runs only step 1 (Find subtitles) now, until today\'s downloads run out. No track is removed and no video is changed.' }),
+                        title: 'Runs only step 1 (Find subtitles) now: straight to the videos Emby lists without a subtitle, until today\'s downloads run out. No track is removed and no video is changed.' }),
                     h('span', { class: 'sr-muted', text: 'Run now saves your settings, then does every step ticked below, in that order. Find subtitles only does just step 1. Scheduled runs: Scheduled Tasks → SubTools → SubTools run.' })
                 ]),
                 runModes(),

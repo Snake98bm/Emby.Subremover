@@ -302,8 +302,9 @@ define([], function () {
                     h('button', { type: 'button', class: 'sr-btn', text: '■ Stop', onclick: stopFind })
                 ]),
                 h('div', { class: 'sr-muted' }, [
-                    'Saves your settings, then looks for subtitles for every video that needs one, until today\'s downloads run out. ' +
-                    'Nothing else is done: no track is removed and no video is changed. It keeps to the libraries ticked on the ',
+                    'Saves your settings, then goes straight to the videos Emby lists without a subtitle in your languages and downloads ' +
+                    'for them, until today\'s downloads run out. The rest of the library isn\'t checked again. Nothing else is done: ' +
+                    'no track is removed and no video is changed. It keeps to the libraries ticked on the ',
                     toolTabLink('Run', { text: 'Run tab' }),
                     ' and to its Test mode there. Finding subtitles is also the first step of every SubTools run. Its logs are on the ',
                     toolTabLink('Logs', { text: 'Logs tab' }),
