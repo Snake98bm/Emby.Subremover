@@ -270,6 +270,12 @@ namespace Emby.Subremover.Finder.Core
         public const double MinConfidenceShort = 3.5;
         public const long ShortNearZeroMs = 1000;
 
+        /// <summary>
+        /// A short is never moved further than this: a subtitle 10 seconds or more off on a 5-minute video is for another
+        /// cut or another video (Lifted +88.5 s, Knick Knack -11.6 s on Brad's server).
+        /// </summary>
+        public const long ShortMaxShiftMs = 10_000;
+
         public static bool IsShort(SpeechTrack speech) => speech != null && speech.Level.Length > 0 && speech.Seconds < ShortVideoSeconds;
 
         /// <summary>The fewest lines a subtitle needs to be measured against this video.</summary>
@@ -300,6 +306,7 @@ namespace Emby.Subremover.Finder.Core
             result.Confidence = sd <= 1e-9 ? 0 : (all[best] - mean) / sd;
             // A short video: a weaker match counts when it says the file is (nearly) right as it is. A file for another
             // video or another cut very seldom peaks by chance within a second of no shift.
+            if (whole && Math.Abs(result.BestOffsetMs) > ShortMaxShiftMs) return result;
             var nearZero = whole && result.Confidence >= MinConfidenceShort && Math.Abs(result.BestOffsetMs) <= ShortNearZeroMs;
             var clear = result.Confidence >= MinConfidence && cues.Count >= MinCues;
             if (!clear && !nearZero) return result;

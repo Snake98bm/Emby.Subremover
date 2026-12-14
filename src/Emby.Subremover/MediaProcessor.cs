@@ -567,19 +567,28 @@ namespace Emby.Subremover
                    (plan.LanguageChanges().Count > 0 ? "\n    language: " + Streams(plan.Keep.Where(s => s.LanguageGuessed)) + " written into the video" : "");
         }
 
-        // Do the original's video and audio end by then? Null when ffprobe can't say.
-        private bool? MediaEndsBy(string path, ISet<int> media, double seconds, CancellationToken ct)
+        /// <summary>How long the "does the picture end there" ffprobe may take: a damaged file can keep it reading for minutes.</summary>
+        private static readonly TimeSpan MediaEndsByLimit = TimeSpan.FromMinutes(2);
+
+        // Do the original's video and audio end where the new file ends? Null when ffprobe can't say (errors, no packets,
+        // too slow); only a clear true lets a shorter file pass.
+        private bool? MediaEndsBy(string path, ISet<int> media, double newEndSeconds, CancellationToken ct)
         {
-            try
+            using (var limit = CancellationTokenSource.CreateLinkedTokenSource(ct))
             {
-                var result = _runner.RunFfprobe(RemuxVerifier.PacketsFromArgs(path, seconds), ct).GetAwaiter().GetResult();
-                if (!result.Success) return null;
-                var ends = RemuxVerifier.MediaEndsBy(result.StdOut, media, seconds);
-                if (ends) _log.Info("SubRemover: {0}: the file is shorter only because a removed subtitle ran past the end of the picture and sound", path);
-                return ends;
+                limit.CancelAfter(MediaEndsByLimit);
+                try
+                {
+                    var result = _runner.RunFfprobe(RemuxVerifier.PacketsFromArgs(path, newEndSeconds), limit.Token).GetAwaiter().GetResult();
+                    if (!result.Success) return null;
+                    var ends = RemuxVerifier.MediaEndsBy(result.StdOut, result.StdErr, media, newEndSeconds);
+                    if (ends == true) _log.Info("SubRemover: {0}: the file is shorter only because a removed subtitle ran past the end of the picture and sound", path);
+                    return ends;
+                }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return null; }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception) { return null; }
             }
-            catch (OperationCanceledException) { throw; }
-            catch (Exception) { return null; }
         }
 
         private async Task<ProbeResult> Probe(string path, CancellationToken ct)

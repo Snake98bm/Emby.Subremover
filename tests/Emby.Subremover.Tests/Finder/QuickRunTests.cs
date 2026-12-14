@@ -104,8 +104,14 @@ public class SubtitleTailTests
     public void Packets_after_the_time_of_video_or_audio_mean_the_media_goes_on()
     {
         var media = new HashSet<int> { 0, 1 };
-        Assert.True(Emby.Subremover.Core.RemuxVerifier.MediaEndsBy("0,6950.1\n1,6950.29\n2,6994.0\n", media, 6955.3));
-        Assert.False(Emby.Subremover.Core.RemuxVerifier.MediaEndsBy("0,3480.0\n0,3480.04\n", media, 3485.2 - 10));
-        Assert.True(Emby.Subremover.Core.RemuxVerifier.MediaEndsBy("", media, 100));
+        // Alien: last audio 6950.29, the new file 6950.3 long; the Greek subtitle (stream 2) goes on to 6994.
+        Assert.True(Emby.Subremover.Core.RemuxVerifier.MediaEndsBy("0,6949.448\n1,6950.29\n2,6994.0\n", "", media, 6950.3));
+        // Picture goes on past the new end: really cut short.
+        Assert.False(Emby.Subremover.Core.RemuxVerifier.MediaEndsBy("0,3480.0\n0,3495.04\n", "", media, 3480.2));
+        // Fails closed: nothing listed (Ghostbusters II), read errors, or the picture stops long before the new end.
+        Assert.Null(Emby.Subremover.Core.RemuxVerifier.MediaEndsBy("", "", media, 3480.2));
+        Assert.Null(Emby.Subremover.Core.RemuxVerifier.MediaEndsBy("2,3479.0\n", "", media, 3480.2));
+        Assert.Null(Emby.Subremover.Core.RemuxVerifier.MediaEndsBy("0,3478.0\n", "0x00 at pos 14918069656 invalid as first byte of an EBML number", media, 3480.2));
+        Assert.False(Emby.Subremover.Core.RemuxVerifier.MediaEndsBy("0,3410.0\n1,3412.5\n", "", media, 3480.2));
     }
 }

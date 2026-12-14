@@ -86,4 +86,29 @@ public class ShortVideoTimingTests
         Assert.Equal(CheckVerdict.Reject, check.Verdict);
         Assert.Contains("longer cut or another video", check.Reason);
     }
+
+    [Fact]
+    public void A_short_is_never_moved_ten_seconds_or_more()
+    {
+        // Like Lifted (+88.5 s) and Knick Knack (-11.6 s): a clear match, but that far off on a short is another cut.
+        var cues = Film.Cues(25, 38);
+        foreach (var ms in new long[] { 12_000, -30_000, 88_000 })
+            Assert.Equal(TimingVerdict.Unsure, SubtitleSync.Measure(Film.Speech(cues), Film.Moved(cues, ms)).Verdict);
+    }
+
+    [Fact]
+    public void A_shorts_old_timing_rejection_no_longer_blocks_but_other_rejections_do()
+    {
+        DownloadEntry Old(string result, string reason, int check = 0) =>
+            new DownloadEntry { Result = result, Reason = reason, TimingCheck = check };
+        const long shortMs = 5 * 60_000, filmMs = 100 * 60_000;
+        var timing = Old(DownloadResults.Rejected, "its timing couldn't be confirmed: only 8 lines, too few to measure");
+
+        Assert.False(DownloadRecord.Blocks(timing, shortMs));
+        Assert.True(DownloadRecord.Blocks(timing, filmMs));
+        Assert.True(DownloadRecord.Blocks(timing, null));
+        Assert.True(DownloadRecord.Blocks(Old(DownloadResults.Rejected, "its timing couldn't be confirmed: no clear match", DownloadEntry.ShortsCheck), shortMs));
+        Assert.True(DownloadRecord.Blocks(Old(DownloadResults.Rejected, "it's French, not English"), shortMs));
+        Assert.True(DownloadRecord.Blocks(Old(DownloadResults.Removed, "its timing drifts"), shortMs));
+    }
 }

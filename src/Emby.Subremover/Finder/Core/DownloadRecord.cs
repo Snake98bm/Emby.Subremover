@@ -58,6 +58,14 @@ namespace Emby.Subremover.Finder.Core
         /// <summary>Why it was rejected or removed, or what the timing check found.</summary>
         public string Reason { get; set; }
 
+        /// <summary>
+        /// Which timing check judged it: 0 in older entries, <see cref="ShortsCheck"/> once short videos were checked as a
+        /// whole (1.3.0-beta.7).
+        /// </summary>
+        public int TimingCheck { get; set; }
+
+        public const int ShortsCheck = 2;
+
         /// <summary>How far every line was moved, for a shifted one.</summary>
         public long OffsetMs { get; set; }
         public string SavedPath { get; set; }
@@ -182,9 +190,10 @@ namespace Emby.Subremover.Finder.Core
         /// Why a subtitle isn't downloaded for this video again, or null: it was rejected or removed before, under the same
         /// number at the same provider, or under the same release name (the two accounts number the same file differently).
         /// </summary>
-        public string WhyBlocked(string videoPath, Candidate c)
+        /// <param name="videoMs">The video's length, when known: a short's old timing rejections don't block (see <see cref="Blocks"/>).</param>
+        public string WhyBlocked(string videoPath, Candidate c, long? videoMs = null)
         {
-            foreach (var e in For(videoPath).Where(e => DownloadResults.IsBad(e.Result)))
+            foreach (var e in For(videoPath).Where(e => Blocks(e, videoMs)))
             {
                 if (!string.Equals(Languages.Normalize(e.Language), Languages.Normalize(c.Language), StringComparison.OrdinalIgnoreCase)) continue;
                 var sameNumber = !string.IsNullOrEmpty(c.SubtitleId) && c.SubtitleId == e.SubtitleId
@@ -203,6 +212,24 @@ namespace Emby.Subremover.Finder.Core
         }
 
         /// <summary>
+        /// Whether a bad entry keeps its file from being downloaded again. Not when the video is a short and the file was
+        /// rejected only for its timing before shorts were checked as a whole: the new check may keep it. A file removed
+        /// by hand always blocks.
+        /// </summary>
+        internal static bool Blocks(DownloadEntry e, long? videoMs)
+        {
+            if (!DownloadResults.IsBad(e.Result)) return false;
+            if (e.Result == DownloadResults.Removed || e.TimingCheck >= DownloadEntry.ShortsCheck) return true;
+            if (!videoMs.HasValue || videoMs.Value <= 0 || videoMs.Value >= SubtitleSync.ShortVideoSeconds * 1000) return true;
+            return !IsTimingReason(e.Reason);
+        }
+
+        /// <summary>A rejection by the timing check: unsure, too few lines, or drifting (the reasons <see cref="SubtitleCheck.Judge"/> gives).</summary>
+        internal static bool IsTimingReason(string reason) =>
+            !string.IsNullOrEmpty(reason) &&
+            (reason.StartsWith("its timing ", StringComparison.Ordinal) || reason.IndexOf("too few to measure", StringComparison.Ordinal) >= 0);
+
+        /// <summary>
         /// Gives older entries of the own account their file key when the same subtitle is offered again, so that file is
         /// known through Emby's account too.
         /// </summary>
@@ -216,10 +243,10 @@ namespace Emby.Subremover.Finder.Core
         }
 
         /// <summary>Why a file just downloaded is one that was bad for this video before (the same lines), or null.</summary>
-        public string WhyBlockedText(string videoPath, string textHash)
+        public string WhyBlockedText(string videoPath, string textHash, long? videoMs = null)
         {
             if (string.IsNullOrEmpty(textHash)) return null;
-            var e = For(videoPath).FirstOrDefault(x => DownloadResults.IsBad(x.Result) && x.TextHash == textHash);
+            var e = For(videoPath).FirstOrDefault(x => Blocks(x, videoMs) && x.TextHash == textHash);
             return e == null ? null
                 : $"the same file as one {(e.Result == DownloadResults.Removed ? "removed" : "rejected")} on {e.Utc.ToLocalTime():d MMM yyyy}" +
                   (string.IsNullOrEmpty(e.Reason) ? "" : $" ({e.Reason})");

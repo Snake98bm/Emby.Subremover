@@ -20,9 +20,10 @@ Shorts (like the Pixar shorts) have only a handful of lines, so their subtitles 
 - no separate start, middle and end check;
 - 8 lines are enough (was 20);
 - with fewer than 20 lines, only a file that is already within a second of the speech is kept (a weaker match is enough for that); a few lines can line up somewhere by chance, but seldom right where they already are. A short whose subtitle is several seconds off is still left alone.
+- a short is never moved 10 seconds or more (Lifted +88.5 s and Knick Knack -11.6 s stay turned down: that far off is another cut).
 - a subtitle whose last line comes more than 90 s after a short ends (a whole film's subtitle offered for a short) is turned down without a download being kept.
 
-Feature-length videos are checked exactly as before. Shorts already on the Not found list are tried again after the update.
+Feature-length videos are checked exactly as before. Shorts already on the Not found list are tried again after the update, and a subtitle a short turned down earlier only for its timing may be downloaded once more for the new check (one turned down for another reason, or removed by hand, stays blocked).
 
 ## Smaller number boxes
 
@@ -30,7 +31,7 @@ Number boxes are only as wide as their biggest value, with the digits on the rig
 
 ## Fix: "duration changed" when a subtitle ran past the end
 
-Some videos have a subtitle track that goes on after the movie ends (a last line after the credits). The file's length comes from that track, so once SubTools removed it the new file was shorter, and SubTools took that for a damaged copy and kept the original ("duration changed"). On Brad's server that was A Knight's Tale, Alien (1979) and Captain America: Brave New World. Now, when the file got shorter and a subtitle was removed, SubTools checks that the original's picture and sound end by then too; if they do, the new file is fine. A file that is really cut short still fails. Clear the try count of such videos on the Errors tab so the next run does them.
+Some videos have a subtitle track that goes on after the movie ends (a last line after the credits). The file's length comes from that track, so once SubTools removed it the new file was shorter, and SubTools took that for a damaged copy and kept the original ("duration changed"). On Brad's server that was A Knight's Tale, Alien (1979) and Captain America: Brave New World. Now, when the file got shorter and a subtitle was removed, SubTools reads the original's last minute of packets and passes the new file only when its picture and sound clearly end where the new file ends (within 5 s). Anything unclear keeps "duration changed": read errors, no picture or sound packets there (a damaged file like Ghostbusters II), picture or sound going on later, or stopping well before. That read is stopped after 2 minutes. Clear the try count of such videos on the Errors tab so the next run does them.
 
 ## Fix
 

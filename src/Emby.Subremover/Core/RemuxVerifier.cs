@@ -10,9 +10,10 @@ namespace Emby.Subremover.Core
 
         /// <returns>null when the new file looks correct, otherwise the reason it was rejected.</returns>
         /// <param name="mediaEndsBy">
-        /// Whether the original's video and audio end by a time (seconds): true, false, or null when that can't be told. A
-        /// subtitle track can run on past the movie (a last line after the credits), so the container is longer than the
-        /// picture and sound; once that track is removed the file is rightly shorter.
+        /// Whether the original's video and audio end where the new file ends (its length in seconds): true, false, or null
+        /// when that can't be told. A subtitle track can run on past the movie (a last line after the credits), so the
+        /// container is longer than the picture and sound; once that track is removed the file is rightly shorter. Anything
+        /// but a clear true keeps "duration changed".
         /// </param>
         public static string Verify(ProbeResult before, ProbeResult after, int removedSubtitles, long beforeBytes, long afterBytes,
             Func<double, bool?> mediaEndsBy = null)
@@ -39,7 +40,7 @@ namespace Emby.Subremover.Core
                 {
                     // Shorter only because a removed subtitle ran past the end: nothing of the picture or sound is missing.
                     var subtitleTail = d2.Value < d1.Value && removedSubtitles > 0
-                                       && mediaEndsBy?.Invoke(d2.Value + DurationToleranceSeconds) == true;
+                                       && mediaEndsBy?.Invoke(d2.Value) == true;
                     if (!subtitleTail) return $"duration changed ({d1:F1}s -> {d2:F1}s)";
                 }
             }
@@ -50,24 +51,37 @@ namespace Emby.Subremover.Core
             return null;
         }
 
-        /// <summary>ffprobe arguments that list a minute of packets from <paramref name="seconds"/> (from the keyframe before it): "stream index,pts time" lines.</summary>
-        public static IList<string> PacketsFromArgs(string input, double seconds) => new List<string>
+        /// <summary>
+        /// ffprobe arguments that list the packets from a little before <paramref name="newEndSeconds"/> (from the keyframe
+        /// before it) for a minute: "stream index,pts time" lines.
+        /// </summary>
+        public static IList<string> PacketsFromArgs(string input, double newEndSeconds) => new List<string>
         {
-            "-v", "error", "-read_intervals", seconds.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + "%+60",
+            "-v", "error", "-read_intervals",
+            Math.Max(0, newEndSeconds - 2 * DurationToleranceSeconds).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + "%+60",
             "-show_entries", "packet=stream_index,pts_time", "-of", "csv=p=0", input
         };
 
-        /// <returns>True when none of <paramref name="mediaIndexes"/> (video and audio) has a packet after <paramref name="seconds"/>.</returns>
-        public static bool MediaEndsBy(string csv, ISet<int> mediaIndexes, double seconds)
+        /// <summary>
+        /// Whether the original's video and audio (<paramref name="mediaIndexes"/>) end where the new file ends, from
+        /// <see cref="PacketsFromArgs"/>'s output. Fails closed: true only when ffprobe said nothing on stderr, listed
+        /// video or audio packets, none of them later than the new end (plus the tolerance), and the last of them within
+        /// the tolerance of it. A damaged file (no packets, read errors) or a gap before the new end is false or null.
+        /// </summary>
+        public static bool? MediaEndsBy(string csv, string stderr, ISet<int> mediaIndexes, double newEndSeconds)
         {
+            if (!string.IsNullOrWhiteSpace(stderr)) return null;
+            double? last = null;
             foreach (var line in (csv ?? "").Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
             {
                 var parts = line.Split(',');
                 if (parts.Length < 2 || !int.TryParse(parts[0], out var index) || !mediaIndexes.Contains(index)) continue;
-                if (double.TryParse(parts[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var t) && t > seconds)
-                    return false;
+                if (!double.TryParse(parts[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var t)) continue;
+                if (last == null || t > last) last = t;
             }
-            return true;
+            if (last == null) return null;
+            if (last.Value > newEndSeconds + DurationToleranceSeconds) return false;
+            return last.Value >= newEndSeconds - DurationToleranceSeconds;
         }
 
         /// <returns>A problem unless every stream in <paramref name="languages"/> (by output index) has that language.</returns>
