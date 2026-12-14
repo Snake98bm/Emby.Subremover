@@ -309,7 +309,7 @@ define([], function () {
             var forget = h('button', { type: 'button', class: 'sr-btn sr-danger', text: 'Forget the saved sign-in', onclick: function () {
                 if (!window.confirm('Forget the saved API key, username and password?')) return;
                 postJson('SubTools/Finder/Account/Forget').then(function (r) {
-                    applySaved(r);
+                    applySaved(r, toolValues());
                     showStatus(box, { Caption: 'Sign-in', Text: r.Message, State: 'Succeeded' });
                     refreshStatus();
                 }, function (err) {
@@ -666,7 +666,50 @@ define([], function () {
             return node;
         }
 
-        var WIDGETS = { run: runWidget, account: accountWidget, quota: quotaWidget, successes: successesWidget, errors: errorsWidget, logs: logsWidget, update: updateWidget };
+        // ---------------------------------------------------------------- Hash-matched tab (SubTools' own settings)
+
+        function hashWidget() {
+            var box = h('div', { class: 'sr-status', id: 'srHashStatus', role: 'status' });
+            showStatus(box, toolPage && toolPage.HashStatus);
+            function start(countOnly) {
+                save().then(function (ok) {
+                    if (!ok) return;
+                    var over = el('srHashStartOver');
+                    postJson('SubRemover/HashSubtitles', { CountOnly: countOnly, StartOver: !!(over && over.checked) }).then(function (s) {
+                        if (over) over.checked = false;
+                        showStatus(el('srHashStatus'), s);
+                        pollHash({ State: 'InProgress' });
+                    }, function (err) {
+                        errorText(err).then(function (t) { showStatus(el('srHashStatus'), { Caption: 'Hash-matched subtitles', Text: 'Could not start: ' + t, State: 'Failed' }); });
+                    });
+                });
+            }
+            return h('div', {}, [
+                h('div', { class: 'sr-buttons' }, [
+                    h('button', { type: 'button', class: 'sr-btn', text: '🔍 Count hash-matched subtitles', onclick: function () { start(true); } }),
+                    h('button', { type: 'button', class: 'sr-btn', text: '⬇ Download hash-matched subtitles', onclick: function () { start(false); } })
+                ]),
+                h('label', { class: 'sr-check' }, [h('input', { type: 'checkbox', id: 'srHashStartOver' }),
+                    h('span', { text: 'Start over (otherwise a stopped Count or Download carries on where it got to)' })]),
+                h('div', { class: 'sr-muted', text: 'Goes through your libraries without changing any video. Count only asks the downloaders and downloads nothing. Run Download before SubRemover or AudioRemover change your videos.' }),
+                box
+            ]);
+        }
+
+        var hashTimer;
+        function pollHash(status) {
+            clearTimeout(hashTimer);
+            if (hidden || !status || status.State !== 'InProgress') return;
+            hashTimer = setTimeout(function () {
+                getJson('SubRemover/HashSubtitles/Status').then(function (s) {
+                    var box = el('srHashStatus');
+                    if (box) showStatus(box, s);
+                    pollHash(s);
+                }, function () { pollHash(status); });
+            }, 4000);
+        }
+
+        var WIDGETS = { hashSubs: hashWidget, run: runWidget, account: accountWidget, quota: quotaWidget, successes: successesWidget, errors: errorsWidget, logs: logsWidget, update: updateWidget };
 
         // ---------------------------------------------------------------- draw
 
@@ -721,29 +764,53 @@ define([], function () {
         var TOOL_TABS = [{ Id: 'Run', Name: 'Run' }, { Id: 'Subtitles', Name: 'Subtitles' }, { Id: 'SubtitleFiles', Name: 'Subtitle files' },
             { Id: 'Backups', Name: 'Backups' }, { Id: 'Errors', Name: 'Errors' }, { Id: 'Logs', Name: 'Logs' }];
 
+        // SubTools' settings shown here (the Hash-matched tab): their names, values and status come from SubTools' page.
+        var toolPage = null;
+        var toolFieldNames = [];
+
+        function toolValues() {
+            var v = {};
+            toolFieldNames.forEach(function (n) { if (values[n] !== undefined) v[n] = values[n]; });
+            return v;
+        }
+
         function load() {
             el('srLoadError').textContent = '';
             drawToolTabs(TOOL_TABS);
-            getJson('SubRemover/Page').then(function (p) {
-                if (p && p.Tabs && p.Tabs.length) drawToolTabs(p.Tabs.map(function (t) { return { Id: t.Id, Name: t.Name }; }));
-            }, function () { });
-            getJson('SubTools/Finder/Page').then(function (p) {
+            var tools = getJson('SubRemover/Page').then(function (p) { return p; }, function () { return null; });
+            var mine = getJson('SubTools/Finder/Page');
+            Promise.all([mine, tools]).then(function (r) {
+                var p = r[0];
+                toolPage = r[1];
+                toolFieldNames = [];
+                if (toolPage && toolPage.Tabs) {
+                    drawToolTabs(toolPage.Tabs.filter(function (t) { return !t.OnFinderPage; }).map(function (t) { return { Id: t.Id, Name: t.Name }; }));
+                    // SubTools' tabs that belong here go in before Successes.
+                    var at = p.Tabs.map(function (t) { return t.Id; }).indexOf('Successes');
+                    if (at < 0) at = p.Tabs.length;
+                    toolPage.Tabs.filter(function (t) { return t.OnFinderPage; }).forEach(function (t) {
+                        p.Tabs.splice(at++, 0, t);
+                        t.Entries.forEach(function (e) { if (e.Kind === 'field') toolFieldNames.push(e.Field.Name); });
+                    });
+                }
                 page = p;
                 values = Object.assign({}, p.Values);
+                toolFieldNames.forEach(function (n) { values[n] = toolPage.Values[n]; });
                 savedSecrets = p.SavedSecrets || [];
                 loaded = true;
                 draw();
                 refreshCounts();
                 setSaveStatus('');
                 pollIfRunning(p.Status);
+                if (toolPage) pollHash(toolPage.HashStatus);
             }, function (err) {
                 errorText(err).then(function (t) { el('srLoadError').textContent = 'Couldn\'t load the settings: ' + t; });
             });
         }
 
         // What a save sent back: the values as saved, with the secret boxes emptied again.
-        function applySaved(r) {
-            values = Object.assign({}, r.Values);
+        function applySaved(r, tools) {
+            values = Object.assign({}, r.Values, tools || {});
             savedSecrets = r.SavedSecrets || [];
             Object.keys(redraw).forEach(function (k) { redraw[k](); });
             applyConditions();
@@ -752,17 +819,30 @@ define([], function () {
         function save() {
             if (!loaded) return Promise.resolve(false);
             setSaveStatus('Saving…');
-            return postJson('SubTools/Finder/Settings', { Json: JSON.stringify(values) }).then(function (r) {
-                if (!r.Ok) {
-                    setSaveStatus(r.Message);
-                    return false;
-                }
-                applySaved(r);
-                setSaveStatus('Saved.');
-                refreshStatus();
-                refreshCounts();
-                return true;
-            }, function (err) {
+            var tools = toolValues();
+            // SubTools' own settings on this page (Hash-matched) are saved to SubTools first; only what's shown here.
+            var first = toolFieldNames.length
+                ? postJson('SubRemover/Settings', { Json: JSON.stringify(tools) }).then(function (r) {
+                    if (!r.Ok) { setSaveStatus(r.Message); return null; }
+                    var kept = {};
+                    toolFieldNames.forEach(function (n) { if (r.Values && r.Values[n] !== undefined) kept[n] = r.Values[n]; });
+                    return kept;
+                })
+                : Promise.resolve({});
+            return first.then(function (kept) {
+                if (kept === null) return false;
+                return postJson('SubTools/Finder/Settings', { Json: JSON.stringify(values) }).then(function (r) {
+                    if (!r.Ok) {
+                        setSaveStatus(r.Message);
+                        return false;
+                    }
+                    applySaved(r, kept);
+                    setSaveStatus('Saved.');
+                    refreshStatus();
+                    refreshCounts();
+                    return true;
+                });
+            }).then(null, function (err) {
                 return errorText(err).then(function (t) { setSaveStatus('Not saved: ' + t); return false; });
             });
         }
@@ -823,6 +903,7 @@ define([], function () {
             hidden = true;
             clearTimeout(pollTimer);
             clearTimeout(updateTimer);
+            clearTimeout(hashTimer);
             clearTimeout(countsTimer);
         });
     };

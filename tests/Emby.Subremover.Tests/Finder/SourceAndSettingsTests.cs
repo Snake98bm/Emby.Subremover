@@ -299,7 +299,7 @@ public class SettingsTests
             Assert.NotEqual(name, field.Label);
         }
         Assert.Equal(SettingsLayout.FieldNames.Count(), SettingsLayout.FieldNames.Distinct().Count());
-        Assert.Equal(new[] { "Run", "Account", "Matching", "Order and quota", "Successes", "Errors", "Logs" }, SettingsLayout.Page().Select(t => t.Name));
+        Assert.Equal(new[] { "Run", "Account", "Matching", "Order and quota", "Successes", "Errors" }, SettingsLayout.Page().Select(t => t.Name));
     }
 
     [Fact]

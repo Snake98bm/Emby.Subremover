@@ -137,14 +137,8 @@ namespace Emby.Subremover.Finder
                     F(nameof(FinderPluginOptions.RetryAfterUpdate)),
                     W(ErrorsWidget)
                 }
-            },
-            new TabLayout
-            {
-                Id = SettingsTabId.Logs, Name = "Logs", Entries = new[]
-                {
-                    W(LogsWidget)
-                }
             }
+            // No Logs tab: the run logs are on SubTools' one Logs tab, under "Find subtitles".
         };
 
         /// <summary>Every setting on the page, in page order.</summary>

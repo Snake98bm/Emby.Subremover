@@ -13,7 +13,7 @@ namespace Emby.Subremover.Finder
         {
             (SettingsTabId.Run, "Run now",
                 "Saves your settings and starts a run. It follows the same daily budget as the run that starts by itself: it downloads " +
-                "only what's left of today's limit. The status under the button shows progress, and the log appears on the Logs tab."),
+                "only what's left of today's limit. The status under the button shows progress, and the log appears on the SubTools Logs tab under \"Find subtitles\"."),
             (SettingsTabId.Run, "Test mode (nothing is downloaded)",
                 "Each run searches as usual and writes to its log which subtitle it would download for each video, and why that one. " +
                 "Searching is free, so nothing comes off the daily limit and nothing is saved or recorded. Leave it on for your first " +
@@ -107,11 +107,7 @@ namespace Emby.Subremover.Finder
                 "rejected for a video before is never downloaded for it again, so each try is a new one. " +
                 "'Try every video on this list again after SubTools updates' (on by default): the first run on a new version " +
                 "forgets the whole list, the way Retry on next run does, so a better way of choosing or checking gets a go at them. " +
-                "Retry now runs just the ticked videos, within today's budget. Retry on next run only forgets their failures."),
-
-            (SettingsTabId.Logs, "Logs",
-                "Each run writes its own subfinder-….txt log in Emby's log folder; logs are kept for the days set in 'Keep run logs for (days)' (30), and the newest 30 always. subfinder-successes.log and " +
-                "subfinder-failures.log (on the Successes and Errors tabs) run across all runs.")
+                "Retry now runs just the ticked videos, within today's budget. Retry on next run only forgets their failures.")
         };
 
         internal static IEnumerable<(string Setting, string Text)> For(SettingsTabId tab) =>

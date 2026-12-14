@@ -162,7 +162,7 @@ namespace Emby.Subremover
                 "by Emby), SubRemover makes no file of its own in that language and takes the default flag off the embedded tracks in " +
                 "that language, so Emby turns that file on. The embedded tracks stay in the video: if the file turns out wrong, pick them " +
                 "in the player."),
-            (SettingsTabId.SubtitleFiles, "Download hash-matched subtitles before changing a video",
+            (SettingsTabId.HashMatched, "Download hash-matched subtitles before changing a video",
                 "Emby's subtitle downloaders (such as OpenSubtitles) find a perfect match by the video's hash, and changing the video " +
                 "changes the hash. Uploaders sometimes file a subtitle under the wrong hash, so a match whose name is for another " +
                 "title (another film, the first film for its sequel, another year, another episode) is skipped and logged. " +
@@ -180,7 +180,7 @@ namespace Emby.Subremover
                 "and carries on where it stopped next time. Count and Download both save where they got to: one that was stopped or " +
                 "cut off by an Emby restart carries on next time, with its totals so far; tick Start over to begin again. Also under " +
                 "Scheduled Tasks → SubRemover, where it follows Test mode."),
-            (SettingsTabId.SubtitleFiles, "...at most this many downloads a day",
+            (SettingsTabId.HashMatched, "...at most this many downloads a day",
                 "Caps the hash-matched subtitles downloaded each day, by SubRemover and AudioRemover together, counted by the UTC day " +
                 "the way OpenSubtitles counts. It leaves the rest of the downloader's allowance (20 a day on a free OpenSubtitles " +
                 "account) for Emby's own downloads. Once it's used up, a video that still needs a look-up is left unchanged until the " +
@@ -376,6 +376,11 @@ namespace Emby.Subremover
                 "download it. Each run writes its own subremover-….txt in Emby's log folder; logs older than 'Keep run logs for (days)' (30) are deleted when a run starts, but the newest 30 " +
                 "are always kept. The Errors tab's subremover-failures.log is a single file kept to about " +
                 "1 MB (its oldest lines are removed when it grows past that)."),
+            (SettingsTabId.Logs, "Which logs",
+                "Each tool keeps its own logs, and you see one tool's at a time. 'Remove and fix subtitles' is the runs of this page " +
+                "(subremover-….txt). 'Find subtitles' is the runs of the Find subtitles tab (subfinder-….txt, kept for the days set " +
+                "there); its subfinder-successes.log and subfinder-failures.log, which run across all runs, are on that tab's " +
+                "Successes and Errors tabs."),
         };
 
         /// <summary>The help entries for one tab, in tab order.</summary>

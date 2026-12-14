@@ -17,7 +17,8 @@ namespace Emby.Subremover
         SubtitleFiles,
         Backups,
         Errors,
-        Logs
+        Logs,
+        HashMatched
     }
 
     /// <summary>
@@ -48,6 +49,8 @@ namespace Emby.Subremover
             public SettingsTabId Id;
             public string Name;
             public (string Kind, string Value)[] Entries;
+            /// <summary>Not drawn on this page: the Find subtitles page shows it, and saves its settings here.</summary>
+            public bool OnFinderPage;
         }
 
         private static (string, string) H(string text) => (Heading, text);
@@ -115,10 +118,6 @@ namespace Emby.Subremover
                     F(nameof(PluginOptions.RemoveExtractedFromVideo)),
                     F(nameof(PluginOptions.MarkDefaultInName)),
                     F(nameof(PluginOptions.PreferExistingFiles)),
-                    H("Download"),
-                    F(nameof(PluginOptions.DownloadHashMatchedSubtitles)),
-                    F(nameof(PluginOptions.HashDownloadsPerDay)),
-                    W(HashWidget),
                     H("Ads in subtitle files"),
                     F(nameof(PluginOptions.RemoveSubtitleAds)),
                     F(nameof(PluginOptions.SubtitleAdText)),
@@ -170,6 +169,17 @@ namespace Emby.Subremover
                 Id = SettingsTabId.Logs, Name = "Logs", Entries = new[]
                 {
                     W(LogsWidget)
+                }
+            },
+            new TabLayout
+            {
+                // Finding subtitles is one place: the Find subtitles page shows these (they're SubTools' own settings).
+                Id = SettingsTabId.HashMatched, Name = "Hash-matched", OnFinderPage = true, Entries = new[]
+                {
+                    H("Hash-matched subtitles"),
+                    F(nameof(PluginOptions.DownloadHashMatchedSubtitles)),
+                    F(nameof(PluginOptions.HashDownloadsPerDay)),
+                    W(HashWidget)
                 }
             }
         };
@@ -301,6 +311,7 @@ namespace Emby.Subremover
         {
             Id = t.Id.ToString(),
             Name = t.Name,
+            OnFinderPage = t.OnFinderPage,
             Entries = t.Entries.Select(e => new EntryDto
             {
                 Kind = e.Kind,
@@ -321,6 +332,8 @@ namespace Emby.Subremover
     {
         public string Id { get; set; }
         public string Name { get; set; }
+        /// <summary>Drawn on the Find subtitles page, not this one.</summary>
+        public bool OnFinderPage { get; set; }
         public List<EntryDto> Entries { get; set; }
         public List<HelpDto> Help { get; set; }
     }

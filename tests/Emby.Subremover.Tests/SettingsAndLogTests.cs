@@ -332,7 +332,13 @@ public sealed class SettingsAndLogTests : IDisposable
     {
         var tabs = SettingsLayout.Page();
 
-        Assert.Equal(new[] { "Run", "Subtitles", "Subtitle files", "Backups", "Errors", "Logs" }, tabs.Select(t => t.Name));
+        Assert.Equal(new[] { "Run", "Subtitles", "Subtitle files", "Backups", "Errors", "Logs" }, tabs.Where(t => !t.OnFinderPage).Select(t => t.Name));
+        // Hash-matched subtitles are shown on the Find subtitles page, with their settings and buttons.
+        var hash = Assert.Single(tabs, t => t.OnFinderPage);
+        Assert.Equal("Hash-matched", hash.Name);
+        Assert.Contains(hash.Entries, e => e.Kind == SettingsLayout.Widget && e.Text == SettingsLayout.HashWidget);
+        Assert.Contains(hash.Entries, e => e.Field?.Name == nameof(PluginOptions.DownloadHashMatchedSubtitles));
+        Assert.DoesNotContain(tabs[2].Entries, e => e.Text == SettingsLayout.HashWidget);
         Assert.Equal(SettingsLayout.RunWidget, tabs[0].Entries[0].Text);
         Assert.Equal(nameof(PluginOptions.DryRun), tabs[0].Entries[1].Field.Name);
         Assert.Contains(tabs[1].Entries, e => e.Kind == SettingsLayout.Widget && e.Text == SettingsLayout.QuickSetupWidget);
