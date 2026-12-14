@@ -1066,9 +1066,12 @@ define([], function () {
                 }
                 panels.appendChild(panel);
             });
-            // Finding subtitles has its own page (it has its own settings and tabs); its tab here opens that page.
-            tabs.appendChild(h('a', { class: 'sr-tab', role: 'tab', 'data-tab': 'Find', href: '#!/configurationpage?name=SubToolsFinderSettings',
-                'aria-selected': 'false', text: 'Find subtitles' }));
+            // Finding subtitles has its own page (it has its own settings and tabs); its tab here, after Subtitle files,
+            // opens that page.
+            var find = h('a', { class: 'sr-tab', role: 'tab', 'data-tab': 'Find', href: '#!/configurationpage?name=SubToolsFinderSettings',
+                'aria-selected': 'false', text: 'Find subtitles' });
+            var after = tabs.querySelector('[data-tab="SubtitleFiles"]');
+            tabs.insertBefore(find, after ? after.nextSibling : null);
             applyConditions();
 
             var start = 'Run';

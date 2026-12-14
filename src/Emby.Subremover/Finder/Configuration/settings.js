@@ -753,12 +753,14 @@ define([], function () {
         function drawToolTabs(toolTabs) {
             var row = el('srToolTabs');
             row.innerHTML = '';
+            var here = h('span', { class: 'sr-tab', role: 'tab', 'aria-selected': 'true', text: 'Find subtitles' });
             toolTabs.forEach(function (t) {
                 row.appendChild(h('a', { class: 'sr-tab', role: 'tab', 'aria-selected': 'false', text: t.Name,
                     href: '#!/configurationpage?name=SubRemoverSettings',
                     onclick: function () { try { sessionStorage.setItem('subRemoverTab', t.Id); } catch (e) { } } }));
+                if (t.Id === 'SubtitleFiles') row.appendChild(here);   // same place as on SubTools' page
             });
-            row.appendChild(h('span', { class: 'sr-tab', role: 'tab', 'aria-selected': 'true', text: 'Find subtitles' }));
+            if (!here.parentNode) row.appendChild(here);
         }
 
         var TOOL_TABS = [{ Id: 'Run', Name: 'Run' }, { Id: 'Subtitles', Name: 'Subtitles' }, { Id: 'SubtitleFiles', Name: 'Subtitle files' },
