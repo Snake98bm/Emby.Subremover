@@ -192,8 +192,10 @@ namespace Emby.Subremover
             {
                 SubtitlePlan made;
                 // Outside the lock: it lists the video's folder.
+                DateTime? waitingSince;
+                lock (state) waitingSince = state.OcrWaiting.TryGetValue(path, out var w) ? w.SinceUtc : (DateTime?)null;
                 var holds = settings.OcrLastResort
-                    ? OcrLastResort.Holds(path, before, OcrLastResort.FileNamesNextTo(path), FindFirst, item is Movie || item is Episode)
+                    ? OcrLastResort.Holds(path, before, OcrLastResort.FileNamesNextTo(path), FindFirst, item is Movie || item is Episode, waitingSince)
                     : null;
                 lock (state)
                 {
@@ -225,11 +227,17 @@ namespace Emby.Subremover
             }
 
             // Noted now, also for a video that is changed below: its OCR still follows once Find subtitles found nothing.
+            // A video that waited before keeps the time it began to wait.
             var waiting = plan.OcrWaitingLanguages();
             lock (state)
             {
-                if (waiting.Count > 0) state.OcrWaiting[path] = waiting;
-                else state.OcrWaiting.Remove(path);
+                if (waiting.Count == 0) state.OcrWaiting.Remove(path);
+                else
+                    state.OcrWaiting[path] = new OcrWaitingVideo
+                    {
+                        Languages = waiting,
+                        SinceUtc = state.OcrWaiting.TryGetValue(path, out var was) ? was.SinceUtc : DateTime.UtcNow
+                    };
             }
 
             if (!plan.HasWork)
@@ -259,24 +267,26 @@ namespace Emby.Subremover
         /// </summary>
         private void RecheckOcrWait(string path, PluginOptions options, SubremoverState state)
         {
-            List<string> waiting;
+            OcrWaitingVideo waiting;
             lock (state)
             {
                 if (!state.OcrWaiting.TryGetValue(path, out waiting)) return;
             }
             var result = options.OcrPictureSubtitles && options.OcrLastResort
-                ? OcrLastResort.Recheck(path, waiting, OcrLastResort.FileNamesNextTo(path), FindFirst)
+                ? OcrLastResort.Recheck(path, waiting.Languages, OcrLastResort.FileNamesNextTo(path), FindFirst, waiting.SinceUtc)
                 : OcrWait.Release;
             if (result == OcrWait.StillWaiting) return;
             lock (state)
             {
-                state.OcrWaiting.Remove(path);
-                if (result == OcrWait.Release) state.Processed.Remove(path);
+                // Released: the note stays until the video is planned again, which needs the time it began to wait.
+                if (result == OcrWait.Found) state.OcrWaiting.Remove(path);
+                else state.Processed.Remove(path);
             }
             // One pre-built string: paths may contain braces.
+            var languages = string.Join(", ", waiting.Languages);
             _log.Info(result == OcrWait.Found
-                ? $"SubRemover: {path}: a text subtitle file is there now ({string.Join(", ", waiting)}), so no OCR is needed"
-                : $"SubRemover: {path}: Find subtitles has no subtitle for it ({string.Join(", ", waiting)}), so OCR takes over");
+                ? $"SubRemover: {path}: a text subtitle file is there now ({languages}), so no OCR is needed"
+                : $"SubRemover: {path}: Find subtitles has no subtitle for it ({languages}), so OCR takes over");
         }
 
         internal static string DescribeHeld(string path, SubtitlePlan plan)

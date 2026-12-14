@@ -321,7 +321,8 @@ namespace Emby.Subremover
                 "subtitles has had its turn with the video and found nothing (the video is on its Not found tab, or it doesn't " +
                 "look for that video or language at all). Until then the video waits, and its log line says 'ocr later'. Each " +
                 "run looks at the waiting videos again without reading them, so OCR follows in the first run after Find subtitles " +
-                "gave up. Find subtitles not in use (not set up, in test mode, or never run): nothing waits for it. Forced " +
+                "gave up. A video can't wait for ever: once Find subtitles has gone through its whole list without an answer " +
+                "for it, OCR goes ahead. Find subtitles not in use (not set up, in test mode, or never run): nothing waits for it. Forced " +
                 "subtitles (foreign lines only) never wait: no download replaces those. Off: OCR reads every kept picture subtitle " +
                 "straight away, as before 1.3."),
             (SettingsTabId.Ocr, "How OCR text is cleaned up",

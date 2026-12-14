@@ -45,7 +45,8 @@ namespace Emby.Subremover.Finder
                 InScope = path => !string.IsNullOrEmpty(path)
                                   && locations.Any(l => path.StartsWith(l, StringComparison.OrdinalIgnoreCase))
                                   && Finder.Core.PathFilter.Matches(path, options.OnlyPathContains),
-                GaveUp = path => state != null && GaveUp(state, path, options.MaxFailedRuns, options.RetryNothingDays, now)
+                GaveUp = path => state != null && GaveUp(state, path, options.MaxFailedRuns, options.RetryNothingDays, now),
+                FullPassStartedUtc = state?.LastFullPassStartedUtc
             };
         }
 

@@ -126,7 +126,7 @@ namespace Emby.Subremover.Core
         /// wait. Such a video counts as done; each run looks at these again (only their folder, not the video) and plans
         /// the video again once Find subtitles has found nothing.
         /// </summary>
-        public Dictionary<string, List<string>> OcrWaiting { get; set; } = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, OcrWaitingVideo> OcrWaiting { get; set; } = new Dictionary<string, OcrWaitingVideo>(StringComparer.OrdinalIgnoreCase);
 
         public bool OcrFileIsCurrent(string path, OcrModels chosen) =>
             OcrFiles.TryGetValue(path, out var record) && OcrVersion.IsCurrent(record, chosen);
@@ -174,7 +174,7 @@ namespace Emby.Subremover.Core
                 Backups = Backups.Select(b => new BackupEntry { OriginalPath = b.OriginalPath, BackupPath = b.BackupPath, CreatedUtc = b.CreatedUtc, Changes = b.Changes, Result = b.Result, Superseded = b.Superseded }).ToList(),
                 MadeFiles = MadeFiles,
                 OcrFiles = new Dictionary<string, OcrRecord>(OcrFiles, StringComparer.OrdinalIgnoreCase),
-                OcrWaiting = new Dictionary<string, List<string>>(OcrWaiting, StringComparer.OrdinalIgnoreCase),
+                OcrWaiting = new Dictionary<string, OcrWaitingVideo>(OcrWaiting, StringComparer.OrdinalIgnoreCase),
                 // Test mode skips what a real run would skip; it never adds to the list.
                 Failures = new Dictionary<string, FailedVideo>(Failures, StringComparer.OrdinalIgnoreCase)
             };
@@ -214,7 +214,8 @@ namespace Emby.Subremover.Core
                 state.Backups = state.Backups ?? new List<BackupEntry>();
                 state.Restored = state.Restored ?? new List<string>();
                 state.OcrFiles = new Dictionary<string, OcrRecord>(state.OcrFiles ?? new Dictionary<string, OcrRecord>(), StringComparer.OrdinalIgnoreCase);
-                state.OcrWaiting = new Dictionary<string, List<string>>(state.OcrWaiting ?? new Dictionary<string, List<string>>(), StringComparer.OrdinalIgnoreCase);
+                state.OcrWaiting = new Dictionary<string, OcrWaitingVideo>(state.OcrWaiting ?? new Dictionary<string, OcrWaitingVideo>(), StringComparer.OrdinalIgnoreCase);
+                foreach (var w in state.OcrWaiting.Values) w.Languages = w.Languages ?? new List<string>();
                 state.AdChecked = new Dictionary<string, FileStamp>(state.AdChecked ?? new Dictionary<string, FileStamp>(), StringComparer.OrdinalIgnoreCase);
                 state.TimingChecked = new Dictionary<string, FileStamp>(state.TimingChecked ?? new Dictionary<string, FileStamp>(), StringComparer.OrdinalIgnoreCase);
                 state.Failures = new Dictionary<string, FailedVideo>(state.Failures ?? new Dictionary<string, FailedVideo>(), StringComparer.OrdinalIgnoreCase);

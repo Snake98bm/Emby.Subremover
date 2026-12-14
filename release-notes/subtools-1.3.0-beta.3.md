@@ -30,6 +30,8 @@ A downloaded subtitle was typed by a person; OCR guesses at letters. So a pictur
 
 Finding is limited by the provider's daily download limit, so with many videos waiting it can take days to reach one. Until then that video's OCR waits too, and its log line says `ocr later`. OCR follows in the first run after Find subtitles gave up on the video (it is on the Not found tab then). Forced subtitles (foreign lines only) never wait, because no download replaces them. If Find subtitles isn't in use, nothing waits for it.
 
+No video waits for ever: once Find subtitles has gone through its whole list without an answer for a video, its OCR goes ahead.
+
 This is the new setting **...only as a last resort** on the OCR tab, on by default. Turn it off to OCR every kept picture subtitle straight away, as before. Because the rule changed, the first run after the update checks every video again (only if OCR is on).
 
 ## One layout

@@ -35,7 +35,7 @@ From 1.3.0 SubTools also does what the SubFinder plugin did: for each movie and 
 
 1. **Find subtitles** for videos that have none.
 2. **Remove unwanted subtitle tracks** from videos. With this off no video is ever rewritten; the other steps still work.
-3. **OCR** picture subtitles to text, as a **last resort**: only where no text subtitle file is there and step 1 found nothing. Finding is limited by the daily download limit, so a video Find subtitles hasn't reached yet waits, and its OCR waits with it (its log line says `ocr later`). OCR follows in the first run after Find subtitles gave up on the video (its Not found tab). Forced subtitles never wait. Turn *...only as a last resort* off on the OCR tab to OCR straight away as before.
+3. **OCR** picture subtitles to text, as a **last resort**: only where no text subtitle file is there and step 1 found nothing. Finding is limited by the daily download limit, so a video Find subtitles hasn't reached yet waits, and its OCR waits with it (its log line says `ocr later`). OCR follows in the first run after Find subtitles gave up on the video (its Not found tab). No video waits for ever: once Find subtitles has gone through its whole list without an answer for it, OCR goes ahead. Forced subtitles never wait. Turn *...only as a last resort* off on the OCR tab to OCR straight away as before.
 4. **Remove ads** from subtitle files.
 5. **Fix subtitle file timing**. Steps 4 and 5 also cover the files the run just downloaded or made.
 

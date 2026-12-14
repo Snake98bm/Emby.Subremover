@@ -110,6 +110,7 @@ namespace Emby.Subremover.Finder.ScheduledTasks
             CancellationToken cancellationToken, IProgress<double> progress)
         {
             var plugin = FinderModule.Instance;
+            var startedUtc = DateTime.UtcNow;
             var store = new FinderStateStore(_configFolder, _json);
             using (var log = new RunLog(_logDirectory, RunLog.RunLogPrefix, _embyLog))
             {
@@ -164,6 +165,9 @@ namespace Emby.Subremover.Finder.ScheduledTasks
                 summary.LogFile = log.FileName;
                 state.LastRun = summary;
                 // A real run by SubTools: the daily start of its own isn't needed while these keep coming.
+                // Through the whole list, for real: every video it looks for has had its turn.
+                if (retry == null && only == null && !options.TestMode && summary.Problem == null && string.IsNullOrEmpty(summary.Stopped))
+                    state.LastFullPassStartedUtc = startedUtc;
                 // Not a run for a few new videos: that one didn't go through the list.
                 if (asStep && only == null && !options.TestMode && summary.Problem == null) state.LastStepUtc = summary.FinishedUtc;
                 store.Save(state);

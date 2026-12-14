@@ -219,13 +219,34 @@ public class OcrLastResortTests
     }
 
     [Fact]
+    public void A_video_find_subtitles_passed_over_in_a_whole_run_stops_waiting()
+    {
+        // Find subtitles went through its whole list after this video began to wait and said nothing about it (it takes
+        // the video as having a subtitle, say): it will never answer, so OCR goes ahead rather than wait for ever.
+        var since = new DateTime(2026, 12, 14, 12, 0, 0, DateTimeKind.Utc);
+        var probe = Movie(Sub(2, "eng", codec: Pgs));
+        var find = Find();
+
+        find.FullPassStartedUtc = since.AddHours(-1);   // the run before it began to wait doesn't count
+        Assert.Equal(OcrWait.StillWaiting, OcrLastResort.Recheck(Video, new[] { "eng" }, NoFiles, find, since));
+        Assert.Single(OcrLastResort.Holds(Video, probe, NoFiles, find, waitingSinceUtc: since));
+
+        find.FullPassStartedUtc = since.AddHours(3);
+        Assert.Equal(OcrWait.Release, OcrLastResort.Recheck(Video, new[] { "eng" }, NoFiles, find, since));
+        // ...and planning it again doesn't put it straight back on the waiting list.
+        Assert.Empty(OcrLastResort.Holds(Video, probe, NoFiles, find, waitingSinceUtc: since));
+        // A video seen for the first time waits for its own turn, whatever ran before.
+        Assert.Single(OcrLastResort.Holds(Video, probe, NoFiles, find));
+    }
+
+    [Fact]
     public void The_waiting_list_survives_a_test_run_and_is_dropped_when_every_video_is_checked_again()
     {
         var state = new SubremoverState { SettingsSignature = "a" };
-        state.OcrWaiting[Video] = new List<string> { "eng" };
+        state.OcrWaiting[Video] = new OcrWaitingVideo { Languages = { "eng" }, SinceUtc = DateTime.UtcNow };
 
         var preview = state.PreviewFor("a", recheckEverything: false);
-        Assert.Equal(new[] { "eng" }, preview.OcrWaiting[Video]);
+        Assert.Equal(new[] { "eng" }, preview.OcrWaiting[Video].Languages);
         preview.OcrWaiting.Clear();
         Assert.Single(state.OcrWaiting);
 
@@ -242,7 +263,7 @@ public class OcrLastResortTests
         var stamp = new FileStamp { Size = 5, LastWriteTicksUtc = 7 };
         var state = new SubremoverState();
         state.Processed[Video] = stamp;
-        state.OcrWaiting[Video] = new List<string> { "eng" };
+        state.OcrWaiting[Video] = new OcrWaitingVideo { Languages = { "eng" }, SinceUtc = DateTime.UtcNow };
 
         MovedVideos.Reconnect(state, new[] { movedTo }, _ => false, _ => stamp);
 

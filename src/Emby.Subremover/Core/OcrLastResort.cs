@@ -33,6 +33,25 @@ namespace Emby.Subremover.Core
 
         /// <summary>Whether Find subtitles has stopped trying this video for now (the Not found tab).</summary>
         public Func<string, bool> GaveUp { get; set; } = _ => false;
+
+        /// <summary>
+        /// When Find subtitles last began a run that went through its whole list (not stopped early by the download
+        /// limit). A video that waited since before that and still has no answer isn't one it looks for: OCR goes ahead.
+        /// </summary>
+        public DateTime? FullPassStartedUtc { get; set; }
+
+        /// <summary>Whether Find subtitles went through its whole list since the video began to wait.</summary>
+        public bool HadItsTurnSince(DateTime? waitingSinceUtc) =>
+            waitingSinceUtc.HasValue && FullPassStartedUtc.HasValue && FullPassStartedUtc.Value > waitingSinceUtc.Value;
+    }
+
+    /// <summary>A video whose OCR waits for Find subtitles.</summary>
+    public class OcrWaitingVideo
+    {
+        public List<string> Languages { get; set; } = new List<string>();
+
+        /// <summary>When it began to wait.</summary>
+        public DateTime SinceUtc { get; set; }
     }
 
     /// <summary>What re-checking a waiting video found.</summary>
@@ -119,8 +138,9 @@ namespace Emby.Subremover.Core
         /// </summary>
         /// <param name="find">What Find subtitles does, or null when it isn't in use: then only files that are there count.</param>
         /// <param name="isMovieOrEpisode">Find subtitles only looks for movies and episodes.</param>
+        /// <param name="waitingSinceUtc">When this video began to wait, if it is waiting already.</param>
         public static Dictionary<string, OcrHold> Holds(string videoPath, ProbeResult probe, IEnumerable<string> fileNames, FindFirstInfo find,
-            bool isMovieOrEpisode = true)
+            bool isMovieOrEpisode = true, DateTime? waitingSinceUtc = null)
         {
             var holds = new Dictionary<string, OcrHold>(StringComparer.OrdinalIgnoreCase);
             var subtitles = probe.streams.Where(s => s.IsSubtitle).ToList();
@@ -132,6 +152,8 @@ namespace Emby.Subremover.Core
             foreach (var language in languages.Where(l => HasTextFile(sidecars, l))) holds[language] = OcrHold.TextFileThere;
 
             if (find == null || !isMovieOrEpisode || find.PictureCounts || !find.InScope(videoPath) || find.GaveUp(videoPath)) return holds;
+            // It went through its whole list while this video waited, and said nothing about it: it doesn't look for it.
+            if (find.HadItsTurnSince(waitingSinceUtc)) return holds;
 
             // What Find subtitles sees: the tracks in the video and every subtitle file next to it, OCR files included.
             var has = subtitles.Select(s => new SubtitleTrack
@@ -151,12 +173,15 @@ namespace Emby.Subremover.Core
         /// Find subtitles says about it.
         /// </summary>
         /// <param name="waiting">The languages that waited.</param>
-        public static OcrWait Recheck(string videoPath, IEnumerable<string> waiting, IEnumerable<string> fileNames, FindFirstInfo find)
+        /// <param name="waitingSinceUtc">When the video began to wait.</param>
+        public static OcrWait Recheck(string videoPath, IEnumerable<string> waiting, IEnumerable<string> fileNames, FindFirstInfo find,
+            DateTime? waitingSinceUtc = null)
         {
             var sidecars = Sidecars(videoPath, fileNames);
             var left = (waiting ?? Enumerable.Empty<string>()).Where(l => !HasTextFile(sidecars, l)).ToList();
             if (left.Count == 0) return OcrWait.Found;
             if (find == null || find.PictureCounts || !find.InScope(videoPath) || find.GaveUp(videoPath)) return OcrWait.Release;
+            if (find.HadItsTurnSince(waitingSinceUtc)) return OcrWait.Release;
 
             // No longer looked for: its language was unticked, or a file with no language now counts for it.
             var missing = new HashSet<string>(SubtitleNeeds.Missing(find.Wanted, sidecars.Select(f => f.Track), find.UntaggedCounts).Select(Languages.Normalize),
