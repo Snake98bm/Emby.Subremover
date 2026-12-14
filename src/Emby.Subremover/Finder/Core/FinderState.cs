@@ -340,16 +340,63 @@ namespace Emby.Subremover.Finder.Core
             }
         }
 
-        public string ReadNewestFirst(int maxLines = 500)
+        public string ReadNewestFirst(int maxLines = 2000)
         {
             try
             {
                 var lines = ReadAll().Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries);
-                return string.Join(Environment.NewLine, Enumerable.Reverse(lines).Take(maxLines));
+                return string.Join(Environment.NewLine, Fold(Enumerable.Reverse(lines)).Take(maxLines));
             }
             catch (Exception ex)
             {
                 return "Couldn't read the log: " + ex.Message;
+            }
+        }
+
+        /// <summary>The fewest lines of one kind, written in the same second with the same words, that become one line.</summary>
+        public const int FoldFrom = 6;
+
+        private static readonly System.Text.RegularExpressions.Regex LineParts =
+            new System.Text.RegularExpressions.Regex(@"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\s+([A-Z]+)\s+(.*)$");
+
+        /// <summary>
+        /// Many videos done at once (a clear of the whole list, the clear after an update) as one line: "3519 videos: the next
+        /// run tries it again", so they don't push everything else out of view.
+        /// </summary>
+        internal static IEnumerable<string> Fold(IEnumerable<string> newestFirst)
+        {
+            var group = new List<string>();
+            string key = null, head = null, said = null;
+            foreach (var line in newestFirst)
+            {
+                var m = LineParts.Match(line);
+                string k = null, h = null, w = null;
+                if (m.Success)
+                {
+                    var rest = m.Groups[3].Value;
+                    var cut = rest.IndexOf(": ", StringComparison.Ordinal);
+                    // Only lines about one video (a path before ": ") fold.
+                    if (cut > 0 && rest.Substring(0, cut).IndexOfAny(new[] { '\\', '/' }) >= 0)
+                    {
+                        w = rest.Substring(cut + 2);
+                        h = m.Groups[1].Value + "  " + m.Groups[2].Value.PadRight(8);
+                        k = h + "|" + w;
+                    }
+                }
+                if (k != null && k == key) { group.Add(line); continue; }
+                foreach (var l in Flush()) yield return l;
+                if (k == null) { yield return line; key = null; continue; }
+                key = k; head = h; said = w;
+                group.Add(line);
+            }
+            foreach (var l in Flush()) yield return l;
+
+            IEnumerable<string> Flush()
+            {
+                if (group.Count == 0) return Array.Empty<string>();
+                var done = group.Count >= FoldFrom ? new[] { $"{head} {group.Count} videos (all at once): {said}" } : group.ToArray();
+                group = new List<string>();
+                return done;
             }
         }
     }

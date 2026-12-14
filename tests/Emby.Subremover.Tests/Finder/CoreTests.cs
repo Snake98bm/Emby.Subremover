@@ -434,6 +434,37 @@ public class DownloadRecordTests
     }
 
     [Fact]
+    public void The_same_OpenSubtitles_file_is_blocked_through_either_account()
+    {
+        using var dir = new TempFolder();
+        var record = new DownloadRecord(dir.Path, new TestJsonSerializer());
+        // Rejected through Emby's downloader: its number carries the file id.
+        var emby = Entry("/m/a.mkv", DownloadResults.Rejected, id: "a1b2c3_en_srt_en_8814104_False_0", name: "Game.of.Death.2010.BDRip.AC3-CaLLiOpeD.eng", account: Accounts.Emby);
+        emby.Provider = "Open Subtitles";
+        record.Add(emby);
+        // Offered by the own account: another number (subtitle id), another name, the same file id.
+        var own = new Candidate { Account = Accounts.Own, Provider = "OpenSubtitles", SubtitleId = "7887847", DownloadId = "8814104",
+            ReleaseName = "Game.of.Death.BDRip.AC3-CaLLiOpeD.[English]", Language = "eng" };
+        Assert.Equal("os-file:8814104", own.FileKey);
+        Assert.Contains("rejected", record.WhyBlocked("/m/a.mkv", own));
+        own.DownloadId = "8814105";
+        Assert.Null(record.WhyBlocked("/m/a.mkv", own));
+    }
+
+    [Fact]
+    public void An_own_entry_learns_its_file_id_when_offered_again_and_then_blocks_Embys_offer()
+    {
+        using var dir = new TempFolder();
+        var record = new DownloadRecord(dir.Path, new TestJsonSerializer());
+        record.Add(Entry("/m/a.mkv", DownloadResults.Rejected, id: "714937", name: "Game.of.Death.2011.REMUX-FraMeSToR"));
+        var embyOffer = new Candidate { Account = Accounts.Emby, Provider = "Open Subtitles", SubtitleId = "ffee_en_srt_en_787108_False_1",
+            ReleaseName = "Game.Of.Death.2011.REMUX-FraMeSToR.Hi", Language = "eng" };
+        Assert.Null(record.WhyBlocked("/m/a.mkv", embyOffer));
+        record.LearnFileKeys("/m/a.mkv", new[] { new Candidate { Account = Accounts.Own, Provider = "OpenSubtitles", SubtitleId = "714937", DownloadId = "787108" } });
+        Assert.NotNull(new DownloadRecord(dir.Path, new TestJsonSerializer()).WhyBlocked("/m/a.mkv", embyOffer));
+    }
+
+    [Fact]
     public void Kept_and_failed_downloads_block_nothing_and_removed_ones_do()
     {
         using var dir = new TempFolder();

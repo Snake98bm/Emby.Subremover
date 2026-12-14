@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 
 namespace Emby.Subremover.Finder.Core
 {
@@ -27,6 +28,12 @@ namespace Emby.Subremover.Finder.Core
 
         /// <summary>The provider's own number for the subtitle, kept in the download record.</summary>
         public string SubtitleId { get; set; }
+
+        /// <summary>
+        /// The same file at OpenSubtitles whichever account offers it ("os-file:8814104"), or null. The own account numbers a
+        /// subtitle by its subtitle id and Emby's downloader by its file id, so only this tells that two offers are one file.
+        /// </summary>
+        public string FileKey => SubtitleFileKey.Of(Account, Provider, SubtitleId, DownloadId);
 
         /// <summary>The release it was made for: "Movie.2020.1080p.BluRay.x264-GROUP".</summary>
         public string ReleaseName { get; set; }
@@ -75,5 +82,24 @@ namespace Emby.Subremover.Finder.Core
 
         public static string Label(string account) =>
             string.Equals(account, Own, StringComparison.OrdinalIgnoreCase) ? "SubFinder's own account" : "Emby's account";
+    }
+
+    /// <summary>One file at OpenSubtitles, by its file id, whichever account offers it.</summary>
+    public static class SubtitleFileKey
+    {
+        /// <param name="downloadId">The own account's download number, which is OpenSubtitles' file id.</param>
+        public static string Of(string account, string provider, string subtitleId, string downloadId)
+        {
+            if (account == Accounts.Own)
+                return IsNumber(downloadId) ? "os-file:" + downloadId : null;
+            // Emby's OpenSubtitles downloader: "<hash>_en_srt_en_<file id>_False_<sdh>".
+            if (provider == null || provider.Replace(" ", "").IndexOf("opensubtitles", StringComparison.OrdinalIgnoreCase) < 0) return null;
+            var parts = (subtitleId ?? "").Split('_');
+            for (var i = 3; i < parts.Length; i++)
+                if (IsNumber(parts[i])) return "os-file:" + parts[i];
+            return null;
+        }
+
+        private static bool IsNumber(string s) => !string.IsNullOrEmpty(s) && s.Length <= 12 && s.All(char.IsDigit);
     }
 }

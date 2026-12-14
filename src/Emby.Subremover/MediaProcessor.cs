@@ -567,6 +567,30 @@ namespace Emby.Subremover
                    (plan.LanguageChanges().Count > 0 ? "\n    language: " + Streams(plan.Keep.Where(s => s.LanguageGuessed)) + " written into the video" : "");
         }
 
+        /// <summary>How long the "does the picture end there" ffprobe may take: a damaged file can keep it reading for minutes.</summary>
+        private static readonly TimeSpan MediaEndsByLimit = TimeSpan.FromMinutes(2);
+
+        // Do the original's video and audio end where the new file ends? Null when ffprobe can't say (errors, no packets,
+        // too slow); only a clear true lets a shorter file pass.
+        private bool? MediaEndsBy(string path, ISet<int> media, double newEndSeconds, CancellationToken ct)
+        {
+            using (var limit = CancellationTokenSource.CreateLinkedTokenSource(ct))
+            {
+                limit.CancelAfter(MediaEndsByLimit);
+                try
+                {
+                    var result = _runner.RunFfprobe(RemuxVerifier.PacketsFromArgs(path, newEndSeconds), limit.Token).GetAwaiter().GetResult();
+                    if (!result.Success) return null;
+                    var ends = RemuxVerifier.MediaEndsBy(result.StdOut, result.StdErr, media, newEndSeconds);
+                    if (ends == true) _log.Info("SubRemover: {0}: the file is shorter only because a removed subtitle ran past the end of the picture and sound", path);
+                    return ends;
+                }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return null; }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception) { return null; }
+            }
+        }
+
         private async Task<ProbeResult> Probe(string path, CancellationToken ct)
         {
             var result = await _runner.RunFfprobe(FfmpegArgs.Probe(path), ct).ConfigureAwait(false);
@@ -662,7 +686,9 @@ namespace Emby.Subremover
                 }
 
                 var after = await Probe(temp, ct).ConfigureAwait(false);
-                var problem = RemuxVerifier.Verify(before, after, plan.Remove.Count, beforeBytes, new FileInfo(temp).Length)
+                var media = new HashSet<int>(before.streams.Where(st => st.codec_type == "video" || st.codec_type == "audio").Select(st => st.index));
+                var problem = RemuxVerifier.Verify(before, after, plan.Remove.Count, beforeBytes, new FileInfo(temp).Length,
+                                  seconds => MediaEndsBy(path, media, seconds, ct))
                               ?? (plan.NewDefault != null
                                   ? RemuxVerifier.CheckDefault(after, FfmpegArgs.OutputIndex(plan.NewDefault.index, plan.Remove.Select(s => s.index)))
                                   : null)

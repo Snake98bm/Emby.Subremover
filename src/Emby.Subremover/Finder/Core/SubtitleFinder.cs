@@ -343,7 +343,8 @@ namespace Emby.Subremover.Finder.Core
 
                 budget.SearchFailuresInARow = 0;
                 searchedAny = true;
-                var ranked = CandidateRanker.Rank(video, found, _settings.Matching, c => _record.WhyBlocked(video.Path, c), out var leftOut);
+                try { _record.LearnFileKeys(video.Path, found); } catch (Exception) { }
+                var ranked = CandidateRanker.Rank(video, found, _settings.Matching, c => _record.WhyBlocked(video.Path, c, video.RuntimeMs), out var leftOut);
                 offered += ranked.Count;
                 foreach (var l in leftOut)
                 {
@@ -357,7 +358,7 @@ namespace Emby.Subremover.Finder.Core
                     if (wider.Count > 0)
                     {
                         found = found.Concat(wider).ToList();
-                        ranked = CandidateRanker.Rank(video, wider, _settings.Matching, c => _record.WhyBlocked(video.Path, c), out var widerLeftOut);
+                        ranked = CandidateRanker.Rank(video, wider, _settings.Matching, c => _record.WhyBlocked(video.Path, c, video.RuntimeMs), out var widerLeftOut);
                         offered += ranked.Count;
                         foreach (var l in widerLeftOut)
                         {
@@ -591,7 +592,7 @@ namespace Emby.Subremover.Finder.Core
             var hash = DownloadRecord.TextHashOf(srt.Text);
             var isSrt = file.SavedPath == null || string.Equals(Path.GetExtension(file.SavedPath), ".srt", StringComparison.OrdinalIgnoreCase);
             CheckResult check;
-            var sameAsBad = _record.WhyBlockedText(video.Path, hash);
+            var sameAsBad = _record.WhyBlockedText(video.Path, hash, video.RuntimeMs);
             if (sameAsBad != null) check = new CheckResult { Verdict = CheckVerdict.Reject, Reason = sameAsBad };
             else if (!isSrt) check = new CheckResult { Verdict = CheckVerdict.Reject, Reason = $"Emby saved it as {Path.GetExtension(file.SavedPath)}, which can't be checked" };
             else check = SubtitleCheck.Judge(srt.Text, language, candidate.Match == MatchKind.Hash, video.RuntimeMs, speech?.Speech, speech?.Problem, _settings.Checks);
@@ -674,6 +675,7 @@ namespace Emby.Subremover.Finder.Core
                     Account = c.Account,
                     Provider = c.Provider,
                     SubtitleId = c.SubtitleId,
+                    FileKey = c.FileKey,
                     ReleaseName = c.ReleaseName,
                     Language = Languages.Normalize(c.Language),
                     Match = Candidate.MatchWord(c.Match),
@@ -682,6 +684,7 @@ namespace Emby.Subremover.Finder.Core
                     TextHash = textHash,
                     Result = result,
                     Reason = reason,
+                    TimingCheck = DownloadEntry.ShortsCheck,
                     OffsetMs = offsetMs,
                     SavedPath = savedPath,
                     VideoStamp = stamp,

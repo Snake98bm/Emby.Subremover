@@ -61,3 +61,57 @@ public class CapturedLinesTests
         finally { try { Directory.Delete(dir, true); } catch { } }
     }
 }
+
+// "What's been going on": many videos done in one go fold into one line.
+public class HistoryFoldTests
+{
+    [Fact]
+    public void A_bulk_clear_becomes_one_line_and_single_lines_stay()
+    {
+        var lines = new List<string>();
+        for (var i = 0; i < 40; i++) lines.Add($"2026-12-14 14:34:50  FORGOTTEN \\\\nas\\Movies\\M{i}\\M{i}.mkv: failures forgotten; the next run tries it again");
+        lines.Add("2026-12-14 03:10:00  FAILED   \\\\nas\\Movies\\Alien\\Alien.mkv: output shorter than the original");
+        lines.Add("2026-12-14 03:09:00  FAILED   \\\\nas\\Movies\\Other\\Other.mkv: output shorter than the original");
+        var folded = EventLog.Fold(lines).ToList();
+        Assert.Equal(3, folded.Count);
+        Assert.Contains("40 videos (all at once): failures forgotten", folded[0]);
+        Assert.Contains("Alien.mkv", folded[1]);
+    }
+}
+
+// A removed subtitle that ran past the end of the movie makes the file shorter: not a damaged copy.
+public class SubtitleTailTests
+{
+    private static Emby.Subremover.Core.ProbeResult Probe(double seconds, int subs) => new()
+    {
+        format = new Emby.Subremover.Core.ProbeFormat { duration = seconds.ToString(System.Globalization.CultureInfo.InvariantCulture) },
+        streams = new[] { new Emby.Subremover.Core.ProbeStream { index = 0, codec_type = "video" }, new Emby.Subremover.Core.ProbeStream { index = 1, codec_type = "audio" } }
+            .Concat(Enumerable.Range(0, subs).Select(i => new Emby.Subremover.Core.ProbeStream { index = 2 + i, codec_type = "subtitle" })).ToList()
+    };
+
+    [Fact]
+    public void Shorter_by_a_subtitle_tail_passes_and_real_truncation_fails()
+    {
+        var before = Probe(6994.1, 2);
+        var after = Probe(6950.3, 1);
+        Assert.Contains("duration changed", Emby.Subremover.Core.RemuxVerifier.Verify(before, after, 1, 100, 100));
+        Assert.Null(Emby.Subremover.Core.RemuxVerifier.Verify(before, after, 1, 100, 100, t => true));
+        Assert.Contains("duration changed", Emby.Subremover.Core.RemuxVerifier.Verify(before, after, 1, 100, 100, t => false));
+        Assert.Contains("duration changed", Emby.Subremover.Core.RemuxVerifier.Verify(before, after, 1, 100, 100, t => null));
+    }
+
+    [Fact]
+    public void Packets_after_the_time_of_video_or_audio_mean_the_media_goes_on()
+    {
+        var media = new HashSet<int> { 0, 1 };
+        // Alien: last audio 6950.29, the new file 6950.3 long; the Greek subtitle (stream 2) goes on to 6994.
+        Assert.True(Emby.Subremover.Core.RemuxVerifier.MediaEndsBy("0,6949.448\n1,6950.29\n2,6994.0\n", "", media, 6950.3));
+        // Picture goes on past the new end: really cut short.
+        Assert.False(Emby.Subremover.Core.RemuxVerifier.MediaEndsBy("0,3480.0\n0,3495.04\n", "", media, 3480.2));
+        // Fails closed: nothing listed (Ghostbusters II), read errors, or the picture stops long before the new end.
+        Assert.Null(Emby.Subremover.Core.RemuxVerifier.MediaEndsBy("", "", media, 3480.2));
+        Assert.Null(Emby.Subremover.Core.RemuxVerifier.MediaEndsBy("2,3479.0\n", "", media, 3480.2));
+        Assert.Null(Emby.Subremover.Core.RemuxVerifier.MediaEndsBy("0,3478.0\n", "0x00 at pos 14918069656 invalid as first byte of an EBML number", media, 3480.2));
+        Assert.False(Emby.Subremover.Core.RemuxVerifier.MediaEndsBy("0,3410.0\n1,3412.5\n", "", media, 3480.2));
+    }
+}
