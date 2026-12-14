@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using MediaBrowser.Model.Logging;
@@ -141,16 +142,41 @@ namespace Emby.Subremover.Core
         /// <summary>Extracted files left out this run because of <see cref="SkipExtracted"/>.</summary>
         public int SkippedCopies;
 
+        /// <summary>
+        /// "Check built-in subtitles too": the record of each video's own text subtitle tracks, measured against the speech
+        /// like the files are. A track that is off by one amount gets a corrected .srt next to the video (the video is
+        /// never changed). Null: built-in tracks aren't checked. When set, extracted copies are measured too: a copy of an
+        /// off track is just as off.
+        /// </summary>
+        public BuiltInTimingStore BuiltIn { get; set; }
+
+        /// <summary>"Start over": measure every video's built-in tracks again, even ones recorded before.</summary>
+        public bool RemeasureBuiltIn { get; set; }
+
+        /// <summary>Called with the video's path after a corrected .srt was written next to it, so Emby can pick it up.</summary>
+        public Action<string> NewFileWritten { get; set; }
+
+        /// <summary>Videos whose built-in tracks were looked at, and what their tracks came out as.</summary>
+        public int BuiltInVideos;
+        public int BuiltInChecked;
+        public int BuiltInGood;
+        public int BuiltInFixed;
+        public int BuiltInCovered;
+        public int BuiltInOff;
+        public int BuiltInPicture;
+
         private bool IsSkippedCopy(string path, SubremoverState state)
         {
-            if (!SkipExtracted) return false;
+            if (!SkipExtracted || BuiltIn != null) return false;
             bool made;
             lock (state) made = state.MadeFileSet().Contains(path);
             if (made) Interlocked.Increment(ref SkippedCopies);
             return made;
         }
 
-        private string BaseSignature => $"v{Version};min={SubtitleSync.DefaultMinShiftMs};delete={_deleteOffDuplicates};versions={_deleteOtherVersions}";
+        // With built-in tracks checked, extracted copies are measured too: files skipped before as copies are measured once.
+        private string BaseSignature => $"v{Version};min={SubtitleSync.DefaultMinShiftMs};delete={_deleteOffDuplicates};versions={_deleteOtherVersions}" +
+                                        (BuiltIn != null ? ";builtin=1" : "");
 
         // Any change here measures every file again: files left alone before may now be deleted.
         private string Signature => BaseSignature + (_wayOff == WayOffSubtitles.Off ? ""
@@ -219,16 +245,46 @@ namespace Emby.Subremover.Core
                 _log.Debug($"SubRemover: couldn't list the subtitle files of {videoPath}: {ex.Message}");
                 return;
             }
-            if (paths.Count == 0)
+            // Built-in tracks: measured when the video is new or changed since its tracks were recorded.
+            var videoStamp = BuiltIn != null ? MovedVideos.StampOrNull(videoPath) : null;
+            var checkBuiltIn = videoStamp != null && (RemeasureBuiltIn || BuiltIn.NeedsCheck(videoPath, videoStamp, !_countOnly));
+            if (paths.Count == 0 && !checkBuiltIn)
             {
                 if (_countOnly) Plan?.Remove(videoPath);
                 return;
             }
-            if (onlyNewOrChanged && !paths.Any(p => NeedsCheck(p, state))) return;
+            if (onlyNewOrChanged && !checkBuiltIn && !paths.Any(p => NeedsCheck(p, state))) return;
 
-            // Fix: what the last Scan run found, when neither the video nor its files changed since.
+            List<BuiltInTrack> tracks = null;
+            var textTracks = new List<BuiltInTrack>();
+            if (checkBuiltIn)
+            {
+                tracks = await ProbeBuiltIn(videoPath, ct).ConfigureAwait(false);
+                if (tracks == null)
+                {
+                    Interlocked.Increment(ref Failed);
+                    checkBuiltIn = false;
+                    if (paths.Count == 0) return;
+                }
+                else
+                {
+                    textTracks = tracks.Where(t => t.IsText).ToList();
+                    // No text tracks: nothing to measure, only recorded (a picture track can't be read without OCR).
+                    if (textTracks.Count == 0)
+                    {
+                        var line = RecordBuiltIn(videoPath, videoStamp, tracks, new Dictionary<int, BuiltInMeasure>(), new List<MeasuredSubtitle>(), null, state);
+                        if (tracks.Count > 0) _log.Debug($"SubRemover: built-in subtitles of {videoPath}:" + string.Concat(line.Select(l => "\n    " + l)));
+                        checkBuiltIn = false;
+                        if (paths.Count == 0) return;
+                        if (onlyNewOrChanged && !paths.Any(p => NeedsCheck(p, state))) return;
+                    }
+                }
+            }
+
+            // Fix: what the last Scan run found, when neither the video nor its files changed since. Not when built-in
+            // tracks are to be measured: that needs the audio anyway.
             PlannedVideo planned = null;
-            if (!_countOnly && Plan != null)
+            if (!_countOnly && Plan != null && textTracks.Count == 0)
             {
                 planned = Plan.Usable(videoPath, paths, MovedVideos.StampOrNull);
                 // Scanned before the plan kept the audio language: the way-off setting needs it.
@@ -257,7 +313,7 @@ namespace Emby.Subremover.Core
                 }
             }
             // Nothing worth reading the audio for: too short to measure, or copies of the video's own track.
-            if (!subs.Any(s => s.Sub.Cues >= SubtitleSync.MinCues && !s.Sub.IsCopy))
+            if (textTracks.Count == 0 && !subs.Any(s => s.Sub.Cues >= SubtitleSync.MinCues && !s.Sub.IsCopy))
             {
                 foreach (var s in subs) Note(s.Sub.Path, state);
                 if (_countOnly) Plan?.Remove(videoPath);
@@ -302,6 +358,9 @@ namespace Emby.Subremover.Core
                     sub.Result = SubtitleSync.Measure(speech, SrtTimes.Read(file.Text));
                 }
             }
+            var builtIn = textTracks.Count > 0 && speech != null
+                ? await MeasureBuiltIn(videoPath, textTracks, speech, ct).ConfigureAwait(false)
+                : new Dictionary<int, BuiltInMeasure>();
             Decide(subs.Select(s => s.Sub).ToList(), _deleteOffDuplicates, _deleteOtherVersions, _wayOff, audioLanguage, UntaggedAudioIsEnglish);
 
             // "Movie.mkv" and "Movie.mp4" in one folder share their .srt files, and may be different cuts: what's right
@@ -342,7 +401,10 @@ namespace Emby.Subremover.Core
                         break;
                 }
             }
-            if (_countOnly && Plan != null)
+            if (checkBuiltIn)
+                lines.AddRange(RecordBuiltIn(videoPath, videoStamp, tracks, builtIn, subs.Select(s => s.Sub).ToList(), sharedWith, state));
+            if (_countOnly && Plan != null && subs.Count == 0) Plan.Remove(videoPath);
+            else if (_countOnly && Plan != null)
                 Plan.Put(new PlannedVideo
                 {
                     VideoPath = videoPath,
@@ -355,7 +417,8 @@ namespace Emby.Subremover.Core
             // Done (or measured again): the saved scan of this video no longer says what's there.
             if (!_countOnly) Plan?.Remove(videoPath);
 
-            var anything = subs.Any(s => s.Sub.Action != TimingAction.Keep);
+            var anything = subs.Any(s => s.Sub.Action != TimingAction.Keep) ||
+                           (checkBuiltIn && BuiltIn.Get(videoPath)?.Tracks.Any(t => t.Status != BuiltInStatus.Good && t.Status != BuiltInStatus.Picture && t.Status != BuiltInStatus.TooFew) == true);
             var source = speech != null ? $"{speech.Seconds / 60:0} min of audio"
                 : $"from the scan run of {planned.ScannedUtc.ToLocalTime():d MMM HH:mm}, not measured again";
             var text = $"SubRemover: subtitle timing of {videoPath} ({source}):" + string.Concat(lines.Select(l => "\n    " + l));
@@ -520,6 +583,215 @@ namespace Emby.Subremover.Core
             return sub;
         }
 
+        /// <summary>"SDH", "forced", "commentary"... from a track title's words ("English (SDH)"), as for file names; null for none.</summary>
+        public static string SpecialOfTitle(string title)
+        {
+            foreach (var token in (title ?? string.Empty).Split(new[] { '.', ' ', '_', '-', '[', ']', '(', ')', ',', '/', '"', '\'', ':', ';' }, StringSplitOptions.RemoveEmptyEntries))
+                if (SpecialWords.TryGetValue(token, out var special)) return special;
+            return null;
+        }
+
+        /// <summary>One built-in track as extracted and measured: its text, cue count and measurement, or why it couldn't be.</summary>
+        internal sealed class BuiltInMeasure
+        {
+            public string Text;
+            public int Cues;
+            public TimingResult Result;
+            public string Problem;
+        }
+
+        private async Task<List<BuiltInTrack>> ProbeBuiltIn(string videoPath, CancellationToken ct)
+        {
+            var probe = await _runner.RunFfprobe(FfmpegArgs.ProbeSubtitles(videoPath), ct).ConfigureAwait(false);
+            if (!probe.Success)
+            {
+                _log.Error($"SubRemover: ffprobe couldn't list the subtitle tracks of {videoPath} (exit {probe.ExitCode}): {probe.StdErr}");
+                return null;
+            }
+            return BuiltInTracks.Parse(probe.StdOut);
+        }
+
+        /// <summary>
+        /// The video's text subtitle tracks, written out to a temporary folder in one read of the video (the video isn't
+        /// changed) and measured against its speech.
+        /// </summary>
+        private async Task<Dictionary<int, BuiltInMeasure>> MeasureBuiltIn(string videoPath, List<BuiltInTrack> textTracks, SpeechTrack speech, CancellationToken ct)
+        {
+            var found = new Dictionary<int, BuiltInMeasure>();
+            var dir = Path.Combine(Path.GetTempPath(), "subremover-builtin-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                Directory.CreateDirectory(dir);
+                var outputs = textTracks.Select(t => new KeyValuePair<int, string>(t.Index, Path.Combine(dir, "track" + t.Index.ToString(CultureInfo.InvariantCulture) + ".srt"))).ToList();
+                var run = await _runner.RunFfmpeg(FfmpegArgs.ExtractToSrt(videoPath, outputs), ct).ConfigureAwait(false);
+                foreach (var o in outputs)
+                {
+                    if (!File.Exists(o.Value))
+                    {
+                        found[o.Key] = new BuiltInMeasure { Problem = run.Success ? "ffmpeg wrote nothing for it" : $"ffmpeg couldn't write it out (exit {run.ExitCode}): {FailedVideos.Shorten(run.StdErr)}" };
+                        continue;
+                    }
+                    var text = SrtAdCleaner.Read(o.Value).Text;
+                    var cues = SrtTimes.Read(text);
+                    found[o.Key] = new BuiltInMeasure
+                    {
+                        Text = text,
+                        Cues = cues.Count,
+                        Result = cues.Count >= SubtitleSync.MinCues ? SubtitleSync.Measure(speech, cues) : null
+                    };
+                }
+            }
+            catch (Exception ex) when (!(ex is OperationCanceledException))
+            {
+                foreach (var t in textTracks.Where(t => !found.ContainsKey(t.Index)))
+                    found[t.Index] = new BuiltInMeasure { Problem = "couldn't write it out: " + ex.Message };
+            }
+            finally
+            {
+                try { if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch (Exception) { }
+            }
+            return found;
+        }
+
+        /// <summary>
+        /// Records what each built-in track came out as and, for a track off by one amount that no file next to the video
+        /// in its language makes up for, writes a corrected .srt (scan run: only says it would). Returns the log lines.
+        /// </summary>
+        private List<string> RecordBuiltIn(string videoPath, FileStamp videoStamp, List<BuiltInTrack> tracks, Dictionary<int, BuiltInMeasure> measured,
+            IList<MeasuredSubtitle> files, List<string> sharedWith, SubremoverState state)
+        {
+            var earlier = BuiltIn.Get(videoPath);
+            var record = new BuiltInVideoRecord { VideoPath = videoPath, VideoStamp = videoStamp, CheckedUtc = DateTime.UtcNow, Version = BuiltInTimingStore.Version };
+            var lines = new List<string>();
+            Interlocked.Increment(ref BuiltInVideos);
+            foreach (var t in tracks)
+            {
+                var rec = new BuiltInTrackRecord { Index = t.Index, Codec = t.Codec, Language = t.Language, Title = t.Title, Special = t.Special, Default = t.Default };
+                string said;
+                if (!t.IsText)
+                {
+                    rec.Status = BuiltInStatus.Picture;
+                    Interlocked.Increment(ref BuiltInPicture);
+                    said = "picture subtitle, its timing can't be read";
+                }
+                else if (!measured.TryGetValue(t.Index, out var m) || m.Problem != null)
+                {
+                    rec.Status = BuiltInStatus.Failed;
+                    rec.Note = m?.Problem ?? "not measured";
+                    Interlocked.Increment(ref Failed);
+                    said = rec.Note;
+                }
+                else
+                {
+                    Interlocked.Increment(ref BuiltInChecked);
+                    rec.Cues = m.Cues;
+                    rec.Measured = m.Result?.Describe();
+                    if (m.Result == null)
+                    {
+                        rec.Status = BuiltInStatus.TooFew;
+                        said = $"only {m.Cues} cues, not measured";
+                    }
+                    else
+                    {
+                        switch (m.Result.Verdict)
+                        {
+                            case TimingVerdict.InSync:
+                                rec.Status = BuiltInStatus.Good;
+                                Interlocked.Increment(ref BuiltInGood);
+                                break;
+                            case TimingVerdict.Shift:
+                                rec.OffMs = -m.Result.OffsetMs;
+                                var ownEarlier = earlier?.Tracks.FirstOrDefault(x => x.Index == t.Index && x.Status == BuiltInStatus.Fixed)?.File;
+                                FixBuiltIn(videoPath, t, m, rec, files, sharedWith, ownEarlier, state);
+                                break;
+                            case TimingVerdict.Drifts:
+                                rec.Status = BuiltInStatus.Drifts;
+                                Interlocked.Increment(ref BuiltInOff);
+                                break;
+                            default:
+                                rec.Status = BuiltInStatus.NoMatch;
+                                Interlocked.Increment(ref BuiltInOff);
+                                break;
+                        }
+                        said = rec.Measured + (rec.Note != null ? "; " + rec.Note : "");
+                    }
+                }
+                record.Tracks.Add(rec);
+                lines.Add($"built-in {t.Describe()}: {said}");
+            }
+            BuiltIn.Put(record);
+            return lines;
+        }
+
+        private void FixBuiltIn(string videoPath, BuiltInTrack t, BuiltInMeasure m, BuiltInTrackRecord rec, IList<MeasuredSubtitle> files,
+            List<string> sharedWith, string ownEarlier, SubremoverState state)
+        {
+            string Lang(string l) => string.IsNullOrEmpty(l) ? "und" : l;
+            // A file next to the video in the same language and kind that is in sync, or is being moved to be.
+            var cover = files.FirstOrDefault(f => f.Result != null && f.Cues >= SubtitleSync.MinCues
+                && string.Equals(Lang(f.Language), Lang(t.Language), StringComparison.OrdinalIgnoreCase) && f.Special == t.Special
+                && (f.Action == TimingAction.Shift || (f.Action == TimingAction.Keep && f.Result.Verdict == TimingVerdict.InSync)));
+            if (cover != null)
+            {
+                var ours = ownEarlier != null && string.Equals(cover.Path, ownEarlier, StringComparison.OrdinalIgnoreCase);
+                rec.Status = ours ? BuiltInStatus.Fixed : BuiltInStatus.Covered;
+                rec.File = cover.Path;
+                rec.Note = ours ? $"its corrected copy {cover.Name} is there" : $"not written: {cover.Name} in the same language " + (cover.Action == TimingAction.Shift ? "is moved to match" : "is in sync");
+                if (ours) Interlocked.Increment(ref BuiltInFixed);
+                else Interlocked.Increment(ref BuiltInCovered);
+                return;
+            }
+            if (t.Special != null && t.Special != "SDH" && t.Special != "forced")
+            {
+                rec.Status = BuiltInStatus.LeftAlone;
+                rec.Note = $"a {t.Special} track: not corrected";
+                Interlocked.Increment(ref BuiltInOff);
+                return;
+            }
+            if (sharedWith.Count > 0)
+            {
+                rec.Status = BuiltInStatus.LeftAlone;
+                rec.Note = $"not corrected: its .srt names are shared with {string.Join(", ", sharedWith.Select(Path.GetFileName))}";
+                Interlocked.Increment(ref BuiltInOff);
+                return;
+            }
+            var target = BuiltInTracks.CorrectedPath(videoPath, t, File.Exists, ownEarlier);
+            if (target == null)
+            {
+                rec.Status = BuiltInStatus.LeftAlone;
+                rec.Note = "not corrected: both names for its corrected copy are taken by other files";
+                Interlocked.Increment(ref BuiltInOff);
+                return;
+            }
+            rec.File = target;
+            if (_countOnly)
+            {
+                rec.Status = BuiltInStatus.WouldFix;
+                rec.Note = $"would write a corrected copy, {Path.GetFileName(target)} - not written: scan run";
+                Interlocked.Increment(ref BuiltInFixed);
+                return;
+            }
+            var temp = target + Leftovers.TempSuffix;
+            try
+            {
+                File.WriteAllBytes(temp, new UTF8Encoding(false).GetBytes(SrtTimes.Shift(m.Text, m.Result.OffsetMs)));
+                if (File.Exists(target)) File.Delete(target);   // only this track's own earlier copy (CorrectedPath)
+                File.Move(temp, target);
+                rec.Status = BuiltInStatus.Fixed;
+                rec.Note = $"wrote a corrected copy, {Path.GetFileName(target)} (every cue {SrtTimes.Describe(m.Result.OffsetMs)}); the video is unchanged";
+                Interlocked.Increment(ref BuiltInFixed);
+                Note(target, state);
+                try { NewFileWritten?.Invoke(videoPath); } catch (Exception) { }
+            }
+            catch (Exception ex)
+            {
+                try { if (File.Exists(temp)) File.Delete(temp); } catch (Exception) { }
+                rec.Status = BuiltInStatus.Failed;
+                rec.Note = "couldn't write its corrected copy: " + ex.Message;
+                Interlocked.Increment(ref Failed);
+            }
+        }
+
         private static string Would(ref int counter, string text)
         {
             Interlocked.Increment(ref counter);
@@ -641,6 +913,11 @@ namespace Emby.Subremover.Core
             (FromPlan > 0 ? $", {FromPlan} videos done from the scan run without measuring again" : "") +
             (Rescanned > 0 ? $", {Rescanned} measured again because the video or a subtitle file changed since the scan" : "") +
             (SkippedCopies > 0 ? $", {SkippedCopies} copies of built-in subtitles taken as in sync without measuring" : "") +
+            (BuiltInVideos > 0
+                ? $"; built-in subtitles of {BuiltInVideos} videos: {BuiltInChecked} text tracks measured, {BuiltInGood} in sync, " +
+                  $"{BuiltInFixed} off and {(_countOnly ? "would get" : "got")} a corrected .srt, {BuiltInCovered} off but a file in their language is in sync, " +
+                  $"{BuiltInOff} off in a way a shift can't fix or left alone" + (BuiltInPicture > 0 ? $", {BuiltInPicture} picture tracks not readable" : "")
+                : "") +
             (Failed > 0 ? $", {Failed} couldn't be read or changed" : "");
     }
 }

@@ -90,6 +90,14 @@ namespace Emby.Subremover
     {
     }
 
+    [Route("/SubRemover/BuiltInTiming", "GET", Summary = "The record of the videos' built-in subtitle tracks and whether each is in sync", IsHidden = true)]
+    [Authenticated(Roles = "Admin")]
+    public class GetBuiltInTiming : IReturn<BuiltInTimingReport>
+    {
+        /// <summary>"problems" (default), "off" or "all".</summary>
+        public string Show { get; set; }
+    }
+
     [Route("/SubRemover/Backups", "GET", Summary = "Videos with a backup, for the restore list", IsHidden = true)]
     [Authenticated(Roles = "Admin")]
     public class GetBackups : IReturn<BackupListDto>
@@ -399,9 +407,11 @@ namespace Emby.Subremover
         private readonly IJsonSerializer _json;
         private readonly string _logDirectory;
         private readonly IFfmpegManager _ffmpeg;
+        private readonly string _configurations;
 
         public SettingsApi(IJsonSerializer json, IApplicationPaths appPaths, IFfmpegManager ffmpeg)
         {
+            _configurations = appPaths.PluginConfigurationsPath;
             _json = json;
             _logDirectory = appPaths.LogDirectoryPath;
             _ffmpeg = ffmpeg;
@@ -581,6 +591,10 @@ namespace Emby.Subremover
                 DownloadUrl = GetSubremoverLog.Link(name, key, download: true)
             };
         }
+
+        public object Get(GetBuiltInTiming request) =>
+            BuiltInTimingReport.Build(new BuiltInTimingStore(_configurations, _json).All(),
+                request.Show == "all" || request.Show == "off" ? request.Show : "problems");
 
         public object Get(GetFailures request)
         {

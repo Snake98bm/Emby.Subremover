@@ -223,8 +223,13 @@ namespace Emby.Subremover
         [Description("For the way-off setting: a video whose audio track has no language (or \"und\") is treated as English. Off: such videos never lose a file this way.")]
         public bool WayOffUntaggedAudioIsEnglish { get; set; }
 
+        [DisplayName("...check the subtitles built into videos too")]
+        [Description("Measures each video's own text subtitle tracks against the speech as well, and keeps a record of each one (in sync, off by how much, or needs more than a shift): see the list below. A track that is off by one amount gets a corrected .srt next to the video, unless a file in its language is already in sync. The video itself is never changed. Picture subtitles (PGS, DVD) can't be measured. With this on, .srt files extracted from a video are measured too: a copy of an off track is off as well.")]
+        public bool CheckBuiltInSubtitleTiming { get; set; } = true;
+
         [DisplayName("...skip .srt files extracted from the video's own subtitles")]
-        [Description("A file SubRemover extracted from the video's built-in text subtitle is an exact copy, so it's in sync: it isn't measured, and a video with only such files isn't read at all.")]
+        [VisibleCondition(nameof(CheckBuiltInSubtitleTiming), SimpleCondition.IsFalse)]
+        [Description("Only when built-in subtitles aren't checked: a file SubRemover extracted from the video's built-in text subtitle is an exact copy of it, so it's taken as in sync: it isn't measured, and a video with only such files isn't read at all.")]
         public bool SkipExtractedTimingCopies { get; set; } = true;
 
         [DisplayName("Videos per timing run")]

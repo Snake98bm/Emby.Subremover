@@ -39,6 +39,7 @@ namespace Emby.Subremover
         internal const string HashWidget = "hashSubs";
         internal const string AdsWidget = "subAds";
         internal const string TimingWidget = "subTiming";
+        internal const string BuiltInTimingWidget = "builtInTiming";
         internal const string ErrorsWidget = "errors";
         internal const string UpdateWidget = "update";
 
@@ -130,10 +131,12 @@ namespace Emby.Subremover
                     F(nameof(PluginOptions.DeleteOtherVersionSubtitles)),
                     F(nameof(PluginOptions.DeleteWayOffSubtitles)),
                     F(nameof(PluginOptions.WayOffUntaggedAudioIsEnglish)),
+                    F(nameof(PluginOptions.CheckBuiltInSubtitleTiming)),
                     F(nameof(PluginOptions.SkipExtractedTimingCopies)),
                     F(nameof(PluginOptions.TimingVideosPerRun)),
                     F(nameof(PluginOptions.TimingVideosAtOnce)),
                     W(TimingWidget),
+                    W(BuiltInTimingWidget),
                     H("OCR"),
                     F(nameof(PluginOptions.OcrPictureSubtitles)),
                     F(nameof(PluginOptions.OcrExistingFile)),

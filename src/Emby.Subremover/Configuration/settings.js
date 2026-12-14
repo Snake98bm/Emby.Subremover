@@ -93,6 +93,7 @@ define([], function () {
             if (id === 'Logs') loadLog(null);
             if (id === 'Backups') loadReasons();
             if (id === 'Errors') loadErrors();
+            if (id === 'SubtitleFiles') loadBuiltIn();
         }
 
         // ---------------------------------------------------------------- settings
@@ -443,6 +444,70 @@ define([], function () {
                     pollTiming(r.Status);
                 }, function () { pollTiming(status); });
             }, 4000);
+        }
+
+        // ---------------------------------------------------------------- built-in subtitle timing record
+
+        function builtInTimingWidget() {
+            var show = h('select', { id: 'srBuiltInShow', title: 'Which videos to list', onchange: function () { loadBuiltIn(); } }, [
+                h('option', { value: 'problems', text: 'Needs a look: off and not fixed, or couldn\'t be checked' }),
+                h('option', { value: 'off', text: 'Every track that was off (also fixed ones)' }),
+                h('option', { value: 'all', text: 'Every checked video' })
+            ]);
+            return h('div', {}, [
+                h('h3', { text: 'Built-in subtitles' }),
+                h('div', { class: 'sr-muted', text: 'What the timing check found for the subtitle tracks inside each video. A track off by one amount gets a corrected .srt next to the video (the video is never changed); one that drifts or doesn\'t match the speech is only listed here. Filled in by Scan run and Fix timing now.' }),
+                h('div', { class: 'sr-buttons' }, [show, h('button', { type: 'button', class: 'sr-btn', text: '⟳ Refresh', onclick: function () { loadBuiltIn(); } })]),
+                h('div', { class: 'sr-status', id: 'srBuiltInStatus', role: 'status' }),
+                h('div', { id: 'srBuiltInList' })
+            ]);
+        }
+
+        function loadBuiltIn() {
+            var list = el('srBuiltInList');
+            var status = el('srBuiltInStatus');
+            if (!list || !status) return;
+            var show = el('srBuiltInShow');
+            getJson('SubRemover/BuiltInTiming', { Show: show ? show.value : 'problems' }).then(function (r) {
+                drawBuiltIn(r, show ? show.value : 'problems');
+            }, function (err) {
+                errorText(err).then(function (t) { showStatus(status, { Caption: 'Built-in subtitles', Text: 'Couldn\'t load the list: ' + t, State: 'Failed' }); });
+            });
+        }
+
+        function drawBuiltIn(r, show) {
+            var list = el('srBuiltInList');
+            var status = el('srBuiltInStatus');
+            list.innerHTML = '';
+            if (!r.Videos) {
+                showStatus(status, { Caption: 'Built-in subtitles', State: 'None', Text: 'Nothing checked yet. Tick "check the subtitles built into videos too", then use Scan run or Fix timing now.' });
+                return;
+            }
+            var open = r.WouldFix + r.Off + r.Failed;
+            showStatus(status, { Caption: 'Built-in subtitles', State: open ? 'Warning' : 'Succeeded', Text:
+                r.Tracks + ' tracks in ' + r.Videos + ' videos: ' + r.Good + ' in sync, ' + r.Fixed + ' off and corrected, ' + r.Covered +
+                ' off but a file in their language is in sync, ' + r.WouldFix + ' off and waiting for Fix timing now, ' + r.Off +
+                ' off in a way a shift can\'t fix (or left alone), ' + r.Failed + ' couldn\'t be checked, ' + r.Picture + ' picture tracks, ' +
+                r.TooFew + ' too short to measure.' });
+            if (!r.Items.length) {
+                list.appendChild(h('div', { class: 'sr-muted', text: show === 'problems' ? 'No track needs a look.' : 'No videos to show.' }));
+                return;
+            }
+            var table = h('table', { class: 'sr-table' }, [h('tr', {}, [h('th', { text: 'Video' }), h('th', { text: 'Built-in tracks' }), h('th', { text: 'Checked' })])]);
+            r.Items.forEach(function (item) {
+                table.appendChild(h('tr', {}, [
+                    h('td', {}, [h('div', { class: 'sr-file', text: item.File }), h('div', { class: 'sr-folder', text: item.Folder })]),
+                    h('td', {}, item.Tracks.map(function (t) {
+                        return h('div', { class: 'sr-change', title: t.Measured || '', style: t.Problem ? 'color: var(--sr-warn)' : '' }, [
+                            h('b', { text: t.Track + ': ' }), t.Text]);
+                    })),
+                    h('td', { text: item.Checked })
+                ]));
+            });
+            var scroller = h('div', { class: 'sr-scroll' }, [table]);
+            list.appendChild(h('div', { class: 'sr-card' }, [scroller]));
+            if (r.Matching > r.Items.length) list.appendChild(h('div', { class: 'sr-muted', text: 'Showing the first ' + r.Items.length + ' of ' + r.Matching + ' videos.' }));
+            if (r.Items.length > 10) scroller.style.maxHeight = '40em';
         }
 
         function quickSetupWidget() {
@@ -970,7 +1035,7 @@ define([], function () {
             return node;
         }
 
-        var WIDGETS = { run: runWidget, quickSetup: quickSetupWidget, restore: restoreWidget, logs: logsWidget, hashSubs: hashWidget, subAds: adsWidget, subTiming: timingWidget, errors: errorsWidget, update: updateWidget };
+        var WIDGETS = { run: runWidget, quickSetup: quickSetupWidget, restore: restoreWidget, logs: logsWidget, hashSubs: hashWidget, subAds: adsWidget, subTiming: timingWidget, builtInTiming: builtInTimingWidget, errors: errorsWidget, update: updateWidget };
 
         // ---------------------------------------------------------------- draw
 

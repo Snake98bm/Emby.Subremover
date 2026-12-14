@@ -7,7 +7,10 @@ using System.Threading.Tasks;
 using Emby.Subremover.Core;
 using MediaBrowser.Common.Configuration;
 using MediaBrowser.Controller.Library;
+using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.MediaEncoding;
+using MediaBrowser.Controller.Providers;
+using MediaBrowser.Model.IO;
 using MediaBrowser.Model.Logging;
 using MediaBrowser.Model.Serialization;
 using MediaBrowser.Model.Tasks;
@@ -30,9 +33,16 @@ namespace Emby.Subremover.ScheduledTasks
         private readonly FfmpegRunner _runner;
         private readonly TaskProgressStore _progress;
         private readonly TimingPlanStore _plans;
+        private readonly string _configurations;
+        private readonly IJsonSerializer _json;
+        private readonly Action<string> _refresh;
 
-        public SubtitleTimingTask(ILibraryManager libraryManager, ILogManager logManager, IFfmpegManager ffmpegManager, IJsonSerializer json, IApplicationPaths appPaths)
+        public SubtitleTimingTask(ILibraryManager libraryManager, ILogManager logManager, IFfmpegManager ffmpegManager, IJsonSerializer json, IApplicationPaths appPaths,
+            IProviderManager providerManager, IFileSystem fileSystem)
         {
+            _configurations = appPaths.PluginConfigurationsPath;
+            _json = json;
+            _refresh = RefreshAction(libraryManager, providerManager, fileSystem);
             _progress = new TaskProgressStore(appPaths.PluginConfigurationsPath, json);
             _plans = new TimingPlanStore(appPaths.PluginConfigurationsPath, json);
             _libraryManager = libraryManager;
@@ -47,8 +57,22 @@ namespace Emby.Subremover.ScheduledTasks
         public string Key => "SubremoverSubtitleTiming";
         public string Description =>
             "Checks the .srt files next to your videos against the speech and moves the ones that are off (never stretches " +
-            "them); deletes an out-of-sync copy when another in the same language is in sync. Backs each one up. Changes no " +
-            "video. Configure under Plugins → SubRemover → Subtitle files.";
+            "them); deletes an out-of-sync copy when another in the same language is in sync. Backs each one up. Also checks " +
+            "the subtitles built into the videos, keeps a record of each, and writes a corrected .srt for one that is off. " +
+            "Changes no video. Configure under Plugins → SubRemover → Subtitle files.";
+
+        /// <summary>Asks Emby to look at a video again, so a corrected .srt written next to it shows up as a subtitle.</summary>
+        internal static Action<string> RefreshAction(ILibraryManager libraryManager, IProviderManager providerManager, IFileSystem fileSystem) =>
+            videoPath =>
+            {
+                var item = libraryManager.FindByPath(videoPath, false);
+                if (item == null) return;
+                providerManager.QueueRefresh(item.InternalId, new MetadataRefreshOptions(fileSystem)
+                {
+                    MetadataRefreshMode = MetadataRefreshMode.Default,
+                    ReplaceAllMetadata = false
+                }, RefreshPriority.Normal);
+            };
         public string Category => "SubRemover";
 
         public IEnumerable<TaskTriggerInfo> GetDefaultTriggers() => Array.Empty<TaskTriggerInfo>();
@@ -108,6 +132,10 @@ namespace Emby.Subremover.ScheduledTasks
             var files = new SubtitleTimingFiles(_runner, countOnly, options.DeleteOutOfSyncDuplicates, options.DeleteOtherVersionSubtitles, options.BackupMode, options.BackupFolder, log, options.DeleteWayOffSubtitles);
             files.SkipExtracted = options.SkipExtractedTimingCopies;
             files.UntaggedAudioIsEnglish = options.WayOffUntaggedAudioIsEnglish;
+            var builtIn = options.CheckBuiltInSubtitleTiming ? new BuiltInTimingStore(_configurations, _json) : null;
+            files.BuiltIn = builtIn;
+            files.RemeasureBuiltIn = startOver;
+            files.NewFileWritten = _refresh;
             files.Begin(state);
             // Scan run: saves what it finds for each video. Fix: uses that for videos unchanged since (Start over: measures all).
             TimingPlan plan = null;
@@ -134,6 +162,10 @@ namespace Emby.Subremover.ScheduledTasks
                 files.Deleted = saved.Count("deleted"); files.LeftAlone = saved.Count("leftAlone"); files.Failed = saved.Count("failed");
                 files.FromPlan = saved.Count("fromPlan"); files.FilesFromPlan = saved.Count("filesFromPlan"); files.Rescanned = saved.Count("rescanned");
                 files.WayOffDeleted = saved.Count("wayOffDeleted"); files.SkippedCopies = saved.Count("skippedCopies");
+                files.BuiltInVideos = saved.Count("builtInVideos"); files.BuiltInChecked = saved.Count("builtInChecked");
+                files.BuiltInGood = saved.Count("builtInGood"); files.BuiltInFixed = saved.Count("builtInFixed");
+                files.BuiltInCovered = saved.Count("builtInCovered"); files.BuiltInOff = saved.Count("builtInOff");
+                files.BuiltInPicture = saved.Count("builtInPicture");
             }
             else saved = new TaskProgress { Key = key, StartedUtc = DateTime.UtcNow, LogFile = (log as RunLog)?.FileName };
             saved.Total = videos.Count;
@@ -146,10 +178,14 @@ namespace Emby.Subremover.ScheduledTasks
                         ["videos"] = files.VideosChecked, ["files"] = files.FilesChecked, ["shifted"] = files.Shifted,
                         ["deleted"] = files.Deleted, ["leftAlone"] = files.LeftAlone, ["failed"] = files.Failed,
                         ["fromPlan"] = files.FromPlan, ["filesFromPlan"] = files.FilesFromPlan, ["rescanned"] = files.Rescanned,
-                        ["wayOffDeleted"] = files.WayOffDeleted, ["skippedCopies"] = files.SkippedCopies
+                        ["wayOffDeleted"] = files.WayOffDeleted, ["skippedCopies"] = files.SkippedCopies,
+                        ["builtInVideos"] = files.BuiltInVideos, ["builtInChecked"] = files.BuiltInChecked, ["builtInGood"] = files.BuiltInGood,
+                        ["builtInFixed"] = files.BuiltInFixed, ["builtInCovered"] = files.BuiltInCovered, ["builtInOff"] = files.BuiltInOff,
+                        ["builtInPicture"] = files.BuiltInPicture
                     };
                     _progress.Save(task, saved);
                     if (plan != null) _plans.Save(plan);
+                    builtIn?.Save();
                 }
             }
 
@@ -240,6 +276,13 @@ namespace Emby.Subremover.ScheduledTasks
             if (plan != null && countOnly && !limitReached && !ct.IsCancellationRequested && string.IsNullOrWhiteSpace(options.OnlyPathContains))
                 plan.KeepOnly(videos.Select(v => v.Path));
             if (plan != null) _plans.Save(plan);
+            if (builtIn != null)
+            {
+                // A whole run: forget videos that are gone (as for the plan).
+                if (!limitReached && !ct.IsCancellationRequested && string.IsNullOrWhiteSpace(options.OnlyPathContains))
+                    builtIn.KeepOnly(videos.Select(v => v.Path));
+                builtIn.Save();
+            }
             // Stopped by hand, or at the per-run limit: keep where it got to for the next click.
             if (ct.IsCancellationRequested || limitReached) SaveProgress();
             else _progress.Delete(task);
@@ -258,7 +301,8 @@ namespace Emby.Subremover.ScheduledTasks
         // A stopped run only carries on with the same libraries, path filter and delete settings.
         internal static string ProgressKey(PluginOptions options) =>
             string.Join("|", options.Libraries, options.OnlyPathContains, options.DeleteOutOfSyncDuplicates, options.DeleteOtherVersionSubtitles,
-                options.DeleteWayOffSubtitles, options.WayOffUntaggedAudioIsEnglish, options.SkipExtractedTimingCopies);
+                options.DeleteWayOffSubtitles, options.WayOffUntaggedAudioIsEnglish, options.SkipExtractedTimingCopies) +
+            (options.CheckBuiltInSubtitleTiming ? "|builtin" : "");
 
         /// <summary>Where a stopped scan run (true) or fix (false) got to, for the settings page; null when there's nothing to carry on.</summary>
         internal static TaskProgress Stopped(TaskProgressStore store, PluginOptions options, bool countOnly)

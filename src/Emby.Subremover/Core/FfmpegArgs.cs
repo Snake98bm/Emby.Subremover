@@ -104,6 +104,26 @@ namespace Emby.Subremover.Core
             "-map", "0:" + streamIndex, "-c:s", convertToSrt ? "srt" : "copy", "-f", convertToSrt ? "srt" : "ass", output
         };
 
+        /// <summary>
+        /// Several text subtitle tracks written out as .srt files in one read of the video: each pair is a stream index and
+        /// the file to write it to.
+        /// </summary>
+        public static IList<string> ExtractToSrt(string input, IEnumerable<KeyValuePair<int, string>> outputs)
+        {
+            var args = new List<string> { "-hide_banner", "-nostdin", "-v", "error", "-y", "-i", input };
+            foreach (var o in outputs)
+                args.AddRange(new[] { "-map", "0:" + o.Key.ToString(System.Globalization.CultureInfo.InvariantCulture), "-c:s", "srt", "-f", "srt", o.Value });
+            return args;
+        }
+
+        /// <summary>The subtitle tracks of a video, in ffprobe's "flat" format (see <see cref="BuiltInTracks.Parse"/>).</summary>
+        public static IList<string> ProbeSubtitles(string input) => new List<string>
+        {
+            "-v", "error", "-select_streams", "s",
+            "-show_entries", "stream=index,codec_name:stream_tags=language,title:stream_disposition=default,forced,hearing_impaired",
+            "-of", "flat", input
+        };
+
         // graphicsub2text exists only in Emby's ffmpeg build. The tessdata path is relative to the process working
         // directory because a Windows drive colon would need double escaping inside a filter graph.
         public static IList<string> Ocr(string input, int streamIndex, string tesseractLanguage, string output, string tessdataFolder = "tessdata") =>

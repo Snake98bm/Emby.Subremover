@@ -30,6 +30,9 @@ namespace Emby.Subremover.ScheduledTasks
         private readonly Func<ILogger, MediaProcessor> _newProcessor;
         private readonly FfmpegRunner _runner;
         private readonly FailureLog _failureLog;
+        private readonly string _configurations;
+        private readonly IJsonSerializer _json;
+        private readonly Action<string> _refresh;
         private ILogger _log;
 
         public RemoveSubtitlesTask(ILibraryManager libraryManager, ILogManager logManager, IFfmpegManager ffmpegManager,
@@ -41,6 +44,9 @@ namespace Emby.Subremover.ScheduledTasks
             _log = _embyLog;
             _logDirectory = appPaths.LogDirectoryPath;
             _failureLog = new FailureLog(_logDirectory);
+            _configurations = appPaths.PluginConfigurationsPath;
+            _json = json;
+            _refresh = SubtitleTimingTask.RefreshAction(libraryManager, providerManager, fileSystem);
             _store = new StateStore(appPaths.PluginConfigurationsPath, json);
             var runner = FfmpegRunner.FromEmby(ffmpegManager);
             _runner = runner;
@@ -527,6 +533,9 @@ namespace Emby.Subremover.ScheduledTasks
             var files = new SubtitleTimingFiles(_runner, testOnly, options.DeleteOutOfSyncDuplicates, options.DeleteOtherVersionSubtitles, options.BackupMode, options.BackupFolder, _log, options.DeleteWayOffSubtitles);
             files.SkipExtracted = options.SkipExtractedTimingCopies;
             files.UntaggedAudioIsEnglish = options.WayOffUntaggedAudioIsEnglish;
+            var builtIn = options.CheckBuiltInSubtitleTiming ? new BuiltInTimingStore(_configurations, _json) : null;
+            files.BuiltIn = builtIn;
+            files.NewFileWritten = _refresh;
             files.Begin(state);
             try
             {
@@ -546,13 +555,14 @@ namespace Emby.Subremover.ScheduledTasks
                         _log.Error($"SubRemover: couldn't check the subtitle timing of {video}: {ex.Message}");
                     }
                 }
-                if (files.FilesChecked > 0 || files.Failed > 0)
+                if (files.FilesChecked > 0 || files.Failed > 0 || files.BuiltInVideos > 0)
                     _log.Info("SubRemover: subtitle file timing" + (testOnly ? " (test mode)" : "") + ": " + files.Describe());
             }
             finally
             {
                 // Also when stopped: the files already moved or deleted must be on the restore list.
                 if (!testOnly) _store.Save(state);
+                builtIn?.Save();
             }
         }
 
