@@ -432,7 +432,7 @@ namespace Emby.Subremover
             var options = plugin.OptionsForEditing();
             return new PageDto
             {
-                Title = "SubRemover v" + Plugin.VersionText + (Plugin.IsBeta ? " (beta)" : ""),
+                Title = "SubTools v" + Plugin.VersionText + (Plugin.IsBeta ? " (beta)" : ""),
                 Description = PluginOptions.PageDescription,
                 Tabs = SettingsLayout.Page(OcrEngine()),
                 Values = SettingsLayout.Values(options),

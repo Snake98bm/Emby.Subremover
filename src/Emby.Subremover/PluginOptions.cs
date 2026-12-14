@@ -25,7 +25,7 @@ namespace Emby.Subremover
     // them on tabs) and what each run log lists. Lists to choose from come from the server (SettingsApi.cs).
     public class PluginOptions : EditableOptionsBase
     {
-        public override string EditorTitle => "SubRemover v" + Plugin.VersionText + (Plugin.IsBeta ? " (beta)" : "");
+        public override string EditorTitle => "SubTools v" + Plugin.VersionText + (Plugin.IsBeta ? " (beta)" : "");
 
         public override string EditorDescription => PageDescription;
 

@@ -60,8 +60,8 @@ namespace Emby.Subremover.ScheduledTasks
 
         public string Name => "Remove unwanted subtitles";
         public string Key => "SubremoverRemoveSubtitles";
-        public string Description => "Removes embedded subtitle tracks that aren't in your kept languages. Configure under Plugins → SubRemover.";
-        public string Category => "SubRemover";
+        public string Description => "Removes embedded subtitle tracks that aren't in your kept languages. Configure under Plugins → SubTools.";
+        public string Category => "SubTools";
 
         public IEnumerable<TaskTriggerInfo> GetDefaultTriggers() => Array.Empty<TaskTriggerInfo>();
 
@@ -116,7 +116,7 @@ namespace Emby.Subremover.ScheduledTasks
             var problem = Validate(options);
             if (problem != null)
             {
-                _log.Error("SubRemover: {0}. Fix it under Plugins → SubRemover.", problem);
+                _log.Error("SubRemover: {0}. Fix it under Plugins → SubTools.", problem);
                 var failedState = _store.Load();
                 failedState.LastRun = new RunSummary { FinishedUtc = DateTime.UtcNow, DryRun = options.DryRun, Problem = problem, LogFile = runLog.FileName };
                 _store.Save(failedState);
