@@ -9,7 +9,7 @@ public class SubtitleTimingTests
 {
     // ---- a made-up film: cues at random times, "speech" under each from its start until 0.6 s before its end
 
-    private static List<CueTime> RandomCues(int count, int seed, long startMs = 4000)
+    internal static List<CueTime> RandomCues(int count, int seed, long startMs = 4000)
     {
         var rnd = new Random(seed);
         var cues = new List<CueTime>();
@@ -23,7 +23,7 @@ public class SubtitleTimingTests
         return cues;
     }
 
-    private static string ToSrt(IEnumerable<CueTime> cues) =>
+    internal static string ToSrt(IEnumerable<CueTime> cues) =>
         string.Concat(cues.Select((c, i) => $"{i + 1}\r\n{SrtTimes.Format(c.StartMs)} --> {SrtTimes.Format(c.EndMs)}\r\nLine number {i + 1}.\r\n\r\n"));
 
     private static SpeechTrack SpeechFor(IList<CueTime> cues, int seed = 1)
@@ -38,7 +38,7 @@ public class SubtitleTimingTests
         return SpeechTrack.FromEnergies(level);
     }
 
-    private static List<CueTime> Moved(IEnumerable<CueTime> cues, long ms) => cues.Select(c => new CueTime(c.StartMs + ms, c.EndMs + ms)).ToList();
+    internal static List<CueTime> Moved(IEnumerable<CueTime> cues, long ms) => cues.Select(c => new CueTime(c.StartMs + ms, c.EndMs + ms)).ToList();
 
     [Fact]
     public void A_file_that_matches_the_speech_is_in_sync()
@@ -326,7 +326,7 @@ public class SubtitleTimingTests
 
     // ---- the whole thing, with Emby's ffmpeg reading a real 5.1 audio track
 
-    private static string FindFfmpegFolder()
+    internal static string FindFfmpegFolder()
     {
         var exe = OperatingSystem.IsWindows() ? "ffprobe.exe" : "ffprobe";
         var fromEnv = Environment.GetEnvironmentVariable("SUBREMOVER_FFMPEG_DIR");
@@ -340,7 +340,7 @@ public class SubtitleTimingTests
     }
 
     // 6-channel 8 kHz WAV: "speech" (noise with a syllable rhythm) in the centre under each cue, loud noise left and right.
-    private static void WriteFilm(string path, IList<CueTime> cues)
+    internal static void WriteFilm(string path, IList<CueTime> cues)
     {
         const int rate = 8000, channels = 6;
         var samples = (int)((cues[^1].EndMs + 5000) * rate / 1000);

@@ -266,8 +266,21 @@ namespace Emby.Subremover
                 "or paused by 'Videos per timing run' carries on from there next time, with its totals. Tick Start over to begin " +
                 "again and measure every file. Neither changes a video, and neither runs next to a run, a restore or the ads task. " +
                 "Also under Scheduled Tasks → SubRemover, where it follows Test mode."),
+            (SettingsTabId.SubtitleFiles, "...check the subtitles built into videos too",
+                "The text subtitle tracks inside a video can be out of sync too (the release they came from was cut or timed " +
+                "differently). With this on, Scan run and Fix timing now (and runs with 'Fix subtitle file timing') also write " +
+                "each video's text tracks out to a temporary folder and measure them against the speech, in the same read of the " +
+                "audio. What each track came out as is kept in a record (Subremover.builtin-timing.json) and listed under " +
+                "'Built-in subtitles' below: in sync, off by how much, or off in a way a shift can't fix. A video is measured " +
+                "again only when it changes. A track that is off by one amount gets a corrected copy next to the video " +
+                "(Movie.eng.srt, or Movie.eng.track3.srt when that name is taken), unless a file in its language is already in " +
+                "sync; SubRemover then asks Emby to look at the video again so the copy shows up as a subtitle. The video itself " +
+                "is never changed, so its built-in track is still there to pick; when it's the default track, pick the file " +
+                "instead in the player. Commentary tracks are measured but never corrected. Picture subtitles (PGS, DVD) can't " +
+                "be measured. With this on, .srt files SubRemover extracted from a video are measured like any other file, " +
+                "since a copy of an off track is off too."),
             (SettingsTabId.SubtitleFiles, "...skip .srt files extracted from the video's own subtitles",
-                "When SubRemover extracts a built-in text subtitle to a file ('Extract kept text subtitles to .srt files'), it keeps a " +
+                "Only shown when built-in subtitles aren't checked. When SubRemover extracts a built-in text subtitle to a file ('Extract kept text subtitles to .srt files'), it keeps a " +
                 "list of the files it wrote. Those are exact copies of the video's own track, so they can't be out of sync: with " +
                 "this on, they're taken as in sync without measuring, and a video whose only .srt files are such copies isn't read " +
                 "at all, which saves most of the time. They still count as the in-sync copy of their language, so an off-sync " +
