@@ -531,38 +531,84 @@ define([], function () {
             ]);
         }
 
-        // "What's been going on": the failures log as a table, newest first, like the Restore list.
         // A line is "2026-12-14 08:19:37  FORGOTTEN \\nas\Movies\X\X.mkv: the next run tries it again".
         var HISTORY_KIND = { FAILED: ['Failed', 'test'], REJECTED: ['Rejected', 'test'], NOTHING: ['Nothing on offer', 'off'], SKIPPED: ['Skipped', 'off'],
             WORKED: ['Worked', 'real'], FOUND: ['Found', 'real'], RETRY: ['Retry', 'real'], FORGOTTEN: ['Try count cleared', 'real'], RUN: ['Whole run', 'test'],
             SOURCE: ['Account', 'test'], REMOVED: ['Removed', 'off'] };
+
+        // "What's been going on" as a table, with filters: by what happened (the tag) and by reason (the text with names
+        // and numbers taken out, so the same reason for different videos counts as one).
         function historyTable(box, text) {
             box.innerHTML = '';
             var lines = (text || '').split(/\r?\n/).filter(function (l) { return l.trim(); });
             if (!lines.length) { box.appendChild(h('div', { class: 'sr-muted', text: 'Nothing yet.' })); return; }
-            var max = 300;
-            var table = h('table', { class: 'sr-table' }, [h('tr', {}, [h('th', { text: 'When' }), h('th', { text: 'What' }), h('th', { text: 'Video' })])]);
-            lines.slice(0, max).forEach(function (line) {
+            var rows = lines.map(function (line) {
                 var m = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})(?::\d{2})?\s+([A-Z]+)\s+(.*)$/.exec(line);
-                if (!m) { table.appendChild(h('tr', {}, [h('td', {}), h('td', {}), h('td', { class: 'sr-change', text: line })])); return; }
+                if (!m) return { line: line, code: '', reason: '' };
                 var rest = m[4], path = null, said = rest;
                 var cut = rest.indexOf(': ');
                 if (cut > 0 && /[\\\/]/.test(rest.substring(0, cut))) { path = rest.substring(0, cut); said = rest.substring(cut + 2); }
-                var kind = HISTORY_KIND[m[3]] || [m[3].charAt(0) + m[3].slice(1).toLowerCase(), 'off'];
-                var slash = path ? Math.max(path.lastIndexOf('\\'), path.lastIndexOf('/')) : -1;
-                table.appendChild(h('tr', {}, [
-                    h('td', { style: 'white-space: nowrap' }, [h('div', { text: m[2] }), h('div', { class: 'sr-folder', text: m[1] })]),
-                    h('td', {}, [h('span', { class: 'sr-mode sr-mode-' + kind[1], text: kind[0].toUpperCase() })]),
-                    h('td', {}, [
-                        path ? h('div', { class: 'sr-file', text: path.substring(slash + 1) }) : null,
-                        path ? h('div', { class: 'sr-folder', text: path.substring(0, slash) }) : null,
-                        h('div', { class: 'sr-change', text: said })
-                    ])
-                ]));
+                return { date: m[1], time: m[2], code: m[3], path: path, said: said, reason: reasonKey(said) };
             });
-            var scroller = h('div', { class: 'sr-scroll', style: 'max-height: 40em; overflow-y: auto' }, [table]);
-            box.appendChild(h('div', { class: 'sr-card' }, [scroller]));
-            if (lines.length > max) box.appendChild(h('div', { class: 'sr-muted', text: 'Showing the newest ' + max + ' of ' + lines.length + ' lines. Open or download the log for the rest.' }));
+            var kindPick = h('select', { class: 'sr-input', style: 'width:auto', 'aria-label': 'What happened' });
+            var reasonPick = h('select', { class: 'sr-input', style: 'width:auto; max-width:40em', 'aria-label': 'Reason' });
+            function fill(select, all, key, label) {
+                var counts = {};
+                rows.forEach(function (r) { if (r[key]) counts[r[key]] = (counts[r[key]] || 0) + 1; });
+                select.innerHTML = '';
+                select.appendChild(h('option', { value: '', text: all + ' (' + rows.length + ')' }));
+                Object.keys(counts).sort(function (a, b) { return counts[b] - counts[a] || (a < b ? -1 : 1); }).slice(0, 60).forEach(function (k) {
+                    select.appendChild(h('option', { value: k, text: label(k) + ' (' + counts[k] + ')' }));
+                });
+            }
+            fill(kindPick, 'Everything', 'code', function (k) { return (HISTORY_KIND[k] || [k])[0]; });
+            fill(reasonPick, 'Any reason', 'reason', function (k) { return k.length > 90 ? k.substring(0, 88) + '…' : k; });
+            var holder = h('div');
+            var note = h('div', { class: 'sr-muted' });
+            function draw() {
+                var max = 300;
+                var shown = rows.filter(function (r) {
+                    return (!kindPick.value || r.code === kindPick.value) && (!reasonPick.value || r.reason === reasonPick.value);
+                });
+                var table = h('table', { class: 'sr-table' }, [h('tr', {}, [h('th', { text: 'When' }), h('th', { text: 'What' }), h('th', { text: 'Video' })])]);
+                shown.slice(0, max).forEach(function (r) {
+                    if (!r.code) { table.appendChild(h('tr', {}, [h('td', {}), h('td', {}), h('td', { class: 'sr-change', text: r.line })])); return; }
+                    var kind = HISTORY_KIND[r.code] || [r.code.charAt(0) + r.code.slice(1).toLowerCase(), 'off'];
+                    var slash = r.path ? Math.max(r.path.lastIndexOf('\\'), r.path.lastIndexOf('/')) : -1;
+                    table.appendChild(h('tr', {}, [
+                        h('td', { style: 'white-space: nowrap' }, [h('div', { text: r.time }), h('div', { class: 'sr-folder', text: r.date })]),
+                        h('td', {}, [h('span', { class: 'sr-mode sr-mode-' + kind[1], text: kind[0].toUpperCase() })]),
+                        h('td', {}, [
+                            r.path ? h('div', { class: 'sr-file', text: r.path.substring(slash + 1) }) : null,
+                            r.path ? h('div', { class: 'sr-folder', text: r.path.substring(0, slash) }) : null,
+                            h('div', { class: 'sr-change', text: r.said })
+                        ])
+                    ]));
+                });
+                holder.innerHTML = '';
+                holder.appendChild(shown.length ? h('div', { class: 'sr-scroll', style: 'max-height: 40em; overflow-y: auto' }, [table])
+                    : h('div', { class: 'sr-muted', text: 'Nothing matches.' }));
+                note.textContent = shown.length > max ? 'Showing the newest ' + max + ' of ' + shown.length + ' lines. Open or download the log for the rest.'
+                    : (kindPick.value || reasonPick.value ? shown.length + ' of ' + rows.length + ' lines.' : '');
+            }
+            kindPick.onchange = draw;
+            reasonPick.onchange = draw;
+            draw();
+            box.appendChild(h('div', { class: 'sr-card' }, [
+                h('div', { class: 'sr-buttons', style: 'margin-top:0' }, [h('span', { text: 'Show' }), kindPick, h('span', { text: 'because of' }), reasonPick]),
+                holder, note]));
+        }
+
+        // A reason without the names, numbers and file names in it, so one reason for many videos is one choice.
+        function reasonKey(said) {
+            return (said || '')
+                .replace(/\[[^\]]*\]\s*$/, '')
+                .replace(/^[^\s:"]{6,}:\s/, '')       // a release name ("The.Movie.2015.1080p-GROUP: ...")
+                .replace(/'[^']*'/g, "'…'")
+                .replace(/"[^"]*"/g, '"…"')
+                .replace(/[A-Za-z]:\\[^\s,;)]*|\\\\[^\s,;)]*|\/[^\s,;)]*\//g, '…')
+                .replace(/[+-]?\d+([.,:]\d+)*/g, '#')
+                .replace(/\s+/g, ' ').trim();
         }
 
         // after: a status to show once the list is drawn again (what Retry said), instead of the list's own summary.
