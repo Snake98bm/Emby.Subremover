@@ -658,7 +658,7 @@ define([], function () {
             if (!here.parentNode) row.appendChild(here);
         }
 
-        var TOOL_TABS = [{ Id: 'Run', Name: 'Run' }, { Id: 'Subtitles', Name: 'Subtitles' }, { Id: 'SubtitleFiles', Name: 'Subtitle files' },
+        var TOOL_TABS = [{ Id: 'Run', Name: 'Run' }, { Id: 'Subtitles', Name: 'Remove subtitles' }, { Id: 'SubtitleFiles', Name: 'Subtitle files' },
             { Id: 'Backups', Name: 'Backups' }, { Id: 'Errors', Name: 'Errors' }, { Id: 'Logs', Name: 'Logs' }];
 
         // SubTools' settings shown here (the Hash-matched tab): their names, values and status come from SubTools' page.

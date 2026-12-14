@@ -261,7 +261,7 @@ define([], function () {
                 h('h3', { text: 'Remove and fix subtitles' }),
                 h('div', { class: 'sr-buttons' }, [
                     h('button', { type: 'button', class: 'sr-btn sr-primary', text: '▶ Run now', onclick: runNow }),
-                    h('span', { class: 'sr-muted', text: 'Saves your settings, then starts a run. It uses the Subtitles, Subtitle files and Backups tabs. Scheduled runs: Scheduled Tasks → SubTools.' })
+                    h('span', { class: 'sr-muted', text: 'Saves your settings, then starts a run. It uses the Remove subtitles, Subtitle files and Backups tabs. Scheduled runs: Scheduled Tasks → SubTools.' })
                 ]),
                 box
             ]);

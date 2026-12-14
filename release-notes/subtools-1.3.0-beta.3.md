@@ -2,7 +2,7 @@
 
 SubTools now reads as one page. Nothing changes in how anything runs, and no setting moved to a different file.
 
-**The tabs:** Run · Subtitles · Subtitle files · **Find subtitles** · Backups · Errors · Logs
+**The tabs:** Run · **Remove subtitles** (was Subtitles) · Subtitle files · **Find subtitles** · Backups · Errors · Logs
 
 - **One Run tab starts everything.** It has two cards: **Remove and fix subtitles** and **Find subtitles**, each with its own Run now button and status (Find subtitles also has Stop and today's downloads). The Run now button in the page header is gone, because there are two runs now.
 - **Find subtitles** sits right after Subtitle files. Its own tabs no longer repeat the names above them: **Settings** (was Run), Account, Matching, Order and quota, Hash-matched, **Found** (was Successes) and **Not found** (was Errors). The three counts above them say Still need a subtitle, Found and Not found.

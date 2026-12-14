@@ -25,7 +25,7 @@ It was inspired by the old *SubKiller* plugin, which no longer works on current 
 - Optional: remove commentary tracks, remove SDH/CC/hearing-impaired tracks (only when a regular track in the same language stays, or always), keep forced tracks in any language, keep tracks with no language set.
 - Optional: process new videos as Emby adds them. A few minutes after the last one arrives, one run checks just the new videos with your settings (Test mode included), so a whole season gets one run and one log.
 - **Updates itself** (from 1.0.7) – once a day it checks this repository's [Releases](../../releases) for a newer version, downloads the DLL, checks its size, SHA-256, name and version, and puts it in place of the old one in Emby's `plugins` folder. It starts working when Emby restarts; turn on *restart Emby to finish an update when nothing is playing* to have SubRemover restart Emby once nobody is watching and no task is running. The **Updates** part of the **Run** tab shows the status and has **Check for updates now** and **Install now**. Turn *Install updates automatically* off to only be told about new versions. Versions before 1.0.7 don't have this: install 1.0.7 by hand once.
-- Its own settings page with tabs (**Run**, **Subtitles**, **Subtitle files**, **Backups**, **Errors**, **Logs**), each explaining its settings at the bottom: **Run now**, run status, a restore list and a log viewer (open a log in a new window or download it), plus an entry in the server sidebar's **Server** section (can be turned off).
+- Its own settings page with tabs (**Run**, **Remove subtitles**, **Subtitle files**, **Find subtitles**, **Backups**, **Errors**, **Logs**), each explaining its settings at the bottom: **Run now**, run status, a restore list and a log viewer (open a log in a new window or download it), plus an entry in the server sidebar's **Server** section (can be turned off).
 
 ## Find subtitles (was SubFinder)
 
@@ -62,7 +62,7 @@ There is no setting that changes a video in place. To keep hardlinks, leave the 
    docker cp Emby.Subremover.dll emby:/config/plugins/
    ```
 3. Start Emby (Docker: `docker start emby`) and press **Ctrl+F5** in your browser so the menus reload.
-4. Go to **Settings → Plugins → SubRemover** (or **SubRemover** in the **Server** section of the sidebar). On the **Run** tab pick your libraries and leave **Test mode** on; on the **Subtitles** tab pick your languages, or click **Quick setup: English + no language**. Click **Save**.
+4. Go to **Settings → Plugins → SubRemover** (or **SubRemover** in the **Server** section of the sidebar). On the **Run** tab pick your libraries and leave **Test mode** on; on the **Remove subtitles** tab pick your languages, or click **Quick setup: English + no language**. Click **Save**.
 5. Click **Run now**. The status on the **Run** tab shows progress, and its log appears on the **Logs** tab.
 6. When the log looks right, turn Test mode off, set **Max videos to change per run** to a few, and run it again. Check those files in Emby before letting it do the rest.
 

@@ -90,7 +90,7 @@ namespace Emby.Subremover
             },
             new TabLayout
             {
-                Id = SettingsTabId.Subtitles, Name = "Subtitles", Entries = new[]
+                Id = SettingsTabId.Subtitles, Name = "Remove subtitles", Entries = new[]
                 {
                     H("Languages"),
                     W(QuickSetupWidget),
