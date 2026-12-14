@@ -11,29 +11,27 @@ namespace Emby.Subremover.Finder
     {
         internal static readonly (SettingsTabId Tab, string Setting, string Text)[] Entries =
         {
-            (SettingsTabId.Run, "Run now",
-                "Saves your settings and starts a run. It follows the same daily budget as the run that starts by itself: it downloads " +
-                "only what's left of today's limit. The status under the button shows progress, and the log appears on the SubTools Logs tab under \"Find subtitles\"."),
-            (SettingsTabId.Run, "Test mode (nothing is downloaded)",
-                "Each run searches as usual and writes to its log which subtitle it would download for each video, and why that one. " +
-                "Searching is free, so nothing comes off the daily limit and nothing is saved or recorded. Leave it on for your first " +
-                "run and turn it off when the log looks right."),
-            (SettingsTabId.Run, "Libraries to search",
-                "Only videos in the ticked libraries get subtitles."),
-            (SettingsTabId.Run, "Only videos whose path contains",
-                "Only videos whose full path contains this text are looked at; capitals don't matter. For several, separate them with " +
-                "';' (not commas, titles contain those): 'My Movie (2020); My Show'. Leave empty for everything."),
-            (SettingsTabId.Run, "Start by itself every day",
-                "OpenSubtitles gives each account a number of downloads a day and resets the count at midnight UTC. SubFinder starts " +
-                "shortly before that (60 minutes, unless you change it on the Order and quota tab), so it uses what Emby and your other " +
-                "plugins left over that day and wastes nothing. The time is kept in UTC, so it doesn't move when the clocks change. " +
-                "If Emby was off at the start time, the run starts when Emby is back, as long as that's before the reset."),
-            (SettingsTabId.Run, "Videos to ask about per run",
+            (SettingsTabId.Settings, "Running",
+                "Finding subtitles is the first step of SubTools' run, which starts and stops on the Run tab. Every run keeps to the " +
+                "daily budget: it downloads only what's left of today's limit. The status on the Run tab shows what the last run " +
+                "found, and its log is on the Logs tab under \"Find subtitles\"."),
+            (SettingsTabId.Settings, "Which videos",
+                "Find subtitles looks in the libraries ticked on the Run tab (\"Libraries to process\"), narrowed by \"Only process " +
+                "paths containing\" there. Every step of a run uses that one list. Its logs are kept as long as the Run tab's " +
+                "\"Keep run logs for (days)\" says. Its Test mode is on the Run tab too: \"Test mode for step 1 (Find subtitles)\"."),
+            (SettingsTabId.Settings, "Start by itself when no SubTools run found subtitles that day",
+                "Finding subtitles is the first step of SubTools' run (Run tab), so a SubTools run that is scheduled every day does " +
+                "all the finding and nothing else needs to start. This is for the days without one: OpenSubtitles gives each account " +
+                "a number of downloads a day and resets the count at midnight UTC, and when no SubTools run found subtitles in the " +
+                "past day, a run that only finds subtitles starts shortly before that (60 minutes, unless you change it on the " +
+                "Order and quota tab), so the day's downloads aren't wasted. The time is kept in UTC, so it doesn't move when the " +
+                "clocks change. If Emby was off at the start time, the run starts when Emby is back, as long as that's before the reset."),
+            (SettingsTabId.Settings, "Videos to ask about per run",
                 "Searching costs nothing, but providers turn away programs that ask too much. A run stops after asking about this many " +
                 "videos; the next run carries on with the ones after them, because a video with nothing on offer isn't asked about " +
-                "again for a while (Errors tab)."),
+                "again for a while (Not found tab)."),
 
-            (SettingsTabId.Account, "Use SubFinder's own OpenSubtitles account",
+            (SettingsTabId.Account, "Use an OpenSubtitles account of its own",
                 "With this on, SubFinder talks to OpenSubtitles itself, with the account below, and uses that account's downloads " +
                 "first. When they're gone it carries on with Emby's subtitle search, in the middle of a run if need be. The daily limit " +
                 "belongs to the account, so use an account other than the one Emby signs in with; the same account on both sides would " +
@@ -71,7 +69,7 @@ namespace Emby.Subremover.Finder
                 "are off by different amounts was made for another cut or frame rate and is rejected."),
             (SettingsTabId.Matching, "Rejected downloads are never downloaded again",
                 "Every download is written to SubFinder.downloads.json with its result. A subtitle rejected for a video (or removed on " +
-                "the Successes tab) is left out of every later search for that video, under the same number or the same release name. " +
+                "the Found tab) is left out of every later search for that video, under the same number or the same release name. " +
                 "If the same file turns up again under another name, it's recognised by its text after one download and blocked too."),
             (SettingsTabId.Matching, "When the timing can't be measured",
                 "A video with little speech, loud music or very few subtitle lines gives no clear answer. A hash match was made for " +
@@ -80,7 +78,7 @@ namespace Emby.Subremover.Finder
             (SettingsTabId.Order, "Processing order",
                 "The run goes through the videos in this order and stops when the day's downloads are used up, so with about 20 " +
                 "downloads a day the order decides which videos get a subtitle this month. 'Which first' puts movies or TV first, or " +
-                "goes library by library in the order the libraries are listed on the Run tab. 'In this order' sorts inside each of " +
+                "goes library by library in the order the libraries are listed on the Settings tab. 'In this order' sorts inside each of " +
                 "those. Videos already looked at with nothing to show for it are skipped for a while, so each run gets further down the list."),
             (SettingsTabId.Order, "Next episodes of shows being watched go first",
                 "Looks at the episodes anybody watched in the past 30 days and puts the next 3 episodes of each of those shows at the " +
@@ -91,12 +89,12 @@ namespace Emby.Subremover.Finder
                 "downloaded since midnight UTC, less the downloads to leave unused. Downloads Emby makes by itself aren't counted " +
                 "anywhere, so the provider's first refusal ends that account's part of the run and the videos left wait for the next day."),
 
-            (SettingsTabId.Successes, "Successes",
+            (SettingsTabId.Successes, "Found",
                 "Every subtitle SubFinder kept: the video, the language, how it was matched (hash, ID or name), which account " +
                 "downloaded it, what the timing check found and whether it was moved to fit. 'Remove and try another' deletes the " +
                 "ticked subtitle files and marks them as bad, so the next run downloads a different one for those videos."),
 
-            (SettingsTabId.Errors, "Errors",
+            (SettingsTabId.Errors, "Not found",
                 "Videos that still have no subtitle after SubFinder tried. 'Downloads failed the checks': every download for it was " +
                 "rejected; after the number of runs you set, it's skipped until you retry it or its file changes. 'Couldn't be saved': " +
                 "a subtitle can't be written next to the video, because the folder is read-only or full. SubFinder finds that out " +

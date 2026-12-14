@@ -13,10 +13,12 @@ namespace Emby.Subremover
         public static StatusItem Started(DateTime nowLocal) =>
             new StatusItem(Caption, $"Started at {nowLocal:HH:mm}. Reopen this page to see progress and the result.", ItemStatus.InProgress);
 
-        public static StatusItem Describe(TaskState? state, double? progress, TaskResult lastTaskResult, RunSummary lastRun)
+        /// <param name="step">What a running run is doing right now ("finding subtitles"), or null.</param>
+        public static StatusItem Describe(TaskState? state, double? progress, TaskResult lastTaskResult, RunSummary lastRun, string step = null)
         {
             if (state == TaskState.Running)
-                return new StatusItem(Caption, progress.HasValue ? $"Running – {Math.Round(progress.Value)}% done" : "Running", ItemStatus.InProgress);
+                return new StatusItem(Caption, (progress.HasValue ? $"Running – {Math.Round(progress.Value)}% done" : "Running") +
+                                               (string.IsNullOrEmpty(step) ? "" : $" ({step})"), ItemStatus.InProgress);
 
             if (state == TaskState.Cancelling)
                 return new StatusItem(Caption, "Stopping…", ItemStatus.Warning);
@@ -33,16 +35,18 @@ namespace Emby.Subremover
             if (lastRun == null)
                 return new StatusItem(Caption, "Not run yet", ItemStatus.None);
 
+            var find = string.IsNullOrEmpty(lastRun.Find) ? "" : " Find subtitles: " + lastRun.Find;
+            // The first step may have run before the problem with the others was found.
             if (lastRun.Problem != null)
-                return new StatusItem(Caption, $"Didn't run at {When(lastRun.FinishedUtc)}: {lastRun.Problem}", ItemStatus.Failed);
+                return new StatusItem(Caption, $"Didn't run at {When(lastRun.FinishedUtc)}: {lastRun.Problem}" + (find.Length > 0 ? "." + find : ""), ItemStatus.Failed);
 
             var counts = lastRun.DryRun
                 ? $"{lastRun.WouldChange} would change"
                 : $"{lastRun.Changed} changed";
-            var text = $"Last run {When(lastRun.FinishedUtc)}{(lastRun.DryRun ? " (test mode)" : "")}: {counts}, " +
+            var text = $"Last run {When(lastRun.FinishedUtc)}{(lastRun.DryRun ? " (steps 2 to 5 only tested)" : "")}: {counts}, " +
                        $"{lastRun.NothingToDo + lastRun.AlreadyDone} already fine, {lastRun.Failed} failed" +
                        (lastRun.Skipped > 0 ? $", {lastRun.Skipped} skipped after failing before (Errors tab)" : "") +
-                       (lastRun.NoSpace > 0 ? $", {lastRun.NoSpace} left unchanged: not enough free disk space" : "") + $". Log: {lastRun.LogFile}";
+                       (lastRun.NoSpace > 0 ? $", {lastRun.NoSpace} left unchanged: not enough free disk space" : "") + $".{find} Log: {lastRun.LogFile}";
             return new StatusItem(Caption, text, lastRun.Failed > 0 || lastRun.NoSpace > 0 ? ItemStatus.Warning : ItemStatus.Succeeded);
         }
 

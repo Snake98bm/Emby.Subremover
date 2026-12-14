@@ -28,6 +28,17 @@
         #subRemoverSettingsPage .sr-check { display: flex; gap: .6em; align-items: flex-start; margin: .7em 0 1em; cursor: pointer; line-height: 1.4; }
         #subRemoverSettingsPage .sr-check input { margin-top: .2em; flex: none; width: 1.1em; height: 1.1em; accent-color: var(--sr-accent); }
         #subRemoverSettingsPage .sr-indent { margin-left: 1.8em; }
+        #subRemoverSettingsPage .sr-step { margin: .5em 0 .8em; }
+        #subRemoverSettingsPage .sr-stepno { flex: none; min-width: 1.4em; font-weight: 600; opacity: .75; }
+        #subRemoverSettingsPage .sr-link { color: var(--sr-accent); }
+        #subRemoverSettingsPage .sr-stepwarn { color: var(--sr-warn); margin-top: .2em; }
+        #subRemoverSettingsPage .sr-mode { display: inline-block; font-size: .72em; font-weight: 700; letter-spacing: .04em; padding: .15em .6em; border-radius: 999px; margin-left: .7em; vertical-align: middle; border: 1px solid var(--sr-line); white-space: nowrap; }
+        #subRemoverSettingsPage .sr-mode-test { background: rgba(224,160,48,.2); border-color: rgba(224,160,48,.65); color: var(--sr-warn); }
+        #subRemoverSettingsPage .sr-mode-real { background: rgba(82,181,75,.18); border-color: rgba(82,181,75,.6); color: var(--sr-accent); }
+        #subRemoverSettingsPage .sr-mode-off { opacity: .6; }
+        #subRemoverSettingsPage .sr-modenote { margin-left: .5em; font-size: .88em; opacity: .7; }
+        #subRemoverSettingsPage .sr-runmodes { margin: .2em 0 .8em; line-height: 1.8; }
+        #subRemoverSettingsPage .sr-runmodes .sr-mode { margin-left: 0; }
         #subRemoverSettingsPage .sr-muted { opacity: .65; }
         #subRemoverSettingsPage .sr-btn { display: inline-flex; align-items: center; gap: .4em; padding: .6em 1.1em; border-radius: 6px; border: 1px solid var(--sr-line);
           background: var(--sr-soft); color: inherit; font: inherit; cursor: pointer; text-decoration: none; }
@@ -67,6 +78,7 @@
         #subRemoverSettingsPage .sr-change { font-size: .9em; opacity: .85; margin-top: .25em; }
         #subRemoverSettingsPage .sr-change + .sr-change { margin-top: 0; }
         #subRemoverSettingsPage .sr-unrecorded { font-style: italic; opacity: .6; }
+        #subRemoverSettingsPage .sr-card > h3 { margin: 0 0 .6em; }
         #subRemoverSettingsPage .sr-card { border: 1px solid var(--sr-line); border-radius: 8px; padding: 1em 1.2em; margin: 1em 0; background: rgba(128,128,128,.05); }
         #subRemoverSettingsPage .sr-helpbox { margin-top: 2.4em; border-top: 1px solid var(--sr-line); padding-top: .4em; }
         #subRemoverSettingsPage .sr-helpbox dt { font-weight: 600; margin-top: 1em; }
@@ -79,7 +91,6 @@
         <div class="sr-headbtns">
           <span id="srSaveStatusTop" class="sr-muted" role="status"></span>
           <button type="button" class="sr-btn sr-primary" id="srSaveTop">Save</button>
-          <button type="button" class="sr-btn" id="srRunTop" title="Saves your settings and starts a run">▶ Run now</button>
         </div>
       </div>
       <p class="sr-lead" id="srLead"></p>

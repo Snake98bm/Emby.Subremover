@@ -95,9 +95,8 @@ namespace Emby.Subremover.Finder
                 DisplayName = "SubTools: Find subtitles",
                 EmbeddedResourcePath = "Emby.Subremover.Finder.Configuration.settings.html",
                 IsMainConfigPage = false,
-                EnableInMainMenu = Options.ShowInSidebar,
-                MenuSection = "server",
-                MenuIcon = "subtitles"
+                // A tab of SubTools' page, not a sidebar item of its own.
+                EnableInMainMenu = false
             },
             new PluginPageInfo
             {
@@ -106,9 +105,48 @@ namespace Emby.Subremover.Finder
             }
         };
 
-        public FinderPluginOptions Options => _store.Get();
+        public FinderPluginOptions Options => Shared(_store.Get());
 
-        internal FinderPluginOptions OptionsForEditing() => _store.GetCopy();
+        internal FinderPluginOptions OptionsForEditing() => Shared(_store.GetCopy());
+
+        private readonly object _mergeLock = new object();
+        private volatile bool _listsMerged;
+
+        // The libraries, path filter and days to keep logs are SubTools' own (Run tab): one list for every step.
+        private FinderPluginOptions Shared(FinderPluginOptions options)
+        {
+            var plugin = Emby.Subremover.Plugin.Instance;
+            if (plugin == null) return options;   // SubTools is still starting
+            if (!_listsMerged)
+            {
+                lock (_mergeLock)
+                {
+                    if (!_listsMerged)
+                    {
+                        try
+                        {
+                            // What SubFinder.json holds, before SubTools' values go over it.
+                            var tools = plugin.OptionsForEditing();
+                            var note = SharedLists.MergeOnce(tools, _store.GetCopy());
+                            if (note != null)
+                            {
+                                plugin.Save(tools);
+                                if (note.Length > 0) _applicationHost.Resolve<ILogManager>().GetLogger(Name).Info("SubTools: " + note);
+                            }
+                            _listsMerged = true;
+                        }
+                        catch (Exception ex)
+                        {
+                            // Tried again after the next restart (not at every call); until then Find subtitles goes
+                            // by SubTools' list as it is.
+                            _listsMerged = true;
+                            _applicationHost.Resolve<ILogManager>().GetLogger(Name).Warn("SubTools: couldn't carry Find subtitles' libraries over: " + ex.Message);
+                        }
+                    }
+                }
+            }
+            return SharedLists.Apply(options, plugin.Options);
+        }
 
         public void Save(FinderPluginOptions options)
         {
@@ -129,7 +167,8 @@ namespace Emby.Subremover.Finder
         private IScheduledTaskWorker Worker() =>
             _applicationHost.Resolve<ITaskManager>().ScheduledTasks.FirstOrDefault(w => w.ScheduledTask is FindSubtitlesTask);
 
-        internal bool IsRunning
+        // Emby has the Find subtitles task queued, running or stopping.
+        private bool WorkerBusy
         {
             get
             {
@@ -137,6 +176,9 @@ namespace Emby.Subremover.Finder
                 return worker != null && worker.State != TaskState.Idle;
             }
         }
+
+        // Also as the first step of a SubTools run, which holds the same state in memory.
+        internal bool IsRunning => FindSubtitlesTask.Busy || WorkerBusy;
 
         // ---- Run tab
 
@@ -148,6 +190,43 @@ namespace Emby.Subremover.Finder
             Interlocked.Exchange(ref _retryPaths, null);
             _applicationHost.Resolve<ITaskManager>().QueueIfNotRunning<FindSubtitlesTask>();
             return Status("Status", $"Started at {DateTime.Now:HH:mm}.", "InProgress");
+        }
+
+        /// <summary>
+        /// The first step of a SubTools run: finds subtitles before anything is removed or read by OCR.
+        /// </summary>
+        /// <param name="only">Only these videos (ones Emby just added); null for every video.</param>
+        /// <returns>What it did, or null with <paramref name="skipped"/> saying why it didn't run.</returns>
+        internal async Task<(RunSummary Summary, string Skipped)> RunAsStep(ISet<string> only, CancellationToken ct, IProgress<double> progress)
+        {
+            var blocked = Blocked();
+            if (blocked != null) return (null, blocked);
+            var options = OptionsForEditing();
+            if (string.IsNullOrWhiteSpace(options.Libraries) || !options.WantedLanguageList().Any())
+                return (null, "it isn't set up yet: tick libraries on the Run tab and choose its languages on the Find subtitles tab (Matching)");
+            if (!(Worker()?.ScheduledTask is FindSubtitlesTask task)) return (null, "its task isn't loaded yet");
+            var summary = await task.RunOnce(options, null, only, true, ct, progress).ConfigureAwait(false);
+            return summary == null ? (null, "a Find subtitles run is going already") : (summary, null);
+        }
+
+        /// <summary>
+        /// Why the find step of a SubTools run won't download anything as things stand, for its line on the Run tab;
+        /// null when it will. (Its Test mode is a tick box on that tab, so that isn't said here.)
+        /// </summary>
+        internal string StepNote()
+        {
+            var blocked = Blocked();
+            if (blocked != null) return "Off here: " + blocked;
+            return StepNote(Options);
+        }
+
+        internal static string StepNote(FinderPluginOptions options)
+        {
+            if (!options.WantedLanguageList().Any())
+                return "Not set up yet: choose the languages to find on the Find subtitles tab (Matching). Until then this step is skipped.";
+            if (!options.UseEmbyAccount && !options.OwnAccountReady)
+                return "Not set up yet: there's no account to download with (Find subtitles tab, Account). Until then this step finds nothing.";
+            return null;
         }
 
         internal FinderStatusDto Stop()
@@ -168,6 +247,7 @@ namespace Emby.Subremover.Finder
                 if (worker?.State == TaskState.Running)
                     return Status("Status", worker.CurrentProgress.HasValue ? $"Running – {Math.Round(worker.CurrentProgress.Value)}% of the list looked at" : "Running", "InProgress");
                 if (worker?.State == TaskState.Cancelling) return Status("Status", "Stopping…", "Warning");
+                if (FindSubtitlesTask.Busy) return Status("Status", "Running, as the first step of a SubTools run (Run tab).", "InProgress");
 
                 var last = StateStore.Load().LastRun;
                 var result = worker?.LastExecutionResult;
@@ -227,12 +307,14 @@ namespace Emby.Subremover.Finder
                 }
                 else lines.Add("Emby's account: off.");
 
-                if (options.AutoStart)
+                if (RunSchedule.StepKeepsGoing(now, state.LastStepUtc))
+                    lines.Add("Next run: with the next SubTools run (Run tab), as its first step.");
+                else if (options.AutoStart)
                 {
                     var next = RunSchedule.NextStartUtc(now, options.MinutesBeforeReset, options.FollowOwnReset, state.OwnQuota?.ResetUtc, state.StartedForResetUtc);
                     lines.Add(next <= now ? "Next run: starting within a few minutes." : $"Next run starts by itself {When(next)} ({next:HH:mm} UTC).");
                 }
-                else lines.Add("Next run: only when you click Run now (Start by itself is off).");
+                else lines.Add("Next run: with the next SubTools run (Run tab).");
 
                 return Status("Today's downloads", string.Join("\n", lines), warn ? "Warning" : "None");
             }
@@ -264,7 +346,7 @@ namespace Emby.Subremover.Finder
                 catch (Exception ex)
                 {
                     // The sign-in worked; only the note of it for the Run tab couldn't be kept.
-                    return Status(caption, signedIn + " This couldn't be noted for the Run tab: " + ex.Message, "Warning");
+                    return Status(caption, signedIn + " This couldn't be noted for the status: " + ex.Message, "Warning");
                 }
                 return Status(caption, signedIn, "Succeeded");
             }
@@ -345,35 +427,42 @@ namespace Emby.Subremover.Finder
         /// </summary>
         internal FinderStatusDto RemoveSuccesses(IEnumerable<string> ids)
         {
-            const string caption = "Successes";
-            if (IsRunning) return Status(caption, "Nothing removed: a run is going. Try again when it has finished.", "Warning");
-
-            // Both files are read before anything is deleted: with one of them unreadable, nothing is.
-            var store = StateStore;
-            FinderStateFile state;
-            RemovalResult result;
+            const string caption = "Found";
+            // Held while the files are read and saved: a run that starts in that instant waits, rather than write over this.
+            if (WorkerBusy || !FindSubtitlesTask.TryBegin()) return Status(caption, "Nothing removed: a run is going. Try again when it has finished.", "Warning");
             try
             {
-                state = store.Load();
-                result = SuccessRemoval.Remove(Record, state, ids, SuccessLog);
-            }
-            catch (Exception ex)
-            {
-                return Status(caption, "Nothing removed: " + ex.Message, "Failed");
-            }
-            if (result.Removed > 0) _stillNeeded.Changed(DateTime.UtcNow);
-            if (result.Chosen == 0) return Status(caption, "Nothing removed: none of the ticked subtitles are on the list any more. Click Refresh.", "Warning");
+                // Both files are read before anything is deleted: with one of them unreadable, nothing is.
+                var store = StateStore;
+                FinderStateFile state;
+                RemovalResult result;
+                try
+                {
+                    state = store.Load();
+                    result = SuccessRemoval.Remove(Record, state, ids, SuccessLog);
+                }
+                catch (Exception ex)
+                {
+                    return Status(caption, "Nothing removed: " + ex.Message, "Failed");
+                }
+                if (result.Removed > 0) _stillNeeded.Changed(DateTime.UtcNow);
+                if (result.Chosen == 0) return Status(caption, "Nothing removed: none of the ticked subtitles are on the list any more. Click Refresh.", "Warning");
 
-            var text = result.Describe();
-            try
-            {
-                store.Save(state);
+                var text = result.Describe();
+                try
+                {
+                    store.Save(state);
+                }
+                catch (Exception ex)
+                {
+                    return Status(caption, text + " The Not found tab couldn't be brought up to date: " + ex.Message, "Warning");
+                }
+                return Status(caption, text, result.Failed > 0 ? "Warning" : "Succeeded");
             }
-            catch (Exception ex)
+            finally
             {
-                return Status(caption, text + " The Errors tab couldn't be brought up to date: " + ex.Message, "Warning");
+                FindSubtitlesTask.End();
             }
-            return Status(caption, text, result.Failed > 0 ? "Warning" : "Succeeded");
         }
 
         // ---- Errors tab
@@ -388,9 +477,10 @@ namespace Emby.Subremover.Finder
 
         internal FinderStatusDto RetryFailed(IEnumerable<string> paths, bool runNow)
         {
-            const string caption = "Errors";
+            const string caption = "Not found";
             // A running task holds the state in memory and would write the failures back when it saves.
-            if (IsRunning) return Status(caption, "Nothing changed: a run is going. Try again when it has finished.", "Warning");
+            // Held while the list is read and saved, as for Remove.
+            if (WorkerBusy || !FindSubtitlesTask.TryBegin()) return Status(caption, "Nothing changed: a run is going. Try again when it has finished.", "Warning");
             var store = StateStore;
             List<string> chosen;
             try
@@ -407,9 +497,13 @@ namespace Emby.Subremover.Finder
             {
                 return Status(caption, "Nothing changed: " + ex.Message, "Failed");
             }
+            finally
+            {
+                FindSubtitlesTask.End();
+            }
 
             var log = FailureLog;
-            foreach (var p in chosen) log.Write((runNow ? "RETRY    " : "FORGOTTEN ") + p + (runNow ? ": retry started from the Errors tab" : ": the next run tries it again"));
+            foreach (var p in chosen) log.Write((runNow ? "RETRY    " : "FORGOTTEN ") + p + (runNow ? ": retry started from the Not found tab" : ": the next run tries it again"));
             var what = chosen.Count == 1 ? "1 video" : chosen.Count + " videos";
             if (!runNow) return Status(caption, $"The next run tries {what} again.", "Succeeded");
 

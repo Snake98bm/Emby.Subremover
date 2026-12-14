@@ -134,6 +134,15 @@ namespace Emby.Subremover
             return RunStatus.Started(DateTime.Now);
         }
 
+        /// <returns>The status line to show after Stop was clicked.</returns>
+        internal StatusItem StopRun()
+        {
+            var worker = RemoveTaskWorker();
+            if (worker == null || worker.State == TaskState.Idle) return CurrentStatus();
+            _applicationHost.Resolve<ITaskManager>().Cancel(worker);
+            return new StatusItem("Status", "Stopping…", ItemStatus.Warning);
+        }
+
         // ---- Updates from GitHub releases
 
         internal UpdateStateStore UpdateStore =>
@@ -902,7 +911,7 @@ namespace Emby.Subremover
             try
             {
                 var worker = RemoveTaskWorker();
-                return RunStatus.Describe(worker?.State, worker?.CurrentProgress, worker?.LastExecutionResult, _state.Load().LastRun);
+                return RunStatus.Describe(worker?.State, worker?.CurrentProgress, worker?.LastExecutionResult, _state.Load().LastRun, RemoveSubtitlesTask.Step);
             }
             catch (Exception ex)
             {

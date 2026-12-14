@@ -719,6 +719,9 @@ namespace Emby.Subremover.Core
                 record.Tracks.Add(rec);
                 lines.Add($"built-in {t.Describe()}: {said}");
             }
+            // Counted per video as it is now: a changed video starts again.
+            if (record.Tracks.Any(x => x.Status == BuiltInStatus.Failed))
+                record.FailedRuns = (earlier != null && earlier.VideoStamp != null && earlier.VideoStamp.Matches(videoStamp) ? earlier.FailedRuns : 0) + 1;
             BuiltIn.Put(record);
             return lines;
         }
@@ -736,7 +739,7 @@ namespace Emby.Subremover.Core
                 var ours = ownEarlier != null && string.Equals(cover.Path, ownEarlier, StringComparison.OrdinalIgnoreCase);
                 rec.Status = ours ? BuiltInStatus.Fixed : BuiltInStatus.Covered;
                 rec.File = cover.Path;
-                rec.Note = ours ? $"its corrected copy {cover.Name} is there" : $"not written: {cover.Name} in the same language " + (cover.Action == TimingAction.Shift ? "is moved to match" : "is in sync");
+                rec.Note = ours ? $"its corrected copy {cover.Name} is there" : $"not written: {cover.Name} in the same language " + (cover.Action != TimingAction.Shift ? "is in sync" : _countOnly ? "would be moved to match" : "is moved to match");
                 if (ours) Interlocked.Increment(ref BuiltInFixed);
                 else Interlocked.Increment(ref BuiltInCovered);
                 return;
@@ -775,8 +778,10 @@ namespace Emby.Subremover.Core
             try
             {
                 File.WriteAllBytes(temp, new UTF8Encoding(false).GetBytes(SrtTimes.Shift(m.Text, m.Result.OffsetMs)));
-                if (File.Exists(target)) File.Delete(target);   // only this track's own earlier copy (CorrectedPath)
-                File.Move(temp, target);
+                // Only this track's own earlier copy can be there (CorrectedPath). Swapped in one step, so a failure
+                // leaves the earlier copy rather than none.
+                if (File.Exists(target)) File.Replace(temp, target, null);
+                else File.Move(temp, target);
                 rec.Status = BuiltInStatus.Fixed;
                 rec.Note = $"wrote a corrected copy, {Path.GetFileName(target)} (every cue {SrtTimes.Describe(m.Result.OffsetMs)}); the video is unchanged";
                 Interlocked.Increment(ref BuiltInFixed);

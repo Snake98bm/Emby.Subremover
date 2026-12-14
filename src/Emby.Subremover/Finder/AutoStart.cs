@@ -11,7 +11,7 @@ using MediaBrowser.Model.Tasks;
 namespace Emby.Subremover.Finder
 {
     /// <summary>
-    /// "Start by itself every day": looks at the clock once a minute and starts the run when it's the set number of
+    /// "Start by itself when no SubTools run found subtitles that day": looks at the clock once a minute and starts the run when it's the set number of
     /// minutes before the daily limit resets. Kept here rather than as an Emby task trigger because the reset is at
     /// midnight UTC and a trigger's time is local, so it would be an hour off for half the year.
     /// </summary>
@@ -50,6 +50,8 @@ namespace Emby.Subremover.Finder
                 var state = _store.Load();
                 var reset = RunSchedule.ResetFor(now, options.FollowOwnReset, state.OwnQuota?.ResetUtc);
                 if (!RunSchedule.IsDue(now, reset, options.MinutesBeforeReset, state.StartedForResetUtc)) return;
+                // SubTools' own runs already find subtitles every day: one run does it all.
+                if (RunSchedule.StepKeepsGoing(now, state.LastStepUtc)) return;
 
                 // Noted first, so a run that fails at once isn't started again every minute until the reset.
                 _store.Change(s => s.StartedForResetUtc = reset);

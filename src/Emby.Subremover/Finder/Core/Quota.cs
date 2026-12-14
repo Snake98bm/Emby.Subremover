@@ -70,6 +70,13 @@ namespace Emby.Subremover.Finder.Core
             nowUtc >= StartFor(resetUtc, minutesBefore) && nowUtc < resetUtc
             && !(startedForResetUtc.HasValue && Math.Abs((startedForResetUtc.Value - resetUtc).TotalMinutes) < 1);
 
+        /// <summary>
+        /// Whether SubTools' own runs are finding subtitles as their first step: one did, for real, in the past 26 hours
+        /// (a daily run with some slack). The daily start before the reset then stays quiet: one run does it all.
+        /// </summary>
+        public static bool StepKeepsGoing(DateTime nowUtc, DateTime? lastStepUtc) =>
+            lastStepUtc.HasValue && nowUtc - lastStepUtc.Value < TimeSpan.FromHours(26);
+
         /// <summary>The next time the run starts by itself.</summary>
         public static DateTime NextStartUtc(DateTime nowUtc, int minutesBefore, bool followOwn, DateTime? ownResetUtc, DateTime? startedForResetUtc)
         {

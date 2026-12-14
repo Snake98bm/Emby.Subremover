@@ -246,7 +246,8 @@ public sealed class SettingsAndLogTests : IDisposable
 
         var lines = options.DescribeSettings();
 
-        Assert.Contains("Test mode (dry run): on", lines);
+        Assert.Contains("Test mode for steps 2 to 5 (remove tracks, OCR, ads, timing): on", lines);
+        Assert.Contains("Test mode for step 1 (Find subtitles): on", lines);
         Assert.Contains("Subtitle languages to keep: eng,spa", lines);
         Assert.Contains("Guess the language of subtitles with no language set: on", lines);
         Assert.Contains("Only process paths containing: My Movie (2020); My Show", lines);
@@ -332,7 +333,7 @@ public sealed class SettingsAndLogTests : IDisposable
     {
         var tabs = SettingsLayout.Page();
 
-        Assert.Equal(new[] { "Run", "Subtitles", "Subtitle files", "Backups", "Errors", "Logs" }, tabs.Where(t => !t.OnFinderPage).Select(t => t.Name));
+        Assert.Equal(new[] { "Run", "Remove subtitles", "Subtitle files", "OCR", "Backups", "Errors", "Logs" }, tabs.Where(t => !t.OnFinderPage).Select(t => t.Name));
         // Hash-matched subtitles are shown on the Find subtitles page, with their settings and buttons.
         var hash = Assert.Single(tabs, t => t.OnFinderPage);
         Assert.Equal("Hash-matched", hash.Name);
@@ -340,11 +341,27 @@ public sealed class SettingsAndLogTests : IDisposable
         Assert.Contains(hash.Entries, e => e.Field?.Name == nameof(PluginOptions.DownloadHashMatchedSubtitles));
         Assert.DoesNotContain(tabs[2].Entries, e => e.Text == SettingsLayout.HashWidget);
         Assert.Equal(SettingsLayout.RunWidget, tabs[0].Entries[0].Text);
-        Assert.Equal(nameof(PluginOptions.DryRun), tabs[0].Entries[1].Field.Name);
+        // One run does everything: its steps are listed on the Run tab, in the order a run does them, each with its switch.
+        Assert.Equal(new[]
+            {
+                nameof(PluginOptions.RunFindSubtitles), nameof(PluginOptions.RunRemoveTracks), nameof(PluginOptions.OcrPictureSubtitles),
+                nameof(PluginOptions.RemoveSubtitleAds), nameof(PluginOptions.FixSubtitleTiming)
+            },
+            tabs[0].Entries.Where(e => e.Kind == SettingsLayout.Step).Select(e => e.Field.Name));
+        Assert.All(tabs[0].Entries.Where(e => e.Kind == SettingsLayout.Step), e => Assert.Equal("bool", e.Field.Kind));
+        // A step that has a tab of its own is a setting there too; both show the same value, which is saved once.
+        Assert.Contains(tabs[2].Entries, e => e.Kind == SettingsLayout.Field && e.Field.Name == nameof(PluginOptions.FixSubtitleTiming));
+        Assert.Single(SettingsLayout.FieldNames, n => n == nameof(PluginOptions.FixSubtitleTiming));
+        // The two Test modes come right after the steps, in the steps' order, then the exception of the second.
+        Assert.Equal(new[] { nameof(PluginOptions.FindTestMode), nameof(PluginOptions.DryRun), nameof(PluginOptions.SubtitleFilesInTestMode) },
+            tabs[0].Entries.Where(e => e.Kind == SettingsLayout.Field).Take(3).Select(e => e.Field.Name));
         Assert.Contains(tabs[1].Entries, e => e.Kind == SettingsLayout.Widget && e.Text == SettingsLayout.QuickSetupWidget);
-        Assert.Contains(tabs[3].Entries, e => e.Kind == SettingsLayout.Widget && e.Text == SettingsLayout.RestoreWidget);
-        Assert.Contains(tabs[4].Entries, e => e.Kind == SettingsLayout.Widget && e.Text == SettingsLayout.ErrorsWidget);
-        Assert.Contains(tabs[5].Entries, e => e.Kind == SettingsLayout.Widget && e.Text == SettingsLayout.LogsWidget);
+        Assert.Contains(tabs[4].Entries, e => e.Kind == SettingsLayout.Widget && e.Text == SettingsLayout.RestoreWidget);
+        Assert.Contains(tabs[5].Entries, e => e.Kind == SettingsLayout.Widget && e.Text == SettingsLayout.ErrorsWidget);
+        Assert.Contains(tabs[6].Entries, e => e.Kind == SettingsLayout.Widget && e.Text == SettingsLayout.LogsWidget);
+        // OCR has a tab of its own, right after Subtitle files.
+        Assert.Contains(tabs[3].Entries, e => e.Field?.Name == nameof(PluginOptions.OcrPictureSubtitles));
+        Assert.DoesNotContain(tabs[2].Entries, e => e.Field?.Name == nameof(PluginOptions.OcrModel));
     }
 
     [Fact]
@@ -398,14 +415,16 @@ public sealed class SettingsAndLogTests : IDisposable
             foreach (var field in tab.Entries.Where(e => e.Kind == SettingsLayout.Field))
                 Assert.Contains(tab.Help, e => field.Field.Label.StartsWith(e.Setting));
         }
-        Assert.StartsWith("When on, nothing is changed", SettingsHelp.For(SettingsTabId.Run)[1].Text);
+        Assert.StartsWith("When on, no video or subtitle file is changed", SettingsHelp.For(SettingsTabId.Run).Single(e => e.Setting == "Test mode for steps 2 to 5 (remove tracks, OCR, ads, timing)").Text);
+        // The run's steps are explained on the Run tab, also the ones whose settings are on another tab.
+        Assert.Contains(SettingsHelp.For(SettingsTabId.Run), e => e.Setting == "What a run does, in this order");
     }
 
     [Fact]
     public void Page_draws_each_setting_from_its_property()
     {
         var dryRun = SettingsLayout.Describe(nameof(PluginOptions.DryRun));
-        Assert.Equal(("bool", "Test mode (dry run)", "Nothing is changed; the log shows what would happen."), (dryRun.Kind, dryRun.Label, dryRun.Description));
+        Assert.Equal(("bool", "Test mode for steps 2 to 5 (remove tracks, OCR, ads, timing)", "No video or subtitle file is changed: the log shows what would happen. Affects steps 2 to 5 only, not step 1."), (dryRun.Kind, dryRun.Label, dryRun.Description));
 
         Assert.Equal(("multiselect", "Libraries"), (SettingsLayout.Describe(nameof(PluginOptions.Libraries)).Kind, SettingsLayout.Describe(nameof(PluginOptions.Libraries)).Source));
         Assert.Equal(("multiselect", "Languages"), (SettingsLayout.Describe(nameof(PluginOptions.KeepLanguages)).Kind, SettingsLayout.Describe(nameof(PluginOptions.KeepLanguages)).Source));
@@ -459,7 +478,7 @@ public sealed class SettingsAndLogTests : IDisposable
     [Theory]
     [InlineData(nameof(PluginOptions.MaxItemsPerRun), "-1", "'Max videos to change per run' must be between 0 and 100000.")]
     [InlineData(nameof(PluginOptions.MaxItemsPerRun), "lots", "'Max videos to change per run' must be a whole number.")]
-    [InlineData(nameof(PluginOptions.DryRun), "maybe", "'Test mode (dry run)' must be on or off.")]
+    [InlineData(nameof(PluginOptions.DryRun), "maybe", "'Test mode for steps 2 to 5 (remove tracks, OCR, ads, timing)' must be on or off.")]
     [InlineData(nameof(PluginOptions.BackupMode), "Sideways", "'Backup of the original file' has no choice 'Sideways'.")]
     public void A_bad_value_is_refused_by_the_setting_name(string name, string value, string expected)
     {

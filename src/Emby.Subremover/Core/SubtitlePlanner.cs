@@ -46,6 +46,18 @@ namespace Emby.Subremover.Core
         public bool CheckEveryTextSubtitle { get; set; }
         public bool PreferExistingFiles { get; set; }
 
+        /// <summary>
+        /// "OCR is the last resort": no OCR for a language that has a real text subtitle file, or that Find subtitles
+        /// still has to look for.
+        /// </summary>
+        public bool OcrLastResort { get; set; }
+
+        /// <summary>
+        /// "Remove unwanted subtitle tracks from videos" is off: no video is rewritten. Tracks that would go stay (and
+        /// still get no file or OCR); the kept ones can still be extracted and read by OCR.
+        /// </summary>
+        public bool LeaveVideoAlone { get; set; }
+
         public static ISet<string> ParseLanguages(string csv) =>
             new HashSet<string>(
                 (csv ?? string.Empty).Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries)
@@ -59,6 +71,8 @@ namespace Emby.Subremover.Core
             FixWrongTags, RemoveUnknownWrongTags, CheckEveryTextSubtitle)
             // Only added when on, so turning it off (or upgrading) doesn't make every video get checked again.
             + (RemoveHearingImpaired && RemoveHearingImpairedAlways ? "|SdhAlways" : "")
+            + (OcrPictureSubtitles && OcrLastResort ? "|OcrLast" : "")
+            + (LeaveVideoAlone ? "|NoRemove" : "")
             + (DefaultLanguage != null && DefaultLanguageFallbacks != null && DefaultLanguageFallbacks.Count > 0
                 ? "|Fallback=" + string.Join(",", DefaultLanguageFallbacks) : "");
     }
@@ -89,6 +103,16 @@ namespace Emby.Subremover.Core
         public List<ProbeStream> Remove { get; } = new List<ProbeStream>();
         public List<ExtractJob> Extract { get; } = new List<ExtractJob>();
         public List<OcrJob> Ocr { get; } = new List<OcrJob>();
+
+        /// <summary>
+        /// Picture tracks that would be read by OCR but aren't in this run ("OCR is the last resort"), and why. Not
+        /// work: a video with nothing else to do is done until Find subtitles has had its turn.
+        /// </summary>
+        public List<(ProbeStream Stream, OcrHold Why)> OcrHeld { get; } = new List<(ProbeStream Stream, OcrHold Why)>();
+
+        /// <summary>The languages whose OCR waits for Find subtitles.</summary>
+        public List<string> OcrWaitingLanguages() =>
+            OcrHeld.Where(h => h.Why == OcrHold.WaitingForFind).Select(h => h.Stream.Language).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
         /// <summary>Kept track that gets the "default" flag; every other kept subtitle loses it. Null leaves the flags alone.</summary>
         public ProbeStream NewDefault { get; set; }
@@ -162,8 +186,9 @@ namespace Emby.Subremover.Core
 
         /// <param name="existingFiles">Subtitle files already next to the video that SubRemover didn't make (language -> file name).</param>
         /// <param name="ocrFileIsCurrent">With "Redo if made by an older OCR": whether an existing OCR file was made by today's OCR.</param>
+        /// <param name="ocrHolds">"OCR is the last resort": the languages whose full picture tracks get no OCR now (see <see cref="OcrLastResort"/>).</param>
         public static SubtitlePlan Plan(ProbeResult probe, PlannerSettings settings, string videoPath, IDictionary<string, string> existingFiles = null,
-            Func<string, bool> ocrFileIsCurrent = null)
+            Func<string, bool> ocrFileIsCurrent = null, IDictionary<string, OcrHold> ocrHolds = null)
         {
             var plan = new SubtitlePlan { CanWriteLanguages = FfmpegArgs.CanSetSubtitleFlags(videoPath) };
             var usedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -175,6 +200,8 @@ namespace Emby.Subremover.Core
                 foreach (var kv in existingFiles.Where(kv => settings.KeepLanguages.Contains(kv.Key))) plan.LeftToExistingFiles[kv.Key] = kv.Value;
             }
             bool LeftToFile(ProbeStream s) => plan.LeftToExistingFiles.ContainsKey(EffectiveLanguage(s));
+            // A forced track is never held: it only has the foreign lines, and no downloaded subtitle replaces it.
+            bool Held(ProbeStream s) => settings.OcrLastResort && ocrHolds != null && !s.IsForced && ocrHolds.ContainsKey(s.Language);
 
             // Languages that keep a regular (not SDH, forced-only or commentary) track. SDH is only removed where one of
             // these stays, so a video whose only English track is SDH doesn't lose its English subtitles.
@@ -197,7 +224,7 @@ namespace Emby.Subremover.Core
             if (settings.MarkDefaultInName && (defaultTarget == null || !plan.LeftToExistingFiles.ContainsKey(defaultTarget)))
             {
                 var candidates = subtitles.Where(x => CanBeDefault(x) && !LeftToFile(x) && FileLanguage(x, settings) != null && ShouldKeep(x, settings, regularLanguages)
-                                                      && (WillOcr(x, settings, keptText) || (settings.ExtractTextSubtitles && IsTextCodec(x.codec_name))))
+                                                      && ((WillOcr(x, settings, keptText) && !Held(x)) || (settings.ExtractTextSubtitles && IsTextCodec(x.codec_name))))
                     .ToList();
                 defaultSidecar = Best(candidates.Where(x => SameLanguage(FileLanguage(x, settings), defaultLanguage)))
                                  ?? Best(candidates.Where(x => subtitles.Any(f => f.Disposition("default") && SameLanguage(f.Language, FileLanguage(x, settings)))))
@@ -208,11 +235,16 @@ namespace Emby.Subremover.Core
             {
                 if (!ShouldKeep(s, settings, regularLanguages))
                 {
-                    plan.Remove.Add(s);
+                    if (settings.LeaveVideoAlone) plan.Keep.Add(s);
+                    else plan.Remove.Add(s);
                     continue;
                 }
 
-                if (WillOcr(s, settings, keptText) && !LeftToFile(s))
+                if (WillOcr(s, settings, keptText) && !LeftToFile(s) && Held(s))
+                {
+                    plan.OcrHeld.Add((s, ocrHolds[s.Language]));
+                }
+                else if (WillOcr(s, settings, keptText) && !LeftToFile(s))
                 {
                     var output = SidecarPath(videoPath, s, usedPaths, "." + PictureCodecMarkers[s.codec_name], ".srt", s == defaultSidecar);
                     var redoOlder = !string.IsNullOrEmpty(settings.OcrRedoOlder) && ocrFileIsCurrent != null && !ocrFileIsCurrent(output);
@@ -235,7 +267,7 @@ namespace Emby.Subremover.Core
                     });
 
                     // A track that only has a guess for its file stays in the video as it is.
-                    if (settings.RemoveExtractedFromVideo && s.Language != "und" && (s.GuessedLanguage == null || s.LanguageGuessed))
+                    if (settings.RemoveExtractedFromVideo && !settings.LeaveVideoAlone && s.Language != "und" && (s.GuessedLanguage == null || s.LanguageGuessed))
                     {
                         plan.Remove.Add(s);
                         continue;
@@ -246,13 +278,13 @@ namespace Emby.Subremover.Core
             }
 
             var canFlag = FfmpegArgs.CanSetSubtitleFlags(videoPath);
-            if (settings.MakeRegularDefault && canFlag)
+            if (settings.MakeRegularDefault && canFlag && !settings.LeaveVideoAlone)
                 plan.NewDefault = RegularDefault(subtitles, plan.Keep.Where(x => !LeftToFile(x)).ToList(), defaultLanguage);
 
             // Emby prefers an embedded track flagged default over a file, so in a language left to an existing file the
             // embedded flags come off. The tracks themselves stay, as a fallback if that file turns out wrong. This goes by
             // the track's own language: a guess only noted for files ("never change tracks") doesn't change the video.
-            if (canFlag && plan.NewDefault == null)
+            if (canFlag && plan.NewDefault == null && !settings.LeaveVideoAlone)
                 plan.ClearDefault.AddRange(plan.Keep.Where(x => plan.LeftToExistingFiles.ContainsKey(x.Language) && x.Disposition("default")));
 
             // MP4/MOV turn the first subtitle back on when none is default, so clearing the last one would fail the check

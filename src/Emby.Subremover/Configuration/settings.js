@@ -42,12 +42,41 @@ define([], function () {
 
     var STATE_CLASS = { Succeeded: 'ok', Failed: 'err', Warning: 'warn', InProgress: 'busy', Unavailable: 'warn', Unknown: 'warn' };
 
+    var FINDER_PAGE = '#!/configurationpage?name=SubToolsFinderSettings';
+
+    // The run's steps (Run tab): the tab each one's settings are on, and what the step line says about it.
+    var STEP_TAB = {
+        RunFindSubtitles: { Id: 'Find', Name: 'Find subtitles' },
+        RunRemoveTracks: { Id: 'Subtitles', Name: 'Remove subtitles' },
+        OcrPictureSubtitles: { Id: 'Ocr', Name: 'OCR' },
+        RemoveSubtitleAds: { Id: 'SubtitleFiles', Name: 'Subtitle files' },
+        FixSubtitleTiming: { Id: 'SubtitleFiles', Name: 'Subtitle files' }
+    };
+    var STEP_NOTE = {
+        RunFindSubtitles: 'Downloads a matching, checked subtitle for videos that have none, within the daily download limit.',
+        RunRemoveTracks: 'Takes out the subtitle tracks you don\'t keep. Off: no video is rewritten.',
+        OcrPictureSubtitles: 'Turns picture subtitles (PGS/DVD) into text files. A last resort: only where step 1 found nothing.',
+        RemoveSubtitleAds: 'Takes ad lines out of the subtitle files next to your videos, also the ones step 1 just downloaded.',
+        FixSubtitleTiming: 'Measures each subtitle file against the video\'s speech and shifts the ones that are off.'
+    };
+
+    // What a step that works for real does, for its line on the Run tab.
+    var STEP_REAL = {
+        RunFindSubtitles: 'downloads subtitles',
+        RunRemoveTracks: 'rewrites videos',
+        OcrPictureSubtitles: 'writes subtitle files',
+        RemoveSubtitleAds: 'changes subtitle files',
+        FixSubtitleTiming: 'changes subtitle files'
+    };
+    var STEP_ORDER = ['RunFindSubtitles', 'RunRemoveTracks', 'OcrPictureSubtitles', 'RemoveSubtitleAds', 'FixSubtitleTiming'];
+
     return function (view) {
         var page = null;        // what GET SubRemover/Page returned
         var values = {};        // setting name -> value text, as it will be saved
         var fields = {};        // setting name -> FieldDto
         var rows = {};          // setting name -> the element to show or hide
         var redraw = {};        // setting name -> function that refreshes its control from values
+        var modeRedraw = [];    // functions that refresh what says which steps only test (step tags, the line by Run now)
         var loaded = false;
         var dirty = false;
         var pollTimer = null;
@@ -67,10 +96,26 @@ define([], function () {
             setSaveStatus('Unsaved changes — click Save.');
         }
 
+        // The Find subtitles tab is a page of its own: changes not saved yet are saved on the way there, not lost.
+        function leaveFor(href) {
+            return function (e) {
+                if (!dirty) return;
+                e.preventDefault();
+                save().then(function (ok) { if (ok) window.location.href = href; });
+            };
+        }
+
+        // A setting can show twice (a step on the Run tab, and on the tab with its details): every control of it is told.
+        function onRedraw(name, fn) {
+            var before = redraw[name];
+            redraw[name] = before ? function () { before(); fn(); } : fn;
+        }
+
         function setValue(name, value) {
             values[name] = value;
             markDirty();
             applyConditions();
+            if (STEP_TAB[name] && redraw[name]) redraw[name]();
             if (name === 'KeepLanguages') {
                 ['DefaultLanguage', 'DefaultLanguageFallback1', 'DefaultLanguageFallback2'].forEach(function (n) { if (redraw[n]) redraw[n](); });
             }
@@ -116,6 +161,77 @@ define([], function () {
             Object.keys(rows).forEach(function (name) {
                 rows[name].style.display = conditionMet(fields[name].VisibleIf) ? '' : 'none';
             });
+            // Any box may change which steps only test: every step's tag and the line by Run now are brought up to date.
+            modeRedraw.forEach(function (fn) { fn(); });
+        }
+
+        // What a step does as the boxes stand now: 'off', 'test' or 'real'. There are two Test modes and neither touches
+        // the other's steps: one for step 1, one for steps 2 to 5, whose exception lets steps 4 and 5 work for real.
+        // StepModes.cs says the same at the top of the run's log.
+        function stepMode(name) {
+            if (values[name] !== 'true') return 'off';
+            if (name === 'RunFindSubtitles') return values.FindTestMode === 'true' ? 'test' : 'real';
+            var test = values.DryRun === 'true';
+            if (name === 'RemoveSubtitleAds' || name === 'FixSubtitleTiming') test = test && values.SubtitleFilesInTestMode !== 'true';
+            return test ? 'test' : 'real';
+        }
+
+        // The tag after a step's name: TEST ONLY, FOR REAL or OFF, and which Test mode box decides it.
+        function stepTag(name) {
+            var tag = h('span', { class: 'sr-mode' });
+            var note = h('span', { class: 'sr-modenote' });
+            var first = name === 'RunFindSubtitles';
+            function update() {
+                var mode = stepMode(name);
+                tag.className = 'sr-mode sr-mode-' + mode;
+                tag.textContent = mode === 'test' ? 'TEST ONLY' : mode === 'real' ? 'FOR REAL' : 'OFF';
+                var which = first ? 'Test mode for step 1' : 'Test mode for steps 2 to 5';
+                if (mode === 'off') note.textContent = 'skipped';
+                else if (mode === 'test') {
+                    note.textContent = (first ? 'downloads nothing' : 'changes nothing') + ', the log says what it would do (' + which + ' is on)';
+                    if (name === 'RunRemoveTracks' && values.SubtitleFilesInTestMode === 'true' && values.DownloadHashMatchedSubtitles === 'true')
+                        note.textContent += '; hash-matched subtitles still download';
+                } else {
+                    note.textContent = STEP_REAL[name] + (!first && values.DryRun === 'true' ? ' (the subtitle files exception is on)' : ' (' + which + ' is off)');
+                }
+            }
+            modeRedraw.push(update);
+            update();
+            return h('span', { class: 'sr-modebox' }, [tag, note]);
+        }
+
+        // By Run now: what a run started this moment would only test and what it would really do.
+        function runModes() {
+            var line = h('div', { class: 'sr-runmodes' });
+            function steps(list) {
+                var text = list.length === 1 ? 'Step ' + list[0] : 'Steps ' + list.slice(0, -1).join(', ') + ' and ' + list[list.length - 1];
+                return text;
+            }
+            function update() {
+                var test = [], real = [];
+                STEP_ORDER.forEach(function (name, i) {
+                    var mode = stepMode(name);
+                    if (mode === 'test') test.push(i + 1); else if (mode === 'real') real.push(i + 1);
+                });
+                line.textContent = '';
+                if (!test.length && !real.length) {
+                    line.className = 'sr-runmodes';
+                    line.appendChild(document.createTextNode('No step is ticked: a run does nothing.'));
+                    return;
+                }
+                line.className = 'sr-runmodes ' + (real.length ? test.length ? 'mixed' : 'real' : 'test');
+                if (test.length) {
+                    line.appendChild(h('span', { class: 'sr-mode sr-mode-test', text: 'TEST ONLY' }));
+                    line.appendChild(document.createTextNode(' ' + steps(test) + (test.length === 1 ? ' changes' : ' change') + ' nothing. '));
+                }
+                if (real.length) {
+                    line.appendChild(h('span', { class: 'sr-mode sr-mode-real', text: 'FOR REAL' }));
+                    line.appendChild(document.createTextNode(' ' + steps(real) + (real.length === 1 ? ' downloads or changes' : ' download or change') + ' files.'));
+                }
+            }
+            modeRedraw.push(update);
+            update();
+            return line;
         }
 
         function choicesFor(field) {
@@ -145,11 +261,33 @@ define([], function () {
         function boolControl(field) {
             var box = h('input', { type: 'checkbox', checked: values[field.Name] === 'true',
                 onchange: function () { setValue(field.Name, box.checked ? 'true' : 'false'); } });
-            redraw[field.Name] = function () { box.checked = values[field.Name] === 'true'; };
+            onRedraw(field.Name, function () { box.checked = values[field.Name] === 'true'; });
             return h('label', { class: 'sr-check' }, [box, h('span', {}, [
                 h('strong', { text: field.Label }),
                 field.Description ? h('br') : null,
                 field.Description ? h('span', { class: 'sr-muted', text: field.Description }) : null
+            ])]);
+        }
+
+        // One step of the run, on the Run tab: its number, its on/off box and where its settings are.
+        function stepControl(field, number) {
+            fields[field.Name] = fields[field.Name] || field;
+            var box = h('input', { type: 'checkbox', checked: values[field.Name] === 'true',
+                onchange: function () { setValue(field.Name, box.checked ? 'true' : 'false'); } });
+            onRedraw(field.Name, function () { box.checked = values[field.Name] === 'true'; });
+            var where = STEP_TAB[field.Name];
+            var warning = (page.StepWarnings || {})[field.Name];
+            var link = where.Id === 'Find'
+                ? h('a', { class: 'sr-link', href: FINDER_PAGE, text: where.Name + ' tab', onclick: leaveFor(FINDER_PAGE) })
+                : h('a', { class: 'sr-link', href: '#', text: where.Name + ' tab', onclick: function (e) { e.preventDefault(); showTab(where.Id); } });
+            return h('label', { class: 'sr-check sr-step' }, [h('span', { class: 'sr-stepno', text: number + '.' }), box, h('span', {}, [
+                h('strong', { text: field.Label }),
+                stepTag(field.Name),
+                h('br'),
+                h('span', { class: 'sr-muted', text: (STEP_NOTE[field.Name] || field.Description) + ' Settings: ' }),
+                link,
+                // Why the step won't do real work as things stand (not set up yet).
+                warning ? h('div', { class: 'sr-stepwarn', text: '⚠ ' + warning }) : null
             ])]);
         }
 
@@ -252,14 +390,18 @@ define([], function () {
 
         // ---------------------------------------------------------------- the page's own parts
 
+        // One run does every step that is ticked below, in order. It starts and stops here.
         function runWidget() {
             var box = h('div', { class: 'sr-status', id: 'srRunStatus', role: 'status' });
             showStatus(box, page.Status);
-            return h('div', {}, [
+            return h('div', { class: 'sr-card' }, [
+                h('h3', { text: 'Run' }),
                 h('div', { class: 'sr-buttons' }, [
                     h('button', { type: 'button', class: 'sr-btn sr-primary', text: '▶ Run now', onclick: runNow }),
-                    h('span', { class: 'sr-muted', text: 'Saves your settings, then starts a run. Scheduled runs: Scheduled Tasks → SubRemover.' })
+                    h('button', { type: 'button', class: 'sr-btn', text: '■ Stop', onclick: stopRun }),
+                    h('span', { class: 'sr-muted', text: 'Saves your settings, then does every step ticked below, in that order. Scheduled runs: Scheduled Tasks → SubTools → SubTools run.' })
                 ]),
+                runModes(),
                 box
             ]);
         }
@@ -442,9 +584,10 @@ define([], function () {
                 showStatus(status, { Caption: 'Built-in subtitles', State: 'None', Text: 'Nothing checked yet. Tick "check the subtitles built into videos too", then use Scan run or Fix timing now.' });
                 return;
             }
-            var open = r.WouldFix + r.Off + r.Failed;
+            var open = r.WouldFix + r.Off + r.Failed + (r.CopyGone || 0);
             showStatus(status, { Caption: 'Built-in subtitles', State: open ? 'Warning' : 'Succeeded', Text:
-                r.Tracks + ' tracks in ' + r.Videos + ' videos: ' + r.Good + ' in sync, ' + r.Fixed + ' off and corrected, ' + r.Covered +
+                r.Tracks + ' tracks in ' + r.Videos + ' videos: ' + r.Good + ' in sync, ' + r.Fixed + ' off and corrected' +
+                (r.CopyGone ? ' (' + r.CopyGone + ' of those copies are gone)' : '') + ', ' + r.Covered +
                 ' off but a file in their language is in sync, ' + r.WouldFix + ' off and waiting for Fix timing now, ' + r.Off +
                 ' off in a way a shift can\'t fix (or left alone), ' + r.Failed + ' couldn\'t be checked, ' + r.Picture + ' picture tracks, ' +
                 r.TooFew + ' too short to measure.' });
@@ -1047,16 +1190,18 @@ define([], function () {
             var panels = el('srPanels');
             tabs.innerHTML = '';
             panels.innerHTML = '';
-            fields = {}; rows = {}; redraw = {};
+            fields = {}; rows = {}; redraw = {}; modeRedraw = [];
 
             page.Tabs.forEach(function (tab) {
                 if (tab.OnFinderPage) return;   // drawn on the Find subtitles tab
                 tabs.appendChild(h('button', { type: 'button', class: 'sr-tab', role: 'tab', 'data-tab': tab.Id, text: tab.Name,
                     onclick: function () { showTab(tab.Id); } }));
                 var panel = h('section', { class: 'sr-panel', 'data-panel': tab.Id });
+                var stepNo = 0;
                 tab.Entries.forEach(function (e) {
                     if (e.Kind === 'heading') panel.appendChild(h('h3', { text: e.Text }));
                     else if (e.Kind === 'field') panel.appendChild(fieldControl(e.Field));
+                    else if (e.Kind === 'step') panel.appendChild(stepControl(e.Field, ++stepNo));
                     else if (WIDGETS[e.Text]) panel.appendChild(WIDGETS[e.Text]());
                 });
                 if (tab.Help && tab.Help.length) {
@@ -1066,9 +1211,12 @@ define([], function () {
                 }
                 panels.appendChild(panel);
             });
-            // Finding subtitles has its own page (it has its own settings and tabs); its tab here opens that page.
-            tabs.appendChild(h('a', { class: 'sr-tab', role: 'tab', 'data-tab': 'Find', href: '#!/configurationpage?name=SubToolsFinderSettings',
-                'aria-selected': 'false', text: 'Find subtitles' }));
+            // Finding subtitles has its own page (it has its own settings and tabs); its tab here, after the subtitle-file tabs,
+            // opens that page.
+            var find = h('a', { class: 'sr-tab', role: 'tab', 'data-tab': 'Find', href: FINDER_PAGE,
+                'aria-selected': 'false', text: 'Find subtitles', onclick: leaveFor(FINDER_PAGE) });
+            var after = tabs.querySelector('[data-tab="Ocr"]') || tabs.querySelector('[data-tab="SubtitleFiles"]');
+            tabs.insertBefore(find, after ? after.nextSibling : null);
             applyConditions();
 
             var start = 'Run';
@@ -1131,10 +1279,19 @@ define([], function () {
             });
         }
 
-        // While a run is going, the status line follows it.
+        function stopRun() {
+            postJson('SubRemover/Stop').then(function (s) {
+                showStatus(el('srRunStatus'), s);
+                pollIfRunning({ State: 'InProgress' });
+            }, function (err) {
+                errorText(err).then(function (t) { showStatus(el('srRunStatus'), { Caption: 'Status', Text: 'Couldn\'t stop: ' + t, State: 'Failed' }); });
+            });
+        }
+
+        // While a run is going (or stopping), the status line follows it.
         function pollIfRunning(status) {
             clearTimeout(pollTimer);
-            if (hidden || !status || status.State !== 'InProgress') return;
+            if (hidden || !status || (status.State !== 'InProgress' && status.Text !== 'Stopping…')) return;
             pollTimer = setTimeout(function () {
                 getJson('SubRemover/Status').then(function (s) {
                     var box = el('srRunStatus');
@@ -1146,7 +1303,6 @@ define([], function () {
 
         el('srForm').addEventListener('submit', function (e) { e.preventDefault(); save(); return false; });
         el('srSaveTop').addEventListener('click', function () { save(); });
-        el('srRunTop').addEventListener('click', function () { showTab('Run'); runNow(); });
 
         view.addEventListener('viewshow', function () { hidden = false; load(); });
         view.addEventListener('viewhide', function () {

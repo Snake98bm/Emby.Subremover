@@ -97,6 +97,52 @@ public class BuiltInTimingTests
         finally { Directory.Delete(dir, true); }
     }
 
+    [Fact]
+    public void A_track_that_couldnt_be_read_is_tried_again_but_not_for_ever()
+    {
+        // A share that was away for one run must not leave the track as "couldn't be checked" until the video changes.
+        var stamp = new FileStamp { Size = 10, LastWriteTicksUtc = 20 };
+        var store = new BuiltInTimingStore(null, null);
+        BuiltInVideoRecord Failed(int runs) => new BuiltInVideoRecord
+        {
+            VideoPath = "/m/A.mkv", VideoStamp = stamp, Version = BuiltInTimingStore.Version, FailedRuns = runs,
+            Tracks = { new BuiltInTrackRecord { Index = 2, Status = BuiltInStatus.Failed } }
+        };
+        store.Put(Failed(1));
+        Assert.True(store.NeedsCheck("/m/A.mkv", stamp, fixing: false));
+        Assert.True(store.NeedsCheck("/m/A.mkv", stamp, fixing: true));
+        store.Put(Failed(BuiltInTimingStore.MaxFailedRuns));
+        Assert.False(store.NeedsCheck("/m/A.mkv", stamp, fixing: true));
+    }
+
+    [Fact]
+    public void A_record_that_cant_be_read_or_saved_is_said()
+    {
+        var dir = Directory.CreateTempSubdirectory("subremover-builtin-").FullName;
+        try
+        {
+            var json = new TestJsonSerializer();
+            File.WriteAllText(Path.Combine(dir, BuiltInTimingStore.FileName), "{ not json");
+            var store = new BuiltInTimingStore(dir, json);
+            Assert.NotNull(store.LoadProblem);
+            Assert.Empty(store.All());
+
+            // Saved over the broken file; nothing to say.
+            var said = new List<string>();
+            store.Warn = said.Add;
+            store.Save();
+            Assert.Empty(said);
+            Assert.Null(new BuiltInTimingStore(dir, json).LoadProblem);
+
+            // The folder is gone: said once, however often it is saved.
+            Directory.Delete(dir, true);
+            store.Save();
+            store.Save();
+            Assert.Single(said);
+        }
+        finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+    }
+
     // ---- with ffmpeg: a video whose built-in English track is 3.2 s late
 
     private static async Task<(string Dir, string Video, List<CueTime> Cues, FfmpegRunner Runner)> MakeVideo(CancellationToken ct, long englishLateMs, bool withSpanish = true)

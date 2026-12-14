@@ -11,13 +11,12 @@ namespace Emby.Subremover.Finder
 {
     public enum SettingsTabId
     {
-        Run,
+        Settings,
         Account,
         Matching,
         Order,
         Successes,
-        Errors,
-        Logs
+        Errors
     }
 
     /// <summary>
@@ -32,13 +31,11 @@ namespace Emby.Subremover.Finder
         internal const string Widget = "widget";
 
         // The page's own parts, drawn by settings.js.
-        internal const string RunWidget = "run";
+        internal const string RunNoteWidget = "runNote";
         internal const string AccountWidget = "account";
         internal const string QuotaWidget = "quota";
         internal const string SuccessesWidget = "successes";
         internal const string ErrorsWidget = "errors";
-        internal const string LogsWidget = "logs";
-        internal const string UpdateWidget = "update";
 
         internal sealed class TabLayout
         {
@@ -55,24 +52,20 @@ namespace Emby.Subremover.Finder
         {
             new TabLayout
             {
-                Id = SettingsTabId.Run, Name = "Run", Entries = new[]
+                // Runs start on SubTools' Run tab; this is what a run does.
+                Id = SettingsTabId.Settings, Name = "Settings", Entries = new[]
                 {
-                    W(RunWidget),
-                    F(nameof(FinderPluginOptions.TestMode)),
-                    F(nameof(FinderPluginOptions.Libraries)),
-                    F(nameof(FinderPluginOptions.OnlyPathContains)),
+                    W(RunNoteWidget),
                     F(nameof(FinderPluginOptions.AutoStart)),
                     H("Advanced"),
-                    F(nameof(FinderPluginOptions.SearchesPerRun)),
-                    F(nameof(FinderPluginOptions.KeepLogDays)),
-                    F(nameof(FinderPluginOptions.ShowInSidebar))
+                    F(nameof(FinderPluginOptions.SearchesPerRun))
                 }
             },
             new TabLayout
             {
                 Id = SettingsTabId.Account, Name = "Account", Entries = new[]
                 {
-                    H("SubFinder's own OpenSubtitles account"),
+                    H("Its own OpenSubtitles account"),
                     F(nameof(FinderPluginOptions.UseOwnAccount)),
                     F(nameof(FinderPluginOptions.OwnApiKey)),
                     F(nameof(FinderPluginOptions.OwnUserName)),
@@ -121,14 +114,14 @@ namespace Emby.Subremover.Finder
             },
             new TabLayout
             {
-                Id = SettingsTabId.Successes, Name = "Successes", Entries = new[]
+                Id = SettingsTabId.Successes, Name = "Found", Entries = new[]
                 {
                     W(SuccessesWidget)
                 }
             },
             new TabLayout
             {
-                Id = SettingsTabId.Errors, Name = "Errors", Entries = new[]
+                Id = SettingsTabId.Errors, Name = "Not found", Entries = new[]
                 {
                     F(nameof(FinderPluginOptions.MaxFailedRuns)),
                     F(nameof(FinderPluginOptions.RetryErrorsWhenDone)),

@@ -58,9 +58,36 @@ namespace Emby.Subremover.ScheduledTasks
                 l => new HashMatchedSubtitles(subtitleManager, hashes, l, "SubRemover"));
         }
 
-        public string Name => "Remove unwanted subtitles";
+        /// <summary>What the running run is doing right now, for the status line; null between steps and when idle.</summary>
+        internal static volatile string Step;
+
+        // The steps after the first share what is left of the task's progress bar.
+        private sealed class ScaledProgress : IProgress<double>
+        {
+            private readonly IProgress<double> _inner;
+            private readonly double _from;
+            private readonly double _to;
+
+            public ScaledProgress(IProgress<double> inner, double from, double to)
+            {
+                _inner = inner;
+                _from = from;
+                _to = to;
+            }
+
+            public void Report(double value) => _inner.Report(_from + Math.Max(0, Math.Min(100, value)) * (_to - _from) / 100.0);
+        }
+
+        /// <summary>How much of the progress bar the first step, Find subtitles, gets.</summary>
+        internal const double FindShare = 10;
+
+        // The key is the old one, so a schedule set before 1.3 stays.
+        public string Name => "SubTools run";
         public string Key => "SubremoverRemoveSubtitles";
-        public string Description => "Removes embedded subtitle tracks that aren't in your kept languages. Configure under Plugins → SubTools.";
+        public string Description =>
+            "Does every step ticked on SubTools' Run tab, in order: finds subtitles for videos that have none, removes unwanted " +
+            "subtitle tracks, turns picture subtitles into text (OCR) where nothing was found, and cleans up subtitle files. " +
+            "This is the one to schedule. Configure under Plugins → SubTools.";
         public string Category => "SubTools";
 
         public IEnumerable<TaskTriggerInfo> GetDefaultTriggers() => Array.Empty<TaskTriggerInfo>();
@@ -94,6 +121,7 @@ namespace Emby.Subremover.ScheduledTasks
                 }
                 finally
                 {
+                    Step = null;
                     _log = _embyLog;
                     TaskGate.Exit();
                 }
@@ -109,18 +137,41 @@ namespace Emby.Subremover.ScheduledTasks
             var version = typeof(Plugin).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
             runLog.Summary("SubRemover {0} starting{1}{2}. Details: {3}", version,
                 newVideos == null ? "" : retry ? " to retry videos from the Errors tab" : " for new videos added to the library",
-                options.DryRun ? " in TEST MODE (no files will be changed)" : "", runLog.FileName);
+                StepModes.AllTest(options) ? " in TEST MODE (no files will be changed)" : "", runLog.FileName);
+            // Two Test modes, each for its own steps: the log says at the top which steps this run only tests.
+            runLog.Summary("{0}", StepModes.Describe(options));
             // One pre-built string: values such as paths may contain braces.
             _log.Info("SubRemover settings for this run:\n    " + string.Join("\n    ", options.DescribeSettings(LibraryNames())));
+
+            // The first step: find subtitles, before anything is removed or read by OCR. Not for a retry from the Errors
+            // tab, which is about rewriting those videos.
+            string found = null;
+            if (options.RunFindSubtitles && !retry)
+            {
+                found = await FindSubtitlesFirst(options, newVideos, cancellationToken, new ScaledProgress(progress, 0, FindShare)).ConfigureAwait(false);
+                if (found != null) progress = new ScaledProgress(progress, FindShare, 100);
+            }
 
             var problem = Validate(options);
             if (problem != null)
             {
                 _log.Error("SubRemover: {0}. Fix it under Plugins → SubTools.", problem);
                 var failedState = _store.Load();
-                failedState.LastRun = new RunSummary { FinishedUtc = DateTime.UtcNow, DryRun = options.DryRun, Problem = problem, LogFile = runLog.FileName };
+                failedState.LastRun = new RunSummary
+                {
+                    FinishedUtc = DateTime.UtcNow, DryRun = options.DryRun, Problem = problem, LogFile = runLog.FileName,
+                    Find = found
+                };
                 _store.Save(failedState);
                 return;
+            }
+            // "OCR is the last resort": what Find subtitles looks for and gave up on, as it stands after its step.
+            if (options.OcrPictureSubtitles && options.OcrLastResort)
+            {
+                processor.FindFirst = Finder.FindFirst.Build(Finder.FinderModule.Instance, _libraryManager, options.RunFindSubtitles, _log);
+                _log.Info(processor.FindFirst != null
+                    ? "SubRemover: OCR is the last resort: no OCR where a text subtitle file is there, or where Find subtitles still has to look"
+                    : "SubRemover: OCR is the last resort: no OCR where a text subtitle file is there (Find subtitles isn't in use, so nothing waits for it)");
             }
 
             var state = _store.Load();
@@ -158,6 +209,8 @@ namespace Emby.Subremover.ScheduledTasks
             if (options.DryRun && recheckAll) _log.Info("SubRemover: 'Re-check every video' is on - test mode includes videos already done or restored");
 
             var items = FindVideos(options, newVideos);
+            // Every video, before an interrupted run's checked ones are left out below.
+            var allPaths = items.Select(i => i.Path).ToList();
             if (newVideos != null)
             {
                 _log.Info(retry
@@ -353,6 +406,25 @@ namespace Emby.Subremover.ScheduledTasks
             if (checkpoint != null) _checkpoints.Delete();
             CountFailures();
 
+            // A whole run knows every video there is: the records of those that left the library go.
+            if (newVideos == null && !options.DryRun)
+            {
+                try
+                {
+                    List<string> gone;
+                    lock (state) gone = GoneVideos.Forget(state, allPaths, LibraryFolders(_libraryManager, options), File.Exists, Directory.Exists);
+                    if (gone.Count > 0)
+                    {
+                        _store.Save(state);
+                        // One pre-built string: paths may contain braces.
+                        _log.Info($"SubRemover: {gone.Count} video{(gone.Count == 1 ? " is" : "s are")} no longer in the library; forgot what was noted about {(gone.Count == 1 ? "it" : "them")}:" +
+                                  string.Concat(gone.Take(10).Select(g => "\n    " + g)) + (gone.Count > 10 ? $"\n    and {gone.Count - 10} more" : ""));
+                    }
+                }
+                catch (Exception ex) { _log.Debug($"SubRemover: couldn't clear the records of videos that are gone: {ex.Message}"); }
+            }
+
+            if (options.RemoveSubtitleAds || options.FixSubtitleTiming) Step = "cleaning up subtitle files";
             if (options.RemoveSubtitleAds) RemoveSubtitleAds(options, state, checkedVideos, cancellationToken);
             if (options.FixSubtitleTiming) await FixSubtitleTiming(options, state, checkedVideos, cancellationToken).ConfigureAwait(false);
 
@@ -369,7 +441,8 @@ namespace Emby.Subremover.ScheduledTasks
                 Failed = counts[Outcome.Failed],
                 Skipped = counts[Outcome.SkippedAfterFailures],
                 NoSpace = counts[Outcome.NoSpace],
-                LogFile = runLog.FileName
+                LogFile = runLog.FileName,
+                Find = found
             };
             _store.Save(state);
 
@@ -401,10 +474,49 @@ namespace Emby.Subremover.ScheduledTasks
         /// <returns>How many videos a run may change; 0 is no limit. A run for new videos does all of them.</returns>
         internal static int LimitFor(PluginOptions options, bool newVideosOnly) => newVideosOnly ? 0 : options.MaxItemsPerRun;
 
+        /// <summary>
+        /// The run's first step. Its details go to Find subtitles' own log; this run's log gets the outcome.
+        /// </summary>
+        /// <returns>What it did, for the status line; null when it didn't run.</returns>
+        private async Task<string> FindSubtitlesFirst(PluginOptions options, ISet<string> newVideos, CancellationToken ct, IProgress<double> progress)
+        {
+            var finder = Finder.FinderModule.Instance;
+            if (finder == null) return null;
+            Step = "finding subtitles";
+            try
+            {
+                // Step 1 goes by its own Test mode (Run tab), whatever the Test mode of steps 2 to 5 says.
+                var (summary, skipped) = await finder.RunAsStep(newVideos, ct, progress).ConfigureAwait(false);
+                if (summary == null)
+                {
+                    _log.Info("SubRemover: step 1, Find subtitles, was skipped: {0}", skipped);
+                    return null;
+                }
+                var text = summary.Problem != null ? "didn't run: " + summary.Problem : Finder.Core.SubtitleFinder.Describe(summary);
+                // One pre-built string: the text may contain braces.
+                _log.Info($"SubRemover: step 1, Find subtitles: {text} Details: {summary.LogFile}");
+                return text;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                // Its own log has the details. The other steps don't depend on it.
+                _log.Warn("SubRemover: step 1, Find subtitles, failed ({0}); carrying on with the other steps", ex.Message);
+                return "failed: " + ex.Message;
+            }
+            finally
+            {
+                Step = null;
+            }
+        }
+
         private static string Validate(PluginOptions o)
         {
             if (string.IsNullOrWhiteSpace(o.Libraries)) return "no libraries selected";
-            if (PlannerSettings.ParseLanguages(o.KeepLanguages).Count == 0) return "no languages to keep - refusing to remove every subtitle";
+            if (o.RunRemoveTracks && PlannerSettings.ParseLanguages(o.KeepLanguages).Count == 0) return "no languages to keep - refusing to remove every subtitle";
             if (o.BackupMode == BackupMode.BackupFolder && !Directory.Exists(o.BackupFolder)) return "backup folder '" + o.BackupFolder + "' does not exist";
             return null;
         }
@@ -421,8 +533,7 @@ namespace Emby.Subremover.ScheduledTasks
         /// <summary>The videos in the selected libraries and path filter that SubRemover can rewrite.</summary>
         internal static List<BaseItem> FindVideos(ILibraryManager libraryManager, PluginOptions options, ISet<string> onlyThese, ILogger log)
         {
-            var selected = new HashSet<string>(options.Libraries.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries).Select(s => s.Trim()));
-            var folders = libraryManager.GetVirtualFolders().Where(f => selected.Contains(f.ItemId)).ToList();
+            var folders = SelectedLibraries(libraryManager, options);
             // The settings list only has the libraries' ids; this names them. One pre-built string: paths may contain braces.
             log.Info("SubRemover libraries: " + (folders.Count == 0 ? "none found"
                 : string.Join(", ", folders.Select(f => $"{f.Name} ({string.Join("; ", f.Locations ?? Array.Empty<string>())})"))));
@@ -465,6 +576,16 @@ namespace Emby.Subremover.ScheduledTasks
                 .OrderBy(i => i.Path, StringComparer.OrdinalIgnoreCase)
                 .ToList();
         }
+
+        private static List<MediaBrowser.Model.Entities.VirtualFolderInfo> SelectedLibraries(ILibraryManager libraryManager, PluginOptions options)
+        {
+            var selected = new HashSet<string>((options.Libraries ?? string.Empty).Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries).Select(s => s.Trim()));
+            return libraryManager.GetVirtualFolders().Where(f => selected.Contains(f.ItemId)).ToList();
+        }
+
+        /// <summary>The ticked libraries' folders, each ending in a separator.</summary>
+        internal static List<string> LibraryFolders(ILibraryManager libraryManager, PluginOptions options) =>
+            SelectedLibraries(libraryManager, options).SelectMany(f => f.Locations ?? Array.Empty<string>()).Select(WithTrailingSeparator).ToList();
 
         private static string WithTrailingSeparator(string path)
         {
@@ -534,6 +655,13 @@ namespace Emby.Subremover.ScheduledTasks
             files.SkipExtracted = options.SkipExtractedTimingCopies;
             files.UntaggedAudioIsEnglish = options.WayOffUntaggedAudioIsEnglish;
             var builtIn = options.CheckBuiltInSubtitleTiming ? new BuiltInTimingStore(_configurations, _json) : null;
+            if (builtIn != null)
+            {
+                // One pre-built string each: the messages may contain braces.
+                builtIn.Warn = message => _log.Warn("SubRemover: " + message);
+                if (builtIn.LoadProblem != null)
+                    _log.Warn($"SubRemover: the record of built-in subtitle timing ({BuiltInTimingStore.FileName}) couldn't be read ({builtIn.LoadProblem}); every video's built-in subtitles are measured again");
+            }
             files.BuiltIn = builtIn;
             files.NewFileWritten = _refresh;
             files.Begin(state);

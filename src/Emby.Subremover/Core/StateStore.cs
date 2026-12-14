@@ -65,6 +65,9 @@ namespace Emby.Subremover.Core
 
         /// <summary>Set when the run stopped before checking any videos, e.g. no libraries selected.</summary>
         public string Problem { get; set; }
+
+        /// <summary>What the run's first step, Find subtitles, did; null when it didn't run.</summary>
+        public string Find { get; set; }
     }
 
     public class SubremoverState
@@ -115,6 +118,13 @@ namespace Emby.Subremover.Core
         /// <summary>Which OCR made each OCR file a run wrote. Files from before 0.7.7 have none, so they count as older.</summary>
         public Dictionary<string, OcrRecord> OcrFiles { get; set; } = new Dictionary<string, OcrRecord>(StringComparer.OrdinalIgnoreCase);
 
+        /// <summary>
+        /// "OCR is the last resort": videos whose picture subtitles wait for Find subtitles, with the languages that
+        /// wait. Such a video counts as done; each run looks at these again (only their folder, not the video) and plans
+        /// the video again once Find subtitles has found nothing.
+        /// </summary>
+        public Dictionary<string, OcrWaitingVideo> OcrWaiting { get; set; } = new Dictionary<string, OcrWaitingVideo>(StringComparer.OrdinalIgnoreCase);
+
         public bool OcrFileIsCurrent(string path, OcrModels chosen) =>
             OcrFiles.TryGetValue(path, out var record) && OcrVersion.IsCurrent(record, chosen);
 
@@ -132,6 +142,8 @@ namespace Emby.Subremover.Core
             if (SettingsSignature == signature) return false;
             var hadProcessed = Processed.Count > 0;
             Processed.Clear();
+            // Every video is planned again, which finds the waiting ones anew.
+            OcrWaiting.Clear();
             SettingsSignature = signature;
             return hadProcessed;
         }
@@ -141,6 +153,7 @@ namespace Emby.Subremover.Core
             Processed.Clear();
             Restored.Clear();
             Failures.Clear();
+            OcrWaiting.Clear();
         }
 
         /// <summary>
@@ -158,6 +171,7 @@ namespace Emby.Subremover.Core
                 Backups = Backups.Select(b => new BackupEntry { OriginalPath = b.OriginalPath, BackupPath = b.BackupPath, CreatedUtc = b.CreatedUtc, Changes = b.Changes, Result = b.Result, Superseded = b.Superseded }).ToList(),
                 MadeFiles = MadeFiles,
                 OcrFiles = new Dictionary<string, OcrRecord>(OcrFiles, StringComparer.OrdinalIgnoreCase),
+                OcrWaiting = new Dictionary<string, OcrWaitingVideo>(OcrWaiting, StringComparer.OrdinalIgnoreCase),
                 // Test mode skips what a real run would skip; it never adds to the list.
                 Failures = new Dictionary<string, FailedVideo>(Failures, StringComparer.OrdinalIgnoreCase)
             };
@@ -197,6 +211,8 @@ namespace Emby.Subremover.Core
                 state.Backups = state.Backups ?? new List<BackupEntry>();
                 state.Restored = state.Restored ?? new List<string>();
                 state.OcrFiles = new Dictionary<string, OcrRecord>(state.OcrFiles ?? new Dictionary<string, OcrRecord>(), StringComparer.OrdinalIgnoreCase);
+                state.OcrWaiting = new Dictionary<string, OcrWaitingVideo>(state.OcrWaiting ?? new Dictionary<string, OcrWaitingVideo>(), StringComparer.OrdinalIgnoreCase);
+                foreach (var w in state.OcrWaiting.Values) w.Languages = w.Languages ?? new List<string>();
                 state.AdChecked = new Dictionary<string, FileStamp>(state.AdChecked ?? new Dictionary<string, FileStamp>(), StringComparer.OrdinalIgnoreCase);
                 state.TimingChecked = new Dictionary<string, FileStamp>(state.TimingChecked ?? new Dictionary<string, FileStamp>(), StringComparer.OrdinalIgnoreCase);
                 state.Failures = new Dictionary<string, FailedVideo>(state.Failures ?? new Dictionary<string, FailedVideo>(), StringComparer.OrdinalIgnoreCase);

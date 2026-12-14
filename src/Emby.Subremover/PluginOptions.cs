@@ -35,15 +35,20 @@ namespace Emby.Subremover
         internal const string DefaultLanguageSource = "DefaultLanguage";
 
         internal const string PageDescription =
-            "Removes unwanted embedded subtitle tracks from your videos. Leave Test mode on for your first run and check its log " +
-            "on the Logs tab. Each tab explains its settings at the bottom.";
+            "Removes unwanted subtitle tracks from your videos, cleans up and times subtitle files, and finds subtitles for videos " +
+            "that have none. Leave both Test modes on for your first run and check its log on the Logs tab. Each tab explains its " +
+            "settings at the bottom.";
 
-        [DisplayName("Test mode (dry run)")]
-        [Description("Nothing is changed; the log shows what would happen.")]
+        [DisplayName("Test mode for step 1 (Find subtitles)")]
+        [Description("Nothing is downloaded: step 1 only writes to its log which subtitle it WOULD download for each video. Searching is free, so nothing comes off the daily limit. Affects step 1 only, in a run and when Find subtitles starts by itself.")]
+        public bool FindTestMode { get; set; } = true;
+
+        [DisplayName("Test mode for steps 2 to 5 (remove tracks, OCR, ads, timing)")]
+        [Description("No video or subtitle file is changed: the log shows what would happen. Affects steps 2 to 5 only, not step 1.")]
         public bool DryRun { get; set; } = true;
 
-        [DisplayName("...but still download hash-matched subtitles and clean up subtitle files")]
-        [Description("Videos stay unchanged, but runs and scheduled tasks download perfect hash matches, take ads out of .srt files and fix their timing (when those are on). Changed files are backed up first.")]
+        [DisplayName("...except subtitle files: steps 4 and 5 work for real, and hash-matched subtitles still download")]
+        [Description("Videos stay unchanged (steps 2 and 3 only test), but runs and scheduled tasks download perfect hash matches, take ads out of .srt files and fix their timing (when those are on). Changed files are backed up first.")]
         [VisibleCondition(nameof(DryRun), SimpleCondition.IsTrue)]
         public bool SubtitleFilesInTestMode { get; set; }
 
@@ -51,8 +56,16 @@ namespace Emby.Subremover
         /// <see cref="SubtitleFilesInTestMode"/>.</summary>
         internal bool ChangesSubtitleFiles => !DryRun || SubtitleFilesInTestMode;
 
+        [DisplayName("Find subtitles for videos that have none")]
+        [Description("Downloads a matching, checked subtitle, within the daily download limit. Set up on the Find subtitles tab.")]
+        public bool RunFindSubtitles { get; set; } = true;
+
+        [DisplayName("Remove unwanted subtitle tracks from videos")]
+        [Description("What stays and what goes is set on the Remove subtitles tab. Off: no video is rewritten.")]
+        public bool RunRemoveTracks { get; set; } = true;
+
         [DisplayName("Libraries to process")]
-        [Description("Only videos in these libraries are checked.")]
+        [Description("Only videos in these libraries are looked at, by every step of a run: finding subtitles too.")]
         [EditMultilSelect]
         [SelectItemsSource(LibrariesSource)]
         public string Libraries { get; set; } = string.Empty;
@@ -93,6 +106,13 @@ namespace Emby.Subremover
         /// <summary>Which settings update this file has had (see OptionsStore.Upgrade); not shown.</summary>
         [Browsable(false)]
         public int OptionsVersion { get; set; }
+
+        /// <summary>
+        /// Set once Find subtitles' own libraries and path filter were folded into the ones here (1.3.0-beta.3): both
+        /// tools use one list since then.
+        /// </summary>
+        [Browsable(false)]
+        public bool FinderListsMerged { get; set; }
 
         [DisplayName("Keep forced subtitles in any language")]
         [Description("Foreign-lines-only subtitles stay in every language.")]
@@ -154,6 +174,11 @@ namespace Emby.Subremover
         [DisplayName("Convert picture subtitles to text (OCR)")]
         [Description("Turns picture subtitles (PGS/DVD) into text files.")]
         public bool OcrPictureSubtitles { get; set; }
+
+        [DisplayName("...only as a last resort: when no text subtitle is there and Find subtitles found none")]
+        [Description("A real subtitle beats OCR. Videos that Find subtitles still has to look for wait; OCR follows once it found nothing.")]
+        [VisibleCondition(nameof(OcrPictureSubtitles), SimpleCondition.IsTrue)]
+        public bool OcrLastResort { get; set; } = true;
 
         [DisplayName("Offer OCR in Emby's subtitle search")]
         [Description("Adds an OCR choice to Emby's Search for Subtitles.")]
@@ -280,7 +305,7 @@ namespace Emby.Subremover
         public int MaxFailedAttempts { get; set; } = 2;
 
         [DisplayName("Only process paths containing")]
-        [Description("Only paths containing this text. Several: separate with ';'.")]
+        [Description("Only paths containing this text, for every step of a run. Several: separate with ';'.")]
         public string OnlyPathContains { get; set; } = string.Empty;
 
         [DisplayName("Process new videos as they're added")]

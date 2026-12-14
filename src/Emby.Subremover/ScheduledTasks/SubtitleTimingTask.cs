@@ -133,6 +133,13 @@ namespace Emby.Subremover.ScheduledTasks
             files.SkipExtracted = options.SkipExtractedTimingCopies;
             files.UntaggedAudioIsEnglish = options.WayOffUntaggedAudioIsEnglish;
             var builtIn = options.CheckBuiltInSubtitleTiming ? new BuiltInTimingStore(_configurations, _json) : null;
+            if (builtIn != null)
+            {
+                // One pre-built string each: the messages may contain braces.
+                builtIn.Warn = message => log.Warn("SubRemover: " + message);
+                if (builtIn.LoadProblem != null)
+                    log.Warn($"SubRemover: the record of built-in subtitle timing ({BuiltInTimingStore.FileName}) couldn't be read ({builtIn.LoadProblem}); every video's built-in subtitles are measured again");
+            }
             files.BuiltIn = builtIn;
             files.RemeasureBuiltIn = startOver;
             files.NewFileWritten = _refresh;

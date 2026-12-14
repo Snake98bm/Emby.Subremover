@@ -10,22 +10,51 @@ namespace Emby.Subremover
     internal static class SettingsHelp
     {
         // The settings page adds which Tesseract the server has to this entry (SettingsLayout.Page).
-        internal const SettingsTabId OcrModelTab = SettingsTabId.SubtitleFiles;
+        internal const SettingsTabId OcrModelTab = SettingsTabId.Ocr;
         internal const string OcrModelSetting = "OCR model";
 
         internal static readonly (SettingsTabId Tab, string Setting, string Text)[] Entries =
         {
             (SettingsTabId.Run, "Run now",
-                "Saves your settings and starts a run. The status under the button shows progress, and the log appears on the Logs tab. You can also run or schedule it from Settings > Scheduled Tasks > SubRemover."),
-            (SettingsTabId.Run, "Test mode (dry run)",
-                "When on, nothing is changed: each run only writes to its log what it WOULD do. Leave it on for your first run and turn it " +
-                "off when the log looks right. Test mode checks the same videos a real run would."),
-            (SettingsTabId.Run, "...but still download hash-matched subtitles and clean up subtitle files",
-                "Lets Test mode cover only the videos. Videos are still never changed, but the scheduled Download hash-matched " +
-                "subtitles task downloads perfect matches (up to the daily limit); a test run downloads them too for each video it " +
-                "would change, first, while the video is still the original; and runs and the scheduled tasks take ads out of " +
-                ".srt files and fix their timing, when Remove ads from subtitle files and Fix subtitle file timing are on. Each " +
-                "changed .srt file is backed up first, so it's on the restore list."),
+                "Saves your settings and starts a run; Stop ends it after the video it is working on. The status under the buttons " +
+                "shows progress and what the last run did, and the logs appear on the Logs tab. To have it run by itself, give " +
+                "'SubTools run' a schedule under Settings > Scheduled Tasks > SubTools."),
+            (SettingsTabId.Run, "What a run does, in this order",
+                "There is one run. It does every step that is ticked, from top to bottom, and skips the ones that aren't: " +
+                "1. finds subtitles for videos that have none; 2. removes the subtitle tracks you don't keep; 3. turns picture " +
+                "subtitles into text with OCR, only where step 1 found nothing; 4. takes ads out of subtitle files; 5. fixes their " +
+                "timing. The order matters: a downloaded subtitle beats an OCR one, so finding goes first, and the clean-up at " +
+                "the end also covers the files the run just downloaded or made. Each step's own settings are on its tab; a step " +
+                "ticked here is the same setting as the one on that tab."),
+            (SettingsTabId.Run, "Find subtitles for videos that have none",
+                "The run's first step, set up on the Find subtitles tab (libraries, languages, account). It downloads within the " +
+                "provider's daily limit, so with many videos waiting it takes several days to get to all of them; the videos it " +
+                "hasn't reached keep waiting, and their OCR waits with them. Its details go to its own log (Logs tab, Tool: Find " +
+                "subtitles), and the run's log says what it did. It has a Test mode of its own, \"Test mode for step 1\", below. Not set up yet: " +
+                "the step is skipped. A run started for a retry from the Errors tab doesn't do it."),
+            (SettingsTabId.Run, "Remove unwanted subtitle tracks from videos",
+                "The step that rewrites videos: subtitle tracks you don't keep come out, by the settings on the Remove subtitles tab " +
+                "(languages, SDH, commentary, default track, wrong language tags). Off: no video is ever rewritten. The other steps " +
+                "still work: kept subtitles can still be extracted and read by OCR, languages are only guessed to name extracted " +
+                "files, and subtitle files are still cleaned up."),
+            (SettingsTabId.Run, "Test mode for step 1 (Find subtitles)",
+                "Covers step 1 only, wherever it runs: in a SubTools run and when Find subtitles starts by itself. When on, it searches " +
+                "as usual and writes to its log (Logs tab, Tool: Find subtitles) which subtitle it would download for each video, and " +
+                "why that one. Searching is free, so nothing comes off the daily limit and nothing is saved or recorded. Leave it on " +
+                "for your first run and turn it off when the log looks right. It doesn't affect steps 2 to 5, and their Test mode " +
+                "doesn't affect step 1: with this one off and the other on, a run downloads subtitles for real and only tests the " +
+                "other steps. While it is on, no OCR waits for Find subtitles."),
+            (SettingsTabId.Run, "Test mode for steps 2 to 5 (remove tracks, OCR, ads, timing)",
+                "When on, no video or subtitle file is changed: steps 2 to 5 only write to the run's log what they WOULD do. Leave it " +
+                "on for your first run and turn it off when the log looks right. Test mode checks the same videos a real run would. " +
+                "It doesn't affect step 1, which has its own Test mode above. Each step's line under \"What a run does\" says " +
+                "whether that step only tests or changes files as things are set now, and the run's log says the same at its top."),
+            (SettingsTabId.Run, "...except subtitle files: steps 4 and 5 work for real, and hash-matched subtitles still download",
+                "Lets the Test mode for steps 2 to 5 cover only the videos (steps 2 and 3). Videos are still never changed, but the " +
+                "scheduled Download hash-matched subtitles task downloads perfect matches (up to the daily limit); a test run " +
+                "downloads them too for each video it would change, first, while the video is still the original; and runs and the " +
+                "scheduled tasks take ads out of .srt files and fix their timing, when Remove ads from subtitle files (step 4) and " +
+                "Fix subtitle file timing (step 5) are on. Each changed .srt file is backed up first, so it's on the restore list."),
             (SettingsTabId.Run, "Libraries to process",
                 "Only videos in the ticked libraries are checked."),
             (SettingsTabId.Run, "Max videos to change per run",
@@ -179,7 +208,7 @@ namespace Emby.Subremover
                 "original hash. Neither changes a video. A download run stops at the daily limit or when the downloader refuses " +
                 "and carries on where it stopped next time. Count and Download both save where they got to: one that was stopped or " +
                 "cut off by an Emby restart carries on next time, with its totals so far; tick Start over to begin again. Also under " +
-                "Scheduled Tasks → SubRemover, where it follows Test mode."),
+                "Scheduled Tasks → SubTools, where it follows the Test mode for steps 2 to 5 (Run tab)."),
             (SettingsTabId.HashMatched, "...at most this many downloads a day",
                 "Caps the hash-matched subtitles downloaded each day, by SubRemover and AudioRemover together, counted by the UTC day " +
                 "the way OpenSubtitles counts. It leaves the rest of the downloader's allowance (20 a day on a free OpenSubtitles " +
@@ -210,13 +239,13 @@ namespace Emby.Subremover
                 "\"Captioning sponsored by …\". They're part of the original captions, not ads, so they stay unless this is on."),
             (SettingsTabId.SubtitleFiles, "Test run / Remove ads now",
                 "Go through every .srt file next to the videos in your libraries (and path filter), whatever was checked before. " +
-                "Test run changes nothing, whatever Test mode is set to: it only lists in its log what would be taken out, file by " +
+                "Test run changes nothing, whatever the Test modes on the Run tab are set to: it only lists in its log what would be taken out, file by " +
                 "file and line by line. Remove takes it out, backing each file up, and logs every line it took out. Open the log " +
                 "opens the last one's log in a new window (also on the Logs tab). " +
                 "Neither changes a video, and neither runs next to a run or a restore. Both also look for ads the list misses: a " +
                 "web or e-mail address, or a credit-like line at the start or end, in at least two different films or shows. One " +
                 "show's own plug for its website isn't suggested. Tick the suggestions you want, click Add to the list, then " +
-                "Save. Also under Scheduled Tasks → SubRemover, where it follows Test mode."),
+                "Save. Also under Scheduled Tasks → SubTools, where it follows the Test mode for steps 2 to 5 (Run tab)."),
             (SettingsTabId.SubtitleFiles, "Fix subtitle file timing",
                 "During runs, measures the .srt files of the videos the run checked against the speech in the video (the centre channel " +
                 "of 5.1 and 7.1 audio, where films put the dialogue) and finds how far each file is off. A file that is off by the " +
@@ -257,7 +286,7 @@ namespace Emby.Subremover
                 "untagged videos in other languages. A plain Movie.srt with no language in its name still isn't counted as English."),
             (SettingsTabId.SubtitleFiles, "Scan run / Fix timing now",
                 "Go through the .srt files next to the videos in your libraries (and path filter). Scan run measures every file and " +
-                "changes nothing, whatever Test mode is set to: it lists each file and how far off it is in its log, and saves what " +
+                "changes nothing, whatever the Test modes on the Run tab are set to: it lists each file and how far off it is in its log, and saves what " +
                 "it found for each one (how far off, and what Fix would do) as a plan. Fix moves and deletes as described above, " +
                 "backing each file up. It uses the plan for every video whose video and .srt files haven't changed since the scan, " +
                 "without reading its audio again, and measures only the others; it also skips files it measured before that " +
@@ -265,7 +294,7 @@ namespace Emby.Subremover
                 "everything. Both save where they got to: a run that's stopped, cut off by an Emby restart, " +
                 "or paused by 'Videos per timing run' carries on from there next time, with its totals. Tick Start over to begin " +
                 "again and measure every file. Neither changes a video, and neither runs next to a run, a restore or the ads task. " +
-                "Also under Scheduled Tasks → SubRemover, where it follows Test mode."),
+                "Also under Scheduled Tasks → SubTools, where it follows the Test mode for steps 2 to 5 (Run tab)."),
             (SettingsTabId.SubtitleFiles, "...check the subtitles built into videos too",
                 "The text subtitle tracks inside a video can be out of sync too (the release they came from was cut or timed " +
                 "differently). With this on, Scan run and Fix timing now (and runs with 'Fix subtitle file timing') also write " +
@@ -291,11 +320,21 @@ namespace Emby.Subremover
             (SettingsTabId.SubtitleFiles, "Videos measured at once",
                 "How many videos' audio is read side by side (each at low priority). 4 suits most servers; more is faster if the " +
                 "server and the NAS keep up."),
-            (SettingsTabId.SubtitleFiles, "Convert picture subtitles to text (OCR)",
+            (SettingsTabId.Ocr, "Convert picture subtitles to text (OCR)",
                 "Reads kept picture subtitles (PGS/DVD) with OCR and saves them as text next to the video, e.g. 'Movie.pgs.eng.srt'. The " +
                 "picture track stays in the video. Skipped when the video also has a text subtitle in that language, and for commentary. " +
                 "The language data (about 4 MB per language) is downloaded the first time. OCR can misread words."),
-            (SettingsTabId.SubtitleFiles, "How OCR text is cleaned up",
+            (SettingsTabId.Ocr, "...only as a last resort",
+                "A downloaded subtitle was typed by a person; OCR guesses at letters. With this on, a picture subtitle is only " +
+                "read by OCR when there is nothing better: no text subtitle file in its language is next to the video, and Find " +
+                "subtitles has had its turn with the video and found nothing (the video is on its Not found tab, or it doesn't " +
+                "look for that video or language at all). Until then the video waits, and its log line says 'ocr later'. Each " +
+                "run looks at the waiting videos again without reading them, so OCR follows in the first run after Find subtitles " +
+                "gave up. A video can't wait for ever: once Find subtitles has gone through its whole list without an answer " +
+                "for it, OCR goes ahead. Find subtitles not in use (not set up, in test mode, or never run): nothing waits for it. Forced " +
+                "subtitles (foreign lines only) never wait: no download replaces those. Off: OCR reads every kept picture subtitle " +
+                "straight away, as before 1.3."),
+            (SettingsTabId.Ocr, "How OCR text is cleaned up",
                 "Every OCR file goes through these fixes before it's saved. Timing (all languages): Blu-ray subtitles carry no end " +
                 "time, so each line ends when the screen clears, and the last one gets a few seconds; the empty 'clear' pictures are " +
                 "dropped; the same picture sent again a frame later becomes one subtitle. Two models (OCR model 'Both'): each line " +
@@ -308,7 +347,7 @@ namespace Emby.Subremover
                 "('50 what?' → 'So what?', while 'going over 50' stays); music notes read as *, », J\", f or ¢ → ♪; sound " +
                 "descriptions with a misread bracket ('[ Door Opens /' → '[ Door Opens ]', '(Sighs]' → '[Sighs]'); double spaces. " +
                 "Spot one it misses? Note the line and what it should say: new fixes are added to this list."),
-            (SettingsTabId.SubtitleFiles, "If the OCR subtitle file already exists",
+            (SettingsTabId.Ocr, "If the OCR subtitle file already exists",
                 "Keep existing leaves an OCR file from an earlier run alone. Replace makes it again, every run. Redo if made by an " +
                 "older OCR makes it again only when SubRemover's OCR has improved since (each version of the plugin that reads " +
                 "better says so in its release notes), or when it was made with a weaker OCR model than the one chosen now; " +
@@ -320,7 +359,7 @@ namespace Emby.Subremover
                 "time on two CPU cores and, for each subtitle, keeps the reading with fewer misread words. The models are Tesseract's " +
                 "LSTM models from github.com/tesseract-ocr, downloaded the first time they're needed; Tesseract itself is built into " +
                 "Emby's ffmpeg. Used by the OCR setting above and by the subtitle search."),
-            (SettingsTabId.SubtitleFiles, "Offer OCR in Emby's subtitle search",
+            (SettingsTabId.Ocr, "Offer OCR in Emby's subtitle search",
                 "Adds 'OCR of the built-in subtitles' to the results when you search for subtitles in Emby (Search for Subtitles in the " +
                 "player, or a video's ... menu > Edit subtitles > Search). Picking it reads that picture track with OCR, which takes a few " +
                 "minutes; a message on the player says when it starts and finishes, and Emby saves the text like a downloaded subtitle. " +

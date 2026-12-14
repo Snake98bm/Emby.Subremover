@@ -22,7 +22,7 @@ namespace Emby.Subremover.Finder
     {
         public const string PageDescription =
             "Finds a matching .srt subtitle file for each movie and episode that has no text subtitle in the languages you pick. " +
-            "It runs once a day, shortly before the subtitle provider's daily download limit resets, and uses what's left of it. " +
+            "It is the first step of every SubTools run and keeps within the subtitle provider's daily download limit. " +
             "Every download is checked against the video's speech before it's kept. No video file is ever changed.";
 
         public override string EditorTitle => "SubFinder";
@@ -33,22 +33,23 @@ namespace Emby.Subremover.Finder
 
         // ---- Run
 
-        [DisplayName("Test mode (nothing is downloaded)")]
-        [Description("Each run only writes to its log which subtitle it WOULD download for each video. Searching is free, so nothing comes off the daily limit.")]
+        /// <summary>
+        /// SubTools' own "Test mode for step 1 (Find subtitles)" (Run tab) since 1.3.0-beta.3. What SubFinder.json holds is only
+        /// read once, to carry it over (<see cref="SharedLists"/>).
+        /// </summary>
         public bool TestMode { get; set; } = true;
 
-        [DisplayName("Libraries to search")]
-        [Description("Only videos in the ticked libraries get subtitles.")]
-        [EditMultilSelect]
-        [SelectItemsSource("Libraries")]
+        /// <summary>
+        /// SubTools' own "Libraries to process" (Run tab) since 1.3.0-beta.3: one list for every step. What SubFinder.json
+        /// holds is only read once, to carry a SubFinder-only server's list over (<see cref="SharedLists"/>).
+        /// </summary>
         public string Libraries { get; set; } = string.Empty;
 
-        [DisplayName("Only videos whose path contains")]
-        [Description("Empty = everything. Several texts: separate them with ';', e.g. 'My Movie (2020); My Show'.")]
+        /// <summary>SubTools' own "Only process paths containing" (Run tab), as <see cref="Libraries"/>.</summary>
         public string OnlyPathContains { get; set; } = string.Empty;
 
-        [DisplayName("Start by itself every day")]
-        [Description("Starts a run shortly before the daily limit resets (see the Order and quota tab), so whatever is left of the day's downloads gets used.")]
+        [DisplayName("Start by itself when no SubTools run found subtitles that day")]
+        [Description("SubTools' own runs find subtitles as their first step (Run tab). On a day without one, a run of its own starts shortly before the daily limit resets (see the Order and quota tab).")]
         public bool AutoStart { get; set; } = true;
 
         [DisplayName("Videos to ask about per run")]
@@ -57,19 +58,15 @@ namespace Emby.Subremover.Finder
         [MaxValue(100000)]
         public int SearchesPerRun { get; set; } = 200;
 
-        [DisplayName("Keep run logs for (days)")]
-        [Description("Older run logs are deleted when a run starts. The newest 30 are always kept, and never more than 2000.")]
-        [MinValue(1)]
-        [MaxValue(365)]
+        /// <summary>SubTools' own "Keep run logs for (days)" (Run tab), as <see cref="Libraries"/>.</summary>
         public int KeepLogDays { get; set; } = 30;
 
-        [DisplayName("Show in the server sidebar menu")]
-        [Description("Adds SubFinder to the Server section of the sidebar. Takes effect after an Emby restart and Ctrl+F5.")]
+        /// <summary>From SubFinder's own page; unused now that finding subtitles is a tab of SubTools (kept so SubFinder.json still reads).</summary>
         public bool ShowInSidebar { get; set; } = true;
 
         // ---- Account
 
-        [DisplayName("Use SubFinder's own OpenSubtitles account")]
+        [DisplayName("Use an OpenSubtitles account of its own")]
         [Description("Downloads with the account below first, and only uses Emby's account once this one has none left.")]
         public bool UseOwnAccount { get; set; }
 
@@ -152,7 +149,7 @@ namespace Emby.Subremover.Finder
         public UnsureTiming UnsureTiming { get; set; } = UnsureTiming.KeepHashMatches;
 
         [DisplayName("Remove ads from downloaded subtitles")]
-        [Description("Takes lines like \"Support us and become VIP member\" out before a subtitle is saved.")]
+        [Description("Takes lines like \"Support us and become VIP member\" out before a subtitle is saved. It goes by the \"Text to remove\" list on the Subtitle files tab.")]
         public bool RemoveAds { get; set; } = true;
 
         // ---- Order and quota
@@ -213,7 +210,7 @@ namespace Emby.Subremover.Finder
         public int RetryErrorDownloads { get; set; } = 2;
 
         [DisplayName("Try every video on this list again after SubTools updates")]
-        [Description("The first run on a new SubFinder version forgets the list below, since the new version may choose or check subtitles better. A subtitle that failed the checks before is never downloaded again.")]
+        [Description("The first run on a new SubTools version forgets the list below, since the new version may choose or check subtitles better. A subtitle that failed the checks before is never downloaded again.")]
         public bool RetryAfterUpdate { get; set; } = true;
 
         [DisplayName("Ask again after this many days when nothing was on offer")]
