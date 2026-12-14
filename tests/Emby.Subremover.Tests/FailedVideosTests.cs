@@ -140,4 +140,19 @@ public sealed class FailedVideosTests : IDisposable
         // A .log, so it's never listed (or rotated away) as one of the 30 run logs.
         Assert.DoesNotContain(FailureLog.FileName, RunLog.ListFiles(_dir));
     }
+
+    [Fact]
+    public void A_bulk_clear_on_the_errors_tab_is_one_line_and_real_failures_stay_in_view()
+    {
+        var log = new FailureLog(_dir);
+        log.Write("FAILED   /m/Alien.mkv: output shorter than original", new DateTime(2026, 12, 14, 3, 10, 0));
+        var clear = new DateTime(2026, 12, 14, 14, 34, 50);
+        for (var i = 0; i < 600; i++) log.Write($"FORGOTTEN /m/Movie {i}.mkv: failures forgotten; the next run tries it again", clear);
+
+        var lines = log.ReadNewestFirst().Split(Environment.NewLine);
+
+        Assert.Equal(2, lines.Length);
+        Assert.Contains("600 videos (all at once): failures forgotten; the next run tries it again", lines[0]);
+        Assert.Contains("/m/Alien.mkv", lines[1]);
+    }
 }

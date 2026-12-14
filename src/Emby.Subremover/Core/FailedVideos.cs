@@ -144,8 +144,8 @@ namespace Emby.Subremover.Core
             File.WriteAllLines(_path, new[] { "… (older lines removed)" }.Concat(keep), new UTF8Encoding(false));
         }
 
-        /// <summary>The newest lines first, for the Errors tab.</summary>
-        public string ReadNewestFirst(int maxLines = 500)
+        /// <summary>The newest lines first, for the Errors tab, with many videos done at once as one line (<see cref="HistoryFold"/>).</summary>
+        public string ReadNewestFirst(int maxLines = 2000)
         {
             try
             {
@@ -156,7 +156,7 @@ namespace Emby.Subremover.Core
                     using (var reader = new StreamReader(stream, Encoding.UTF8))
                     {
                         var lines = reader.ReadToEnd().Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries);
-                        return string.Join(Environment.NewLine, Enumerable.Reverse(lines).Take(maxLines));
+                        return string.Join(Environment.NewLine, HistoryFold.Fold(Enumerable.Reverse(lines)).Take(maxLines));
                     }
                 }
             }
