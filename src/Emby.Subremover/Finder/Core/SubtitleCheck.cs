@@ -61,7 +61,7 @@ namespace Emby.Subremover.Finder.Core
         /// <summary>A subtitle whose last line comes before this share of a video is for something shorter.</summary>
         public const double MinCoverage = 0.5;
 
-        /// <summary>Videos shorter than this aren't judged by length.</summary>
+        /// <summary>Videos shorter than this aren't judged by how early the subtitle ends (a short's end is often credits).</summary>
         public const long MinVideoMsForLength = 10 * 60_000;
 
         public const int MinCues = 5;
@@ -81,10 +81,12 @@ namespace Emby.Subremover.Finder.Core
             if (notLanguage != null) return Reject(notLanguage);
 
             var last = cues.Max(c => c.EndMs);
+            // Past the end counts for shorts too (a whole film's subtitle offered for a short); "ends too early" doesn't,
+            // since a short's last minutes are often credits and music.
+            if (videoMs.HasValue && last > videoMs.Value + PastEndMs)
+                return Reject($"its last line is at {Minutes(last)}, but the video is {Minutes(videoMs.Value)} long, so it's for a longer cut or another video");
             if (videoMs.HasValue && videoMs.Value >= MinVideoMsForLength)
             {
-                if (last > videoMs.Value + PastEndMs)
-                    return Reject($"its last line is at {Minutes(last)}, but the video is {Minutes(videoMs.Value)} long, so it's for a longer cut or another video");
                 if (cues.Max(c => c.StartMs) < videoMs.Value * MinCoverage)
                     return Reject($"its last line is at {Minutes(last)} of a {Minutes(videoMs.Value)} video, so it's for something shorter");
             }
@@ -94,7 +96,7 @@ namespace Emby.Subremover.Finder.Core
             TimingResult timing = null;
             string unsure;
             if (speech == null || speech.Level.Length == 0) unsure = "the video's audio couldn't be read" + (string.IsNullOrEmpty(speechProblem) ? "" : $" ({speechProblem})");
-            else if (cues.Count < SubtitleSync.MinCues) unsure = $"only {cues.Count} lines, too few to measure";
+            else if (cues.Count < SubtitleSync.MinCuesFor(speech)) unsure = $"only {cues.Count} lines, too few to measure";
             else
             {
                 timing = SubtitleSync.Measure(speech, cues, minShiftMs: Math.Max(100, settings.ToleranceMs));

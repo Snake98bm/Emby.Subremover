@@ -13,6 +13,17 @@ SubTools now remembers each file by its OpenSubtitles file id, whichever account
 - On the **Errors** tab and on **Find subtitles → Not found**, the history table has two filters: **Show** (what happened: Failed, Rejected, Nothing on offer, Try count cleared and so on, with counts) and **because of** (the reason, with names and numbers taken out, so the same reason for many videos is one choice).
 - Many videos cleared or retried in one go are now one line ("3519 videos (all at once): ..."), so a big clear no longer pushes every real failure out of view. Up to 2,000 lines are read (was 500).
 
+## Short videos are checked as a whole
+
+Shorts (like the Pixar shorts) have only a handful of lines, so their subtitles were never good enough for the timing check: "only 8 lines, too few to measure", or a match too weak to trust even when it said the file was right as it was (Tin Toy +0.02 s, One Man Band +0.06 s). A video under 15 minutes is now checked as a whole:
+
+- no separate start, middle and end check;
+- 8 lines are enough (was 20);
+- with fewer than 20 lines, only a file that is already within a second of the speech is kept (a weaker match is enough for that); a few lines can line up somewhere by chance, but seldom right where they already are. A short whose subtitle is several seconds off is still left alone.
+- a subtitle whose last line comes more than 90 s after a short ends (a whole film's subtitle offered for a short) is turned down without a download being kept.
+
+Feature-length videos are checked exactly as before. Shorts already on the Not found list are tried again after the update.
+
 ## Smaller number boxes
 
 Number boxes are only as wide as their biggest value, with the digits on the right. *Stop trying a video after this many failed runs* and *...downloads to try for each of them* now go up to 99.
