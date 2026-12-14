@@ -61,3 +61,20 @@ public class CapturedLinesTests
         finally { try { Directory.Delete(dir, true); } catch { } }
     }
 }
+
+// "What's been going on": many videos done in one go fold into one line.
+public class HistoryFoldTests
+{
+    [Fact]
+    public void A_bulk_clear_becomes_one_line_and_single_lines_stay()
+    {
+        var lines = new List<string>();
+        for (var i = 0; i < 40; i++) lines.Add($"2026-12-14 14:34:50  FORGOTTEN \\\\nas\\Movies\\M{i}\\M{i}.mkv: failures forgotten; the next run tries it again");
+        lines.Add("2026-12-14 03:10:00  FAILED   \\\\nas\\Movies\\Alien\\Alien.mkv: output shorter than the original");
+        lines.Add("2026-12-14 03:09:00  FAILED   \\\\nas\\Movies\\Other\\Other.mkv: output shorter than the original");
+        var folded = EventLog.Fold(lines).ToList();
+        Assert.Equal(3, folded.Count);
+        Assert.Contains("40 videos (all at once): failures forgotten", folded[0]);
+        Assert.Contains("Alien.mkv", folded[1]);
+    }
+}

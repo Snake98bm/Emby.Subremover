@@ -1,0 +1,26 @@
+# SubTools 1.3.0-beta.7
+
+Includes everything in 1.3.0-beta.5 and 1.3.0-beta.6.
+
+## Fewer wasted downloads
+
+OpenSubtitles numbers a subtitle one way for SubTools' own account and another way for Emby's downloader, and the two often name the release differently too. So a file rejected through one account could be downloaded again through the other, and only after the download did SubTools see it was the same file. On Dec 14 that happened 6 times in one run (and 26 times overall).
+
+SubTools now remembers each file by its OpenSubtitles file id, whichever account it came through, and doesn't download a rejected file again through the other account. Older records from Emby's downloader already carry that id; the own account's older records learn it the next time the same subtitle is offered.
+
+## "What's been going on": filter and fold
+
+- On the **Errors** tab and on **Find subtitles → Not found**, the history table has two filters: **Show** (what happened: Failed, Rejected, Nothing on offer, Try count cleared and so on, with counts) and **because of** (the reason, with names and numbers taken out, so the same reason for many videos is one choice).
+- Many videos cleared or retried in one go are now one line ("3519 videos (all at once): ..."), so a big clear no longer pushes every real failure out of view. Up to 2,000 lines are read (was 500).
+
+## Smaller number boxes
+
+Number boxes are only as wide as their biggest value, with the digits on the right. *Stop trying a video after this many failed runs* and *...downloads to try for each of them* now go up to 99.
+
+## Fix
+
+A Find subtitles run started by hand only goes straight to the needy videos if it starts within 2 minutes of the click; a later daily start always checks every video.
+
+## Install
+
+Pre-release: servers with *Update to beta versions* on get it at their next update check, or click **Install now** on the Run tab.

@@ -343,6 +343,7 @@ namespace Emby.Subremover.Finder.Core
 
                 budget.SearchFailuresInARow = 0;
                 searchedAny = true;
+                try { _record.LearnFileKeys(video.Path, found); } catch (Exception) { }
                 var ranked = CandidateRanker.Rank(video, found, _settings.Matching, c => _record.WhyBlocked(video.Path, c), out var leftOut);
                 offered += ranked.Count;
                 foreach (var l in leftOut)
@@ -674,6 +675,7 @@ namespace Emby.Subremover.Finder.Core
                     Account = c.Account,
                     Provider = c.Provider,
                     SubtitleId = c.SubtitleId,
+                    FileKey = c.FileKey,
                     ReleaseName = c.ReleaseName,
                     Language = Languages.Normalize(c.Language),
                     Match = Candidate.MatchWord(c.Match),

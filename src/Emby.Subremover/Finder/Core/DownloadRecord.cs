@@ -39,6 +39,9 @@ namespace Emby.Subremover.Finder.Core
         public string Provider { get; set; }
         public string SubtitleId { get; set; }
         public string ReleaseName { get; set; }
+
+        /// <summary>The file at OpenSubtitles whichever account it came through (<see cref="SubtitleFileKey"/>); null in older entries.</summary>
+        public string FileKey { get; set; }
         public string Language { get; set; }
 
         /// <summary>"hash", "ID" or "name".</summary>
@@ -186,13 +189,30 @@ namespace Emby.Subremover.Finder.Core
                 if (!string.Equals(Languages.Normalize(e.Language), Languages.Normalize(c.Language), StringComparison.OrdinalIgnoreCase)) continue;
                 var sameNumber = !string.IsNullOrEmpty(c.SubtitleId) && c.SubtitleId == e.SubtitleId
                                  && string.Equals(e.Provider, c.Provider, StringComparison.OrdinalIgnoreCase);
+                // The same file through the other account (own: subtitle id, Emby's: file id). Older entries of Emby's
+                // downloader carry the file id in their number; the own account's get it the next time they're offered.
+                var key = c.FileKey;
+                var sameFile = key != null && key == (e.FileKey ?? SubtitleFileKey.Of(e.Account, e.Provider, e.SubtitleId, null));
                 var sameName = !string.IsNullOrWhiteSpace(c.ReleaseName) && e.Sdh == c.HearingImpaired
                                && string.Equals(NameKey(e.ReleaseName), NameKey(c.ReleaseName), StringComparison.Ordinal);
-                if (sameNumber || sameName)
+                if (sameNumber || sameName || sameFile)
                     return $"{(e.Result == DownloadResults.Removed ? "removed" : "rejected")} for this video on {e.Utc.ToLocalTime():d MMM yyyy}" +
                            (string.IsNullOrEmpty(e.Reason) ? "" : $" ({e.Reason})");
             }
             return null;
+        }
+
+        /// <summary>
+        /// Gives older entries of the own account their file key when the same subtitle is offered again, so that file is
+        /// known through Emby's account too.
+        /// </summary>
+        public void LearnFileKeys(string videoPath, IEnumerable<Candidate> offered)
+        {
+            var own = offered.Where(c => c.Account == Accounts.Own && c.FileKey != null && !string.IsNullOrEmpty(c.SubtitleId))
+                .GroupBy(c => c.SubtitleId).ToDictionary(g => g.Key, g => g.First().FileKey);
+            if (own.Count == 0) return;
+            foreach (var e in For(videoPath).Where(e => e.FileKey == null && e.Account == Accounts.Own && e.SubtitleId != null && own.ContainsKey(e.SubtitleId)))
+                Update(e.Id, x => x.FileKey = own[e.SubtitleId]);
         }
 
         /// <summary>Why a file just downloaded is one that was bad for this video before (the same lines), or null.</summary>
