@@ -345,12 +345,21 @@ define([], function () {
             return h('div', { class: 'sr-field' }, [h('span', { class: 'sr-label', text: field.Label }), filter, chips, picked, description(field)]);
         }
 
+        // A number box as wide as its biggest value (room for the arrows), the digits on the right.
+        function numberWidth(input, field) {
+            var digits = String(field.Max != null ? field.Max : 99999).length;
+            input.style.width = (digits + 3) + 'em';
+            input.style.maxWidth = '100%';
+            input.style.textAlign = 'right';
+        }
+
         function textControl(field) {
             var input;
             if (field.Kind === 'multiline') {
                 input = h('textarea', { id: 'sr_' + field.Name, rows: field.Lines || 6 });
             } else {
                 input = h('input', { id: 'sr_' + field.Name, type: field.Kind === 'int' ? 'number' : 'text', min: field.Min, max: field.Max, step: field.Kind === 'int' ? 1 : null });
+                if (field.Kind === 'int') numberWidth(input, field);
             }
             input.value = values[field.Name] || '';
             input.addEventListener('input', function () { setValue(field.Name, input.value); });
