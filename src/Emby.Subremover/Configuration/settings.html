@@ -10,6 +10,7 @@
         #subRemoverSettingsPage .sr-tabs { display: flex; flex-wrap: wrap; gap: .3em; border-bottom: 1px solid var(--sr-line); margin-bottom: 1.4em; }
         #subRemoverSettingsPage .sr-tab { background: none; border: 0; border-bottom: 3px solid transparent; color: inherit; font: inherit; padding: .7em 1em; cursor: pointer; opacity: .75; }
         #subRemoverSettingsPage .sr-tab:hover { opacity: 1; }
+        #subRemoverSettingsPage a.sr-tab { text-decoration: none; display: inline-block; }
         #subRemoverSettingsPage .sr-tab[aria-selected="true"] { opacity: 1; border-bottom-color: var(--sr-accent); font-weight: 600; }
         #subRemoverSettingsPage .sr-panel { display: none; max-width: 62em; }
         #subRemoverSettingsPage .sr-panel.sr-active { display: block; }
@@ -76,7 +77,6 @@
       <div class="sr-head">
         <h2 class="sectionTitle" id="srTitle">SubTools</h2>
         <div class="sr-headbtns">
-          <a class="sr-btn" href="#!/configurationpage?name=SubToolsFinderSettings" is="emby-linkbutton">🔎 Find subtitles</a>
           <span id="srSaveStatusTop" class="sr-muted" role="status"></span>
           <button type="button" class="sr-btn sr-primary" id="srSaveTop">Save</button>
           <button type="button" class="sr-btn" id="srRunTop" title="Saves your settings and starts a run">▶ Run now</button>

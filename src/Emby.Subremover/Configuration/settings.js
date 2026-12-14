@@ -264,47 +264,6 @@ define([], function () {
             ]);
         }
 
-        function hashWidget() {
-            var box = h('div', { class: 'sr-status', id: 'srHashStatus', role: 'status' });
-            showStatus(box, page.HashStatus);
-            function start(countOnly) {
-                save().then(function (ok) {
-                    if (!ok) return;
-                    var over = el('srHashStartOver');
-                    postJson('SubRemover/HashSubtitles', { CountOnly: countOnly, StartOver: !!(over && over.checked) }).then(function (s) {
-                        if (over) over.checked = false;
-                        showStatus(el('srHashStatus'), s);
-                        pollHash({ State: 'InProgress' });
-                    }, function (err) {
-                        errorText(err).then(function (t) { showStatus(el('srHashStatus'), { Caption: 'Hash-matched subtitles', Text: 'Could not start: ' + t, State: 'Failed' }); });
-                    });
-                });
-            }
-            return h('div', {}, [
-                h('div', { class: 'sr-buttons' }, [
-                    h('button', { type: 'button', class: 'sr-btn', text: '🔍 Count hash-matched subtitles', onclick: function () { start(true); } }),
-                    h('button', { type: 'button', class: 'sr-btn', text: '⬇ Download hash-matched subtitles', onclick: function () { start(false); } })
-                ]),
-                h('label', { class: 'sr-check' }, [h('input', { type: 'checkbox', id: 'srHashStartOver' }),
-                    h('span', { text: 'Start over (otherwise a stopped Count or Download carries on where it got to)' })]),
-                h('div', { class: 'sr-muted', text: 'Goes through your libraries without changing any video. Count only asks the downloaders and downloads nothing. Run Download before SubRemover or AudioRemover change your videos.' }),
-                box
-            ]);
-        }
-
-        var hashTimer;
-        function pollHash(status) {
-            clearTimeout(hashTimer);
-            if (hidden || !status || status.State !== 'InProgress') return;
-            hashTimer = setTimeout(function () {
-                getJson('SubRemover/HashSubtitles/Status').then(function (s) {
-                    var box = el('srHashStatus');
-                    if (box) showStatus(box, s);
-                    pollHash(s);
-                }, function () { pollHash(status); });
-            }, 4000);
-        }
-
         // "Ads in subtitle files": Find / Remove now, and the suggestions the last one found for "Text to remove".
         function adsWidget() {
             var box = h('div', { class: 'sr-status', id: 'srAdStatus', role: 'status' });
@@ -808,7 +767,43 @@ define([], function () {
             ['problems', 'Problems (warnings and errors)']
         ];
 
+        // One Logs tab for every tool. Each tool keeps its own logs; the first list picks whose are shown.
+        var LOG_SOURCES = {
+            remover: { name: 'Remove and fix subtitles', view: 'SubRemover/LogView', filters: null },
+            finder: { name: 'Find subtitles', view: 'SubTools/Finder/LogView', filters: ['all', 'problems'] }
+        };
+
+        function logSource() {
+            var s = el('srLogSource');
+            return LOG_SOURCES[s && s.value] || LOG_SOURCES.remover;
+        }
+
+        function fillLogList(names) {
+            var select = el('srLogPick');
+            select.innerHTML = '';
+            (names || []).forEach(function (n) { select.appendChild(h('option', { value: n, text: n })); });
+            if (!(names || []).length) select.appendChild(h('option', { value: '', text: 'No runs yet' }));
+        }
+
+        function fillLogFilters() {
+            var show = el('srLogShow');
+            var keep = logSource().filters;
+            show.innerHTML = '';
+            LOG_FILTERS.forEach(function (f) { if (!keep || keep.indexOf(f[0]) >= 0) show.appendChild(h('option', { value: f[0], text: f[1] })); });
+        }
+
+        function switchLogSource() {
+            fillLogFilters();
+            el('srLogText').value = '';
+            if (logSource() === LOG_SOURCES.remover) { fillLogList(page.Logs); loadLog(null); return; }
+            fillLogList([]);
+            getJson('SubTools/Finder/Page').then(function (p) { fillLogList(p.Logs); }, function () { });
+            loadLog(null);
+        }
+
         function logsWidget() {
+            var source = h('select', { id: 'srLogSource', onchange: switchLogSource });
+            Object.keys(LOG_SOURCES).forEach(function (k) { source.appendChild(h('option', { value: k, text: LOG_SOURCES[k].name })); });
             var select = h('select', { id: 'srLogPick', onchange: function () { loadLog(select.value); } });
             (page.Logs || []).forEach(function (n) { select.appendChild(h('option', { value: n, text: n })); });
             if (!(page.Logs || []).length) select.appendChild(h('option', { value: '', text: 'No runs yet' }));
@@ -816,6 +811,10 @@ define([], function () {
             LOG_FILTERS.forEach(function (f) { show.appendChild(h('option', { value: f[0], text: f[1] })); });
             var details = h('input', { type: 'checkbox', id: 'srLogHideDetails', onchange: function () { loadLog(select.value); } });
             return h('div', {}, [
+                h('div', { class: 'sr-field' }, [
+                    h('label', { for: 'srLogSource', text: 'Tool' }),
+                    source
+                ]),
                 h('div', { class: 'sr-field' }, [
                     h('label', { for: 'srLogPick', text: 'Logs' }),
                     select,
@@ -840,14 +839,16 @@ define([], function () {
             var select = el('srLogPick');
             if (!select) return;
             // No name (opening the tab): the server sends the newest log, including runs since this page was opened.
+            var source = logSource();
             var show = el('srLogShow');
             var hide = el('srLogHideDetails');
-            getJson('SubRemover/LogView', { Name: name || '', Show: show ? show.value : 'all', HideDetails: !!(hide && hide.checked) }).then(function (r) {
+            getJson(source.view, { Name: name || '', Show: show ? show.value : 'all', HideDetails: !!(hide && hide.checked) }).then(function (r) {
+                if (logSource() !== source) return;   // switched tools while this was loading
                 el('srLogText').value = r.Text || '';
-                if (show && r.Counts) {
+                if (show) {
                     [].forEach.call(show.options, function (o) {
                         var f = LOG_FILTERS.filter(function (x) { return x[0] === o.value; })[0];
-                        var n = r.Counts[o.value];
+                        var n = r.Counts ? r.Counts[o.value] : undefined;
                         o.textContent = f[1] + (n === undefined ? '' : ' - ' + n);
                     });
                 }
@@ -1035,7 +1036,7 @@ define([], function () {
             return node;
         }
 
-        var WIDGETS = { run: runWidget, quickSetup: quickSetupWidget, restore: restoreWidget, logs: logsWidget, hashSubs: hashWidget, subAds: adsWidget, subTiming: timingWidget, builtInTiming: builtInTimingWidget, errors: errorsWidget, update: updateWidget };
+        var WIDGETS = { run: runWidget, quickSetup: quickSetupWidget, restore: restoreWidget, logs: logsWidget, subAds: adsWidget, subTiming: timingWidget, builtInTiming: builtInTimingWidget, errors: errorsWidget, update: updateWidget };
 
         // ---------------------------------------------------------------- draw
 
@@ -1049,6 +1050,7 @@ define([], function () {
             fields = {}; rows = {}; redraw = {};
 
             page.Tabs.forEach(function (tab) {
+                if (tab.OnFinderPage) return;   // drawn on the Find subtitles tab
                 tabs.appendChild(h('button', { type: 'button', class: 'sr-tab', role: 'tab', 'data-tab': tab.Id, text: tab.Name,
                     onclick: function () { showTab(tab.Id); } }));
                 var panel = h('section', { class: 'sr-panel', 'data-panel': tab.Id });
@@ -1064,6 +1066,9 @@ define([], function () {
                 }
                 panels.appendChild(panel);
             });
+            // Finding subtitles has its own page (it has its own settings and tabs); its tab here opens that page.
+            tabs.appendChild(h('a', { class: 'sr-tab', role: 'tab', 'data-tab': 'Find', href: '#!/configurationpage?name=SubToolsFinderSettings',
+                'aria-selected': 'false', text: 'Find subtitles' }));
             applyConditions();
 
             var start = 'Run';
@@ -1084,7 +1089,6 @@ define([], function () {
                 draw();
                 setSaveStatus('');
                 pollIfRunning(p.Status);
-                pollHash(p.HashStatus);
                 pollAds(p.AdStatus && p.AdStatus.Status);
                 pollTiming(p.TimingStatus && p.TimingStatus.Status);
                 pollUpdate(p.UpdateStatus && p.UpdateStatus.Status);
@@ -1148,7 +1152,6 @@ define([], function () {
         view.addEventListener('viewhide', function () {
             hidden = true;
             clearTimeout(pollTimer);
-            clearTimeout(hashTimer);
             clearTimeout(adTimer);
             clearTimeout(timingTimer);
             clearTimeout(updateTimer);
