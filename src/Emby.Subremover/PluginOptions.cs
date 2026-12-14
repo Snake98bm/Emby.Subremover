@@ -36,15 +36,19 @@ namespace Emby.Subremover
 
         internal const string PageDescription =
             "Removes unwanted subtitle tracks from your videos, cleans up and times subtitle files, and finds subtitles for videos " +
-            "that have none. Leave Test mode on for your first run and check its log on the Logs tab. Each tab explains its " +
+            "that have none. Leave both Test modes on for your first run and check its log on the Logs tab. Each tab explains its " +
             "settings at the bottom.";
 
-        [DisplayName("Test mode (dry run)")]
-        [Description("Nothing is changed; the log shows what would happen.")]
+        [DisplayName("Test mode for step 1 (Find subtitles)")]
+        [Description("Nothing is downloaded: step 1 only writes to its log which subtitle it WOULD download for each video. Searching is free, so nothing comes off the daily limit. Affects step 1 only, in a run and when Find subtitles starts by itself.")]
+        public bool FindTestMode { get; set; } = true;
+
+        [DisplayName("Test mode for steps 2 to 5 (remove tracks, OCR, ads, timing)")]
+        [Description("No video or subtitle file is changed: the log shows what would happen. Affects steps 2 to 5 only, not step 1.")]
         public bool DryRun { get; set; } = true;
 
-        [DisplayName("...but still download hash-matched subtitles and clean up subtitle files")]
-        [Description("Videos stay unchanged, but runs and scheduled tasks download perfect hash matches, take ads out of .srt files and fix their timing (when those are on). Changed files are backed up first.")]
+        [DisplayName("...except subtitle files: steps 4 and 5 work for real, and hash-matched subtitles still download")]
+        [Description("Videos stay unchanged (steps 2 and 3 only test), but runs and scheduled tasks download perfect hash matches, take ads out of .srt files and fix their timing (when those are on). Changed files are backed up first.")]
         [VisibleCondition(nameof(DryRun), SimpleCondition.IsTrue)]
         public bool SubtitleFilesInTestMode { get; set; }
 

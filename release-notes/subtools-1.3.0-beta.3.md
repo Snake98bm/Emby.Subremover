@@ -18,7 +18,8 @@ Each step has a tick box on the Run tab and a link to the tab with its settings.
 - Under Scheduled Tasks the run is now called **SubTools run** (it was *Remove unwanted subtitles*). A schedule you set for it stays.
 - **Stop** is on the Run tab now, next to Run now. The status line says which step is running and what Find subtitles did.
 - The run's log says what step 1 did; the details stay in Find subtitles' own log (Logs tab, Tool: Find subtitles).
-- In **Test mode** step 1 only says what it would download. Find subtitles also has a Test mode of its own (its Settings tab, on until you turn it off). While that one is on, the Run tab says so on step 1.
+- **Two Test modes, both on the Run tab, each for its own steps.** *Test mode for step 1 (Find subtitles)*: nothing is downloaded. *Test mode for steps 2 to 5 (remove tracks, OCR, ads, timing)*: no video or subtitle file is changed. Neither affects the other's steps. Find subtitles' Test mode moved here from its Settings tab and keeps the value it had; the old *Test mode (dry run)* is the second one.
+- **You can see what a run will really do.** Every step's line shows **TEST ONLY**, **FOR REAL** or **OFF** as the boxes stand, and which box decides it. A line under Run now sums it up, and the run's log says the same at its top.
 - **The daily start of Find subtitles** (shortly before the download limit resets) now only happens on a day when no SubTools run found subtitles. If you schedule the full run every day, that one run does it all. If you never schedule it, finding carries on by itself exactly as before.
 
 ## One list of libraries

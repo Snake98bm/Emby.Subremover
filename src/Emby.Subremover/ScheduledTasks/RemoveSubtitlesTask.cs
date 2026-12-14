@@ -137,7 +137,9 @@ namespace Emby.Subremover.ScheduledTasks
             var version = typeof(Plugin).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
             runLog.Summary("SubRemover {0} starting{1}{2}. Details: {3}", version,
                 newVideos == null ? "" : retry ? " to retry videos from the Errors tab" : " for new videos added to the library",
-                options.DryRun ? " in TEST MODE (no files will be changed)" : "", runLog.FileName);
+                StepModes.AllTest(options) ? " in TEST MODE (no files will be changed)" : "", runLog.FileName);
+            // Two Test modes, each for its own steps: the log says at the top which steps this run only tests.
+            runLog.Summary("{0}", StepModes.Describe(options));
             // One pre-built string: values such as paths may contain braces.
             _log.Info("SubRemover settings for this run:\n    " + string.Join("\n    ", options.DescribeSettings(LibraryNames())));
 
@@ -483,8 +485,8 @@ namespace Emby.Subremover.ScheduledTasks
             Step = "finding subtitles";
             try
             {
-                // In test mode nothing is downloaded either: a test run changes nothing.
-                var (summary, skipped) = await finder.RunAsStep(options.DryRun, newVideos, ct, progress).ConfigureAwait(false);
+                // Step 1 goes by its own Test mode (Run tab), whatever the Test mode of steps 2 to 5 says.
+                var (summary, skipped) = await finder.RunAsStep(newVideos, ct, progress).ConfigureAwait(false);
                 if (summary == null)
                 {
                     _log.Info("SubRemover: step 1, Find subtitles, was skipped: {0}", skipped);

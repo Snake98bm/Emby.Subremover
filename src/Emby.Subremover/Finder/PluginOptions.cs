@@ -33,8 +33,10 @@ namespace Emby.Subremover.Finder
 
         // ---- Run
 
-        [DisplayName("Test mode (nothing is downloaded)")]
-        [Description("Each run only writes to its log which subtitle it WOULD download for each video. Searching is free, so nothing comes off the daily limit.")]
+        /// <summary>
+        /// SubTools' own "Test mode for step 1 (Find subtitles)" (Run tab) since 1.3.0-beta.3. What SubFinder.json holds is only
+        /// read once, to carry it over (<see cref="SharedLists"/>).
+        /// </summary>
         public bool TestMode { get; set; } = true;
 
         /// <summary>

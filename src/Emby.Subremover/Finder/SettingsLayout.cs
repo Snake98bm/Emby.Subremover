@@ -56,7 +56,6 @@ namespace Emby.Subremover.Finder
                 Id = SettingsTabId.Settings, Name = "Settings", Entries = new[]
                 {
                     W(RunNoteWidget),
-                    F(nameof(FinderPluginOptions.TestMode)),
                     F(nameof(FinderPluginOptions.AutoStart)),
                     H("Advanced"),
                     F(nameof(FinderPluginOptions.SearchesPerRun))

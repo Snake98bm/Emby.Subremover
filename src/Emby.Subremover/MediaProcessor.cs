@@ -218,7 +218,7 @@ namespace Emby.Subremover
                 var languages = HashMatchedSubtitles.LanguagesToSearch(settings.KeepLanguages,
                     before.streams.Where(s => s.IsSubtitle && SubtitlePlanner.IsTextCodec(s.codec_name)).Select(s => s.Language),
                     ExistingSubtitles.Find(path, new string[0]).Keys);
-                // Test mode only logs it, unless "...but still download hash-matched subtitles" is on: then the subtitles
+                // Test mode (steps 2 to 5) only logs it, unless its subtitle files exception is on: then the subtitles
                 // come down now, while the video is still the original, so a later real run can't miss them.
                 var mode = options.ChangesSubtitleFiles ? HashMode.Download : HashMode.LogOnly;
                 var lookup = await _hashSubtitles.Lookup(item, languages, mode, ct, options.HashDownloadsPerDay).ConfigureAwait(false);

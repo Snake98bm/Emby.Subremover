@@ -65,6 +65,8 @@ namespace Emby.Subremover
         private static (string, string) W(string widget) => (Widget, widget);
         private static (string, string) S(string property) => (Step, property);
 
+        internal const string TestModeHeading = "Test mode: which steps only test";
+
         /// <summary>The run's steps, in the order a run does them.</summary>
         internal static readonly string[] Steps =
         {
@@ -89,9 +91,12 @@ namespace Emby.Subremover
                     S(Steps[2]),
                     S(Steps[3]),
                     S(Steps[4]),
-                    H("Settings for every run"),
+                    // Two Test modes, in the steps' order: each says in its name which steps it covers.
+                    H(TestModeHeading),
+                    F(nameof(PluginOptions.FindTestMode)),
                     F(nameof(PluginOptions.DryRun)),
                     F(nameof(PluginOptions.SubtitleFilesInTestMode)),
+                    H("Settings for every run"),
                     F(nameof(PluginOptions.Libraries)),
                     F(nameof(PluginOptions.MaxItemsPerRun)),
                     F(nameof(PluginOptions.OnlyPathContains)),

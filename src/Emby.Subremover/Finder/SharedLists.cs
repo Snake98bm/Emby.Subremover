@@ -7,6 +7,7 @@ namespace Emby.Subremover.Finder
     /// <summary>
     /// One list for every step of a run: Find subtitles looks in SubTools' own libraries (Run tab), narrowed by its
     /// path filter, and keeps its logs as long as SubTools keeps its own. Until 1.3.0-beta.3 it had a list of its own.
+    /// Its Test mode is a setting on the Run tab too, next to the run's own and independent of it.
     /// </summary>
     internal static class SharedLists
     {
@@ -20,6 +21,8 @@ namespace Emby.Subremover.Finder
         {
             if (tools.FinderListsMerged) return null;
             tools.FinderListsMerged = true;
+            // Find subtitles' own Test mode is a setting on the Run tab now, as it was left.
+            tools.FindTestMode = finder.TestMode;
 
             var theirs = Split(finder.Libraries);
             var ours = Split(tools.Libraries);
@@ -43,6 +46,7 @@ namespace Emby.Subremover.Finder
             finder.Libraries = tools.Libraries ?? string.Empty;
             finder.OnlyPathContains = tools.OnlyPathContains ?? string.Empty;
             finder.KeepLogDays = tools.KeepLogDays;
+            finder.TestMode = tools.FindTestMode;
             return finder;
         }
 

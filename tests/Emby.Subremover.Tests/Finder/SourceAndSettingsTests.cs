@@ -353,7 +353,8 @@ public class SettingsTests
         Assert.Equal(Emby.Subremover.Finder.Core.OrderGroup.TvFirst, options.OrderGroup);
         Assert.Equal(Emby.Subremover.Finder.Core.OrderWithin.OldestAdded, options.OrderWithin);
         Assert.Equal(90, options.MinutesBeforeReset);
-        Assert.False(options.TestMode);
+        // Test mode is a box on SubTools' Run tab now: a save from this page can't change it.
+        Assert.True(options.TestMode);
         Assert.Equal(new[] { "eng", "fre" }, options.WantedLanguageList());
 
         Assert.Contains("between 5 and 720", SettingsLayout.Apply(options, new Dictionary<string, string> { [nameof(FinderPluginOptions.MinutesBeforeReset)] = "2" }));

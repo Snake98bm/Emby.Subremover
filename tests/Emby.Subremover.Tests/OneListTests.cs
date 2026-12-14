@@ -63,18 +63,86 @@ public class OneListTests
         Assert.Contains(nameof(PluginOptions.Libraries), Emby.Subremover.SettingsLayout.FieldNames);
     }
 
-    // ---- the Run tab says when step 1 won't download anything
+    // ---- the Run tab says when step 1 isn't set up
 
     [Fact]
-    public void Step_one_says_when_it_only_tests_or_is_not_set_up()
+    public void Step_one_says_when_it_is_not_set_up()
     {
         var ready = new FinderPluginOptions { WantedLanguages = "eng", UseEmbyAccount = true, TestMode = false };
         Assert.Null(FinderModule.StepNote(ready));
 
-        // Find subtitles' own Test mode, on by default: also a real run only tests.
-        Assert.Contains("Test mode is on", FinderModule.StepNote(new FinderPluginOptions { WantedLanguages = "eng", UseEmbyAccount = true }));
+        // Its Test mode is a tick box on the Run tab, shown on the step's own line: no warning for it.
+        Assert.Null(FinderModule.StepNote(new FinderPluginOptions { WantedLanguages = "eng", UseEmbyAccount = true }));
         Assert.Contains("languages", FinderModule.StepNote(new FinderPluginOptions { WantedLanguages = "", UseEmbyAccount = true, TestMode = false }));
         Assert.Contains("no account", FinderModule.StepNote(new FinderPluginOptions { WantedLanguages = "eng", UseEmbyAccount = false, UseOwnAccount = false, TestMode = false }));
+    }
+
+    // ---- two Test modes on the Run tab, each for its own steps
+
+    [Fact]
+    public void Find_subtitles_test_mode_is_a_run_tab_setting_carried_over_once()
+    {
+        // SubFinder's own Test mode was off: it stays off after the update.
+        var tools = new PluginOptions();
+        Assert.True(tools.FindTestMode);
+        SharedLists.MergeOnce(tools, new FinderPluginOptions { TestMode = false });
+        Assert.False(tools.FindTestMode);
+
+        // Carried over once only: what the Run tab says later isn't written over by the old file.
+        tools.FindTestMode = true;
+        Assert.Null(SharedLists.MergeOnce(tools, new FinderPluginOptions { TestMode = false }));
+        Assert.True(tools.FindTestMode);
+
+        // Find subtitles goes by the Run tab's box, whatever its own file holds.
+        Assert.True(SharedLists.Apply(new FinderPluginOptions { TestMode = false }, tools).TestMode);
+        tools.FindTestMode = false;
+        Assert.False(SharedLists.Apply(new FinderPluginOptions { TestMode = true }, tools).TestMode);
+
+        // Gone from the Find subtitles tab; on the Run tab under its own heading, in the steps' order.
+        Assert.DoesNotContain(nameof(FinderPluginOptions.TestMode), Emby.Subremover.Finder.SettingsLayout.FieldNames);
+        var run = Emby.Subremover.SettingsLayout.Tabs.Single(t => t.Id == Emby.Subremover.SettingsTabId.Run).Entries.ToList();
+        var heading = run.IndexOf((Emby.Subremover.SettingsLayout.Heading, Emby.Subremover.SettingsLayout.TestModeHeading));
+        Assert.True(heading > 0);
+        Assert.Equal(new[] { nameof(PluginOptions.FindTestMode), nameof(PluginOptions.DryRun), nameof(PluginOptions.SubtitleFilesInTestMode) },
+            run.Skip(heading + 1).Take(3).Select(e => e.Item2));
+    }
+
+    [Fact]
+    public void Each_test_mode_covers_only_its_own_steps()
+    {
+        StepMode[] Modes(PluginOptions o) => Emby.Subremover.SettingsLayout.Steps.Select(s => StepModes.For(o, s)).ToArray();
+        PluginOptions All(bool find, bool rest, bool files = false) => new PluginOptions
+        {
+            RunFindSubtitles = true, RunRemoveTracks = true, OcrPictureSubtitles = true, RemoveSubtitleAds = true, FixSubtitleTiming = true,
+            FindTestMode = find, DryRun = rest, SubtitleFilesInTestMode = files
+        };
+        const StepMode T = StepMode.Test, R = StepMode.Real, Off = StepMode.Off;
+
+        Assert.Equal(new[] { T, T, T, T, T }, Modes(All(true, true)));
+        Assert.Equal(new[] { R, R, R, R, R }, Modes(All(false, false)));
+        // Neither touches the other's steps.
+        Assert.Equal(new[] { R, T, T, T, T }, Modes(All(false, true)));
+        Assert.Equal(new[] { T, R, R, R, R }, Modes(All(true, false)));
+        // The exception: the two subtitle file steps work for real, videos still only test.
+        Assert.Equal(new[] { T, T, T, R, R }, Modes(All(true, true, files: true)));
+        // It means nothing while the Test mode for steps 2 to 5 is off.
+        Assert.Equal(new[] { T, R, R, R, R }, Modes(All(true, false, files: true)));
+
+        var some = All(false, true);
+        some.OcrPictureSubtitles = false;
+        Assert.Equal(new[] { R, T, Off, T, T }, Modes(some));
+        Assert.Equal("Steps TEST ONLY, nothing changed: 2 (remove tracks), 4 (ads in subtitle files), 5 (subtitle file timing); " +
+                     "for real: 1 (find subtitles); off: 3 (OCR).", StepModes.Describe(some));
+        Assert.False(StepModes.AllTest(some));
+        Assert.True(StepModes.AllTest(All(true, true)));
+        Assert.False(StepModes.AllTest(All(true, true, files: true)));
+
+        // The names of the two boxes say which steps they cover, by the steps' numbers on the Run tab.
+        Assert.Equal(0, System.Array.IndexOf(Emby.Subremover.SettingsLayout.Steps, nameof(PluginOptions.RunFindSubtitles)));
+        Assert.StartsWith("Test mode for step 1 ", Emby.Subremover.SettingsLayout.Describe(nameof(PluginOptions.FindTestMode)).Label);
+        Assert.StartsWith("Test mode for steps 2 to 5 ", Emby.Subremover.SettingsLayout.Describe(nameof(PluginOptions.DryRun)).Label);
+        Assert.Equal(5, Emby.Subremover.SettingsLayout.Steps.Length);
+        Assert.Equal(new[] { nameof(PluginOptions.RemoveSubtitleAds), nameof(PluginOptions.FixSubtitleTiming) }, Emby.Subremover.SettingsLayout.Steps.Skip(3));
     }
 
     // ---- records of videos that left the library

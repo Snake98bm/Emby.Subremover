@@ -44,7 +44,7 @@ public class RunStatusTests
     public void Test_mode_run_says_so_and_failures_warn()
     {
         var status = RunStatus.Describe(TaskState.Idle, null, null, Summary(dryRun: true, failed: 2));
-        Assert.Contains("(test mode): 4 would change", status.StatusText);
+        Assert.Contains("(steps 2 to 5 only tested): 4 would change", status.StatusText);
         Assert.Contains("2 failed", status.StatusText);
         Assert.Equal(ItemStatus.Warning, status.Status);
     }

@@ -195,10 +195,9 @@ namespace Emby.Subremover.Finder
         /// <summary>
         /// The first step of a SubTools run: finds subtitles before anything is removed or read by OCR.
         /// </summary>
-        /// <param name="testOnly">The SubTools run is in test mode: nothing is downloaded here either.</param>
         /// <param name="only">Only these videos (ones Emby just added); null for every video.</param>
         /// <returns>What it did, or null with <paramref name="skipped"/> saying why it didn't run.</returns>
-        internal async Task<(RunSummary Summary, string Skipped)> RunAsStep(bool testOnly, ISet<string> only, CancellationToken ct, IProgress<double> progress)
+        internal async Task<(RunSummary Summary, string Skipped)> RunAsStep(ISet<string> only, CancellationToken ct, IProgress<double> progress)
         {
             var blocked = Blocked();
             if (blocked != null) return (null, blocked);
@@ -206,14 +205,13 @@ namespace Emby.Subremover.Finder
             if (string.IsNullOrWhiteSpace(options.Libraries) || !options.WantedLanguageList().Any())
                 return (null, "it isn't set up yet: tick libraries on the Run tab and choose its languages on the Find subtitles tab (Matching)");
             if (!(Worker()?.ScheduledTask is FindSubtitlesTask task)) return (null, "its task isn't loaded yet");
-            if (testOnly) options.TestMode = true;
             var summary = await task.RunOnce(options, null, only, true, ct, progress).ConfigureAwait(false);
             return summary == null ? (null, "a Find subtitles run is going already") : (summary, null);
         }
 
         /// <summary>
         /// Why the find step of a SubTools run won't download anything as things stand, for its line on the Run tab;
-        /// null when it will. Find subtitles has its own Test mode, on until it is turned off, next to the run's.
+        /// null when it will. (Its Test mode is a tick box on that tab, so that isn't said here.)
         /// </summary>
         internal string StepNote()
         {
@@ -228,8 +226,6 @@ namespace Emby.Subremover.Finder
                 return "Not set up yet: choose the languages to find on the Find subtitles tab (Matching). Until then this step is skipped.";
             if (!options.UseEmbyAccount && !options.OwnAccountReady)
                 return "Not set up yet: there's no account to download with (Find subtitles tab, Account). Until then this step finds nothing.";
-            if (options.TestMode)
-                return "Find subtitles' own Test mode is on, so this step only says what it would download, also in a real run. Turn it off on the Find subtitles tab (Settings).";
             return null;
         }
 
