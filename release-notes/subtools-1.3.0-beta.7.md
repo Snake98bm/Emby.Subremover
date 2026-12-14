@@ -17,6 +17,10 @@ SubTools now remembers each file by its OpenSubtitles file id, whichever account
 
 Number boxes are only as wide as their biggest value, with the digits on the right. *Stop trying a video after this many failed runs* and *...downloads to try for each of them* now go up to 99.
 
+## Fix: "duration changed" when a subtitle ran past the end
+
+Some videos have a subtitle track that goes on after the movie ends (a last line after the credits). The file's length comes from that track, so once SubTools removed it the new file was shorter, and SubTools took that for a damaged copy and kept the original ("duration changed"). On Brad's server that was A Knight's Tale, Alien (1979) and Captain America: Brave New World. Now, when the file got shorter and a subtitle was removed, SubTools checks that the original's picture and sound end by then too; if they do, the new file is fine. A file that is really cut short still fails. Clear the try count of such videos on the Errors tab so the next run does them.
+
 ## Fix
 
 A Find subtitles run started by hand only goes straight to the needy videos if it starts within 2 minutes of the click; a later daily start always checks every video.

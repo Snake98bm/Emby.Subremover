@@ -78,3 +78,34 @@ public class HistoryFoldTests
         Assert.Contains("Alien.mkv", folded[1]);
     }
 }
+
+// A removed subtitle that ran past the end of the movie makes the file shorter: not a damaged copy.
+public class SubtitleTailTests
+{
+    private static Emby.Subremover.Core.ProbeResult Probe(double seconds, int subs) => new()
+    {
+        format = new Emby.Subremover.Core.ProbeFormat { duration = seconds.ToString(System.Globalization.CultureInfo.InvariantCulture) },
+        streams = new[] { new Emby.Subremover.Core.ProbeStream { index = 0, codec_type = "video" }, new Emby.Subremover.Core.ProbeStream { index = 1, codec_type = "audio" } }
+            .Concat(Enumerable.Range(0, subs).Select(i => new Emby.Subremover.Core.ProbeStream { index = 2 + i, codec_type = "subtitle" })).ToList()
+    };
+
+    [Fact]
+    public void Shorter_by_a_subtitle_tail_passes_and_real_truncation_fails()
+    {
+        var before = Probe(6994.1, 2);
+        var after = Probe(6950.3, 1);
+        Assert.Contains("duration changed", Emby.Subremover.Core.RemuxVerifier.Verify(before, after, 1, 100, 100));
+        Assert.Null(Emby.Subremover.Core.RemuxVerifier.Verify(before, after, 1, 100, 100, t => true));
+        Assert.Contains("duration changed", Emby.Subremover.Core.RemuxVerifier.Verify(before, after, 1, 100, 100, t => false));
+        Assert.Contains("duration changed", Emby.Subremover.Core.RemuxVerifier.Verify(before, after, 1, 100, 100, t => null));
+    }
+
+    [Fact]
+    public void Packets_after_the_time_of_video_or_audio_mean_the_media_goes_on()
+    {
+        var media = new HashSet<int> { 0, 1 };
+        Assert.True(Emby.Subremover.Core.RemuxVerifier.MediaEndsBy("0,6950.1\n1,6950.29\n2,6994.0\n", media, 6955.3));
+        Assert.False(Emby.Subremover.Core.RemuxVerifier.MediaEndsBy("0,3480.0\n0,3480.04\n", media, 3485.2 - 10));
+        Assert.True(Emby.Subremover.Core.RemuxVerifier.MediaEndsBy("", media, 100));
+    }
+}
