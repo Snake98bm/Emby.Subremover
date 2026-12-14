@@ -85,6 +85,15 @@ define([], function () {
             setSaveStatus('Unsaved changes — click Save.');
         }
 
+        // The Find subtitles tab is a page of its own: changes not saved yet are saved on the way there, not lost.
+        function leaveFor(href) {
+            return function (e) {
+                if (!dirty) return;
+                e.preventDefault();
+                save().then(function (ok) { if (ok) window.location.href = href; });
+            };
+        }
+
         // A setting can show twice (a step on the Run tab, and on the tab with its details): every control of it is told.
         function onRedraw(name, fn) {
             var before = redraw[name];
@@ -186,7 +195,7 @@ define([], function () {
             onRedraw(field.Name, function () { box.checked = values[field.Name] === 'true'; });
             var where = STEP_TAB[field.Name];
             var link = where.Id === 'Find'
-                ? h('a', { class: 'sr-link', href: FINDER_PAGE, text: where.Name + ' tab' })
+                ? h('a', { class: 'sr-link', href: FINDER_PAGE, text: where.Name + ' tab', onclick: leaveFor(FINDER_PAGE) })
                 : h('a', { class: 'sr-link', href: '#', text: where.Name + ' tab', onclick: function (e) { e.preventDefault(); showTab(where.Id); } });
             return h('label', { class: 'sr-check sr-step' }, [h('span', { class: 'sr-stepno', text: number + '.' }), box, h('span', {}, [
                 h('strong', { text: field.Label }),
@@ -1117,7 +1126,7 @@ define([], function () {
             // Finding subtitles has its own page (it has its own settings and tabs); its tab here, after the subtitle-file tabs,
             // opens that page.
             var find = h('a', { class: 'sr-tab', role: 'tab', 'data-tab': 'Find', href: FINDER_PAGE,
-                'aria-selected': 'false', text: 'Find subtitles' });
+                'aria-selected': 'false', text: 'Find subtitles', onclick: leaveFor(FINDER_PAGE) });
             var after = tabs.querySelector('[data-tab="Ocr"]') || tabs.querySelector('[data-tab="SubtitleFiles"]');
             tabs.insertBefore(find, after ? after.nextSibling : null);
             applyConditions();

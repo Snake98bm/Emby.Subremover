@@ -35,14 +35,24 @@ namespace Emby.Subremover.Core
         public Func<string, bool> GaveUp { get; set; } = _ => false;
 
         /// <summary>
+        /// Whether Find subtitles is in the middle of trying this video: a download of it failed the checks, and it
+        /// tries another one in its next run. Such a video waits until it has given up.
+        /// </summary>
+        public Func<string, bool> Trying { get; set; } = _ => false;
+
+        /// <summary>
         /// When Find subtitles last began a run that went through its whole list (not stopped early by the download
         /// limit). A video that waited since before that and still has no answer isn't one it looks for: OCR goes ahead.
         /// </summary>
         public DateTime? FullPassStartedUtc { get; set; }
 
-        /// <summary>Whether Find subtitles went through its whole list since the video began to wait.</summary>
-        public bool HadItsTurnSince(DateTime? waitingSinceUtc) =>
-            waitingSinceUtc.HasValue && FullPassStartedUtc.HasValue && FullPassStartedUtc.Value > waitingSinceUtc.Value;
+        /// <summary>
+        /// Whether Find subtitles went through its whole list since the video began to wait, and has nothing going
+        /// for it: it doesn't look for this video, so nothing is gained by waiting longer.
+        /// </summary>
+        public bool PassedOver(string videoPath, DateTime? waitingSinceUtc) =>
+            waitingSinceUtc.HasValue && FullPassStartedUtc.HasValue && FullPassStartedUtc.Value > waitingSinceUtc.Value
+            && !Trying(videoPath);
     }
 
     /// <summary>A video whose OCR waits for Find subtitles.</summary>
@@ -153,7 +163,7 @@ namespace Emby.Subremover.Core
 
             if (find == null || !isMovieOrEpisode || find.PictureCounts || !find.InScope(videoPath) || find.GaveUp(videoPath)) return holds;
             // It went through its whole list while this video waited, and said nothing about it: it doesn't look for it.
-            if (find.HadItsTurnSince(waitingSinceUtc)) return holds;
+            if (find.PassedOver(videoPath, waitingSinceUtc)) return holds;
 
             // What Find subtitles sees: the tracks in the video and every subtitle file next to it, OCR files included.
             var has = subtitles.Select(s => new SubtitleTrack
@@ -181,7 +191,7 @@ namespace Emby.Subremover.Core
             var left = (waiting ?? Enumerable.Empty<string>()).Where(l => !HasTextFile(sidecars, l)).ToList();
             if (left.Count == 0) return OcrWait.Found;
             if (find == null || find.PictureCounts || !find.InScope(videoPath) || find.GaveUp(videoPath)) return OcrWait.Release;
-            if (find.HadItsTurnSince(waitingSinceUtc)) return OcrWait.Release;
+            if (find.PassedOver(videoPath, waitingSinceUtc)) return OcrWait.Release;
 
             // No longer looked for: its language was unticked, or a file with no language now counts for it.
             var missing = new HashSet<string>(SubtitleNeeds.Missing(find.Wanted, sidecars.Select(f => f.Track), find.UntaggedCounts).Select(Languages.Normalize),

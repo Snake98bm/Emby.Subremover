@@ -287,7 +287,7 @@ namespace Emby.Subremover.Finder
                 catch (Exception ex)
                 {
                     // The sign-in worked; only the note of it for the Run tab couldn't be kept.
-                    return Status(caption, signedIn + " This couldn't be noted for the Run tab: " + ex.Message, "Warning");
+                    return Status(caption, signedIn + " This couldn't be noted for the status: " + ex.Message, "Warning");
                 }
                 return Status(caption, signedIn, "Succeeded");
             }
@@ -368,7 +368,7 @@ namespace Emby.Subremover.Finder
         /// </summary>
         internal FinderStatusDto RemoveSuccesses(IEnumerable<string> ids)
         {
-            const string caption = "Successes";
+            const string caption = "Found";
             if (IsRunning) return Status(caption, "Nothing removed: a run is going. Try again when it has finished.", "Warning");
 
             // Both files are read before anything is deleted: with one of them unreadable, nothing is.
@@ -411,7 +411,7 @@ namespace Emby.Subremover.Finder
 
         internal FinderStatusDto RetryFailed(IEnumerable<string> paths, bool runNow)
         {
-            const string caption = "Errors";
+            const string caption = "Not found";
             // A running task holds the state in memory and would write the failures back when it saves.
             if (IsRunning) return Status(caption, "Nothing changed: a run is going. Try again when it has finished.", "Warning");
             var store = StateStore;

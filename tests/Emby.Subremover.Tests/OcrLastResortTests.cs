@@ -240,6 +240,33 @@ public class OcrLastResortTests
     }
 
     [Fact]
+    public void A_video_find_subtitles_is_still_trying_waits_until_it_gives_up()
+    {
+        // One download failed the checks in the whole run; the next run tries another. OCR now would make a text file
+        // that ends the search, so the video waits for the answer.
+        var since = new DateTime(2026, 12, 14, 12, 0, 0, DateTimeKind.Utc);
+        var probe = Movie(Sub(2, "eng", codec: Pgs));
+        var find = Find();
+        find.FullPassStartedUtc = since.AddHours(3);
+        find.Trying = _ => true;
+        Assert.Equal(OcrWait.StillWaiting, OcrLastResort.Recheck(Video, new[] { "eng" }, NoFiles, find, since));
+        Assert.Single(OcrLastResort.Holds(Video, probe, NoFiles, find, waitingSinceUtc: since));
+
+        find.GaveUp = _ => true;
+        Assert.Equal(OcrWait.Release, OcrLastResort.Recheck(Video, new[] { "eng" }, NoFiles, find, since));
+
+        // What counts as "still trying": a download that failed the checks, not a note that cost nothing or "nothing found".
+        var state = new FinderStateFile();
+        Assert.False(FindFirst.Trying(state, Video));
+        state.Failures[Video] = new FailedFind { Kind = FailureKinds.Checks, Count = 1 };
+        Assert.True(FindFirst.Trying(state, Video));
+        state.Failures[Video] = new FailedFind { Kind = FailureKinds.Save, Count = 0 };
+        Assert.False(FindFirst.Trying(state, Video));
+        state.Failures[Video] = new FailedFind { Kind = FailureKinds.Nothing, Count = 1 };
+        Assert.False(FindFirst.Trying(state, Video));
+    }
+
+    [Fact]
     public void The_waiting_list_survives_a_test_run_and_is_dropped_when_every_video_is_checked_again()
     {
         var state = new SubremoverState { SettingsSignature = "a" };

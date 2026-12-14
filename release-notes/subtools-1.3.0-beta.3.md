@@ -45,6 +45,15 @@ This is the new setting **...only as a last resort** on the OCR tab, on by defau
 - The Run now button in the page header is gone; it is on the Run tab.
 - Find subtitles is no longer a sidebar item of its own; open it from its tab. (Its *Show in the server sidebar menu* setting is gone.)
 
+## Fixed (from a code review of 1.2 and 1.3)
+
+- **Unsaved changes are no longer lost between tabs.** Find subtitles is a page of its own, so a click on its tab (or back from it) used to drop changes you hadn't saved. They are saved on the way now; if they can't be saved you stay where you are and see why.
+- **Built-in subtitle timing:** a track that couldn't be read, or whose corrected copy couldn't be written (the share was away, say), stayed "couldn't be checked" until the video changed. It is tried again in the next runs now, three at most.
+- A corrected copy that is written again replaces the earlier one in one step, so a failed write can't leave you with none.
+- The run log says when the record of built-in subtitle timing can't be read or saved. It was silent before.
+- A video Emby only just added, whose tracks it hasn't read yet, is left for the next run instead of getting a download it may not need.
+- A scan run no longer says a subtitle file "is moved to match" when it only would be.
+
 Press **Ctrl+F5** once after Emby restarts so the pages show the new layout.
 
 **Full changelog:** https://github.com/Snake98bm/Emby.Subremover/compare/v1.3.0-beta.2...v1.3.0-beta.3

@@ -176,6 +176,12 @@ namespace Emby.Subremover.Core
         public int Version { get; set; }
 
         public List<BuiltInTrackRecord> Tracks { get; set; } = new List<BuiltInTrackRecord>();
+
+        /// <summary>
+        /// Runs in a row in which a track of this video couldn't be read or its corrected copy couldn't be written.
+        /// Such a video is tried again in the next runs, up to <see cref="BuiltInTimingStore.MaxFailedRuns"/>.
+        /// </summary>
+        public int FailedRuns { get; set; }
     }
 
     public sealed class BuiltInTimingList
@@ -193,6 +199,20 @@ namespace Emby.Subremover.Core
 
         /// <summary>Raise when the measuring changes enough that every video should be measured again.</summary>
         public const int Version = 1;
+
+        /// <summary>
+        /// How many runs in a row try a video again whose track couldn't be read or written (a share that was away,
+        /// say). After that it is left until the video changes: a track that can't be read stays that way.
+        /// </summary>
+        public const int MaxFailedRuns = 3;
+
+        /// <summary>Why the record couldn't be read when it was opened; null when it could (or isn't there yet).</summary>
+        public string LoadProblem { get; }
+
+        /// <summary>Told when the record can't be saved, once per store.</summary>
+        public Action<string> Warn { get; set; }
+
+        private bool _saidSaveProblem;
 
         private static readonly object FileLock = new object();
         private readonly string _path;
@@ -214,9 +234,10 @@ namespace Emby.Subremover.Core
                     foreach (var v in list?.Videos ?? new List<BuiltInVideoRecord>())
                         if (!string.IsNullOrEmpty(v?.VideoPath)) _videos[SavedPaths.Mend(v.VideoPath)] = v;
                 }
-                catch (Exception)
+                catch (Exception ex)
                 {
-                    // Unreadable: every video is measured again and the file written anew.
+                    // Unreadable: every video is measured again and the file written anew. The run's log says so.
+                    LoadProblem = ex.Message;
                 }
             }
         }
@@ -257,6 +278,8 @@ namespace Emby.Subremover.Core
         {
             var record = Get(videoPath);
             if (record == null || record.Version != Version || record.VideoStamp == null || !record.VideoStamp.Matches(stamp)) return true;
+            // Couldn't be read or written last time: often a share that was away. Tried again, but not for ever.
+            if (record.FailedRuns < MaxFailedRuns && record.Tracks.Any(t => t.Status == BuiltInStatus.Failed)) return true;
             return fixing && record.Tracks.Any(t => t.Status == BuiltInStatus.WouldFix);
         }
 
@@ -273,9 +296,15 @@ namespace Emby.Subremover.Core
                     if (System.IO.File.Exists(_path)) System.IO.File.Replace(_path + ".tmp", _path, null);
                     else System.IO.File.Move(_path + ".tmp", _path);
                 }
-                catch (Exception)
+                catch (Exception ex)
                 {
                     // Only the record: the next run measures again what wasn't saved.
+                    try { if (System.IO.File.Exists(_path + ".tmp")) System.IO.File.Delete(_path + ".tmp"); } catch (Exception) { }
+                    if (!_saidSaveProblem)
+                    {
+                        _saidSaveProblem = true;
+                        Warn?.Invoke($"the record of built-in subtitle timing ({FileName}) couldn't be saved: {ex.Message}. What this run measured is measured again next time.");
+                    }
                 }
             }
         }

@@ -46,6 +46,7 @@ namespace Emby.Subremover.Finder
                                   && locations.Any(l => path.StartsWith(l, StringComparison.OrdinalIgnoreCase))
                                   && Finder.Core.PathFilter.Matches(path, options.OnlyPathContains),
                 GaveUp = path => state != null && GaveUp(state, path, options.MaxFailedRuns, options.RetryNothingDays, now),
+                Trying = path => state != null && Trying(state, path),
                 FullPassStartedUtc = state?.LastFullPassStartedUtc
             };
         }
@@ -68,6 +69,17 @@ namespace Emby.Subremover.Finder
         /// </summary>
         internal static bool GaveUp(FinderStateFile state, string path, int maxFailedRuns, int retryNothingDays, DateTime nowUtc) =>
             Failures.ShouldSkip(state, path, Finder.Core.FileStamp.OrNull(path), maxFailedRuns > 0 ? maxFailedRuns : 2, retryNothingDays, nowUtc);
+
+        /// <summary>
+        /// A download for this video failed the checks and Find subtitles tries another one in its next run. Not a
+        /// note that cost no download: that one never counts up to giving up.
+        /// </summary>
+        internal static bool Trying(FinderStateFile state, string path)
+        {
+            if (!state.Failures.TryGetValue(path, out var record) || record.Kind == FailureKinds.Nothing || record.Count < 1) return false;
+            var now = Finder.Core.FileStamp.OrNull(path);
+            return record.Stamp == null || now == null || record.Stamp.Matches(now);
+        }
 
         // The folders of the ticked libraries, each ending in a separator.
         private static List<string> Locations(ILibraryManager libraryManager, string libraries)

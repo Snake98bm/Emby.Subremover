@@ -300,6 +300,10 @@ namespace Emby.Subremover.Finder.ScheduledTasks
             {
                 // Not "needs nothing": that would take it off the Errors tab and start its count of failed runs again.
                 if (!File.Exists(video.Path)) return null;
+                // A video Emby only just added, whose tracks it hasn't read yet: a subtitle built into it would be
+                // missed and a download spent on it. The next run looks again.
+                if (only != null && video.Item is BaseItem added && added.GetMediaStreams().Count == 0)
+                    throw new InvalidOperationException("Emby hasn't read its tracks yet");
                 return SubtitleNeeds.Missing(languages, VideoList.TracksOf(video), options.UntaggedCounts, options.PictureSubtitlesCount);
             }
 

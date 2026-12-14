@@ -40,7 +40,7 @@ namespace Emby.Subremover.Finder
         public object Get(FinderGetSubFinderLog request)
         {
             if (FinderModule.Instance == null || !FinderModule.Instance.LogLinkKey.IsValid(request.Key, DateTime.UtcNow))
-                throw new SecurityException("This link has expired. Open SubFinder's settings page again for a new one.");
+                throw new SecurityException("This link has expired. Open the log on SubTools' Logs tab again for a new one.");
 
             // Only SubFinder's own logs, by exact name: no paths, no other files.
             var eventLog = Core.EventLog.IsEventLog(request.Name);

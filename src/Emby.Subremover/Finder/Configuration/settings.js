@@ -61,8 +61,11 @@ define([], function () {
             el('srSaveStatusTop').textContent = text || '';
         }
 
+        var dirty = false;
+
         function setValue(name, value) {
             values[name] = value;
+            dirty = true;
             setSaveStatus('Unsaved changes — click Save.');
             applyConditions();
         }
@@ -271,12 +274,26 @@ define([], function () {
             try { sessionStorage.setItem('subRemoverTab', id); } catch (e) { }
         }
 
+        var TOOLS_PAGE = '#!/configurationpage?name=SubRemoverSettings';
+
+        // A link to one of SubTools' own tabs. Changes not saved yet are saved on the way there, not lost.
+        function toolTabLink(id, attrs) {
+            attrs.href = TOOLS_PAGE;
+            attrs.onclick = function (e) {
+                openToolTab(id);
+                if (!dirty) return;
+                e.preventDefault();
+                save().then(function (ok) { if (ok) window.location.href = TOOLS_PAGE; });
+            };
+            return h('a', attrs);
+        }
+
         function runNoteWidget() {
             return h('div', {}, [lastRunWidget(), h('div', { class: 'sr-muted' }, [
                 'Finding subtitles is the first step of every SubTools run. To start or stop a run, and to see how it\'s going, use the ',
-                h('a', { href: '#!/configurationpage?name=SubRemoverSettings', text: 'Run tab', onclick: function () { openToolTab('Run'); } }),
+                toolTabLink('Run', { text: 'Run tab' }),
                 '. Its logs are on the ',
-                h('a', { href: '#!/configurationpage?name=SubRemoverSettings', text: 'Logs tab', onclick: function () { openToolTab('Logs'); } }),
+                toolTabLink('Logs', { text: 'Logs tab' }),
                 '.'
             ])]);
         }
@@ -659,9 +676,7 @@ define([], function () {
             // The same place as on SubTools' page: after OCR, or after Subtitle files if there's no OCR tab.
             var before = toolTabs.some(function (t) { return t.Id === 'Ocr'; }) ? 'Ocr' : 'SubtitleFiles';
             toolTabs.forEach(function (t) {
-                row.appendChild(h('a', { class: 'sr-tab', role: 'tab', 'aria-selected': 'false', text: t.Name,
-                    href: '#!/configurationpage?name=SubRemoverSettings',
-                    onclick: function () { openToolTab(t.Id); } }));
+                row.appendChild(toolTabLink(t.Id, { class: 'sr-tab', role: 'tab', 'aria-selected': 'false', text: t.Name }));
                 if (t.Id === before) row.appendChild(here);
             });
             if (!here.parentNode) row.appendChild(here);
@@ -704,6 +719,7 @@ define([], function () {
                 toolFieldNames.forEach(function (n) { values[n] = toolPage.Values[n]; });
                 savedSecrets = p.SavedSecrets || [];
                 loaded = true;
+                dirty = false;
                 draw();
                 refreshCounts();
                 setSaveStatus('');
@@ -720,6 +736,7 @@ define([], function () {
             savedSecrets = r.SavedSecrets || [];
             Object.keys(redraw).forEach(function (k) { redraw[k](); });
             applyConditions();
+            dirty = false;
         }
 
         function save() {
