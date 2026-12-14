@@ -38,8 +38,8 @@ namespace Emby.Subremover.ScheduledTasks
         public string Key => "SubremoverSubtitleAds";
         public string Description =>
             "Takes ad lines out of the .srt files next to your videos, backing each one up. Changes no video. In test mode it only " +
-            "lists them. Configure under Plugins → SubRemover → Subtitle files.";
-        public string Category => "SubRemover";
+            "lists them. Configure under Plugins → SubTools → Subtitle files.";
+        public string Category => "SubTools";
 
         public IEnumerable<TaskTriggerInfo> GetDefaultTriggers() => Array.Empty<TaskTriggerInfo>();
 

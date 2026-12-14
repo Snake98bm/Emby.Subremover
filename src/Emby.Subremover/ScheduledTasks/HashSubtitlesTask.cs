@@ -54,8 +54,8 @@ namespace Emby.Subremover.ScheduledTasks
         public string Key => "SubremoverHashSubtitles";
         public string Description =>
             "Gets perfect-match (hash) subtitles for videos with no built-in text subtitle, before anything changes them. " +
-            "Changes no video. In test mode it only counts them. Configure under Plugins → SubRemover.";
-        public string Category => "SubRemover";
+            "Changes no video. In test mode it only counts them. Configure under Plugins → SubTools.";
+        public string Category => "SubTools";
 
         public IEnumerable<TaskTriggerInfo> GetDefaultTriggers() => Array.Empty<TaskTriggerInfo>();
 

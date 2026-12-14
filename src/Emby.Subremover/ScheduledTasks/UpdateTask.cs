@@ -52,7 +52,7 @@ namespace Emby.Subremover.ScheduledTasks
         internal static volatile string Waiting;
         public string Key => "SubremoverCheckForUpdates";
         public string Description => "Checks GitHub for a newer SubRemover release and, when 'Install updates automatically' is on, installs it. It starts working when Emby restarts.";
-        public string Category => "SubRemover";
+        public string Category => "SubTools";
 
         public IEnumerable<TaskTriggerInfo> GetDefaultTriggers() => new[]
         {

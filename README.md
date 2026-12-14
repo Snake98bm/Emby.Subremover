@@ -1,4 +1,6 @@
-# Emby.Subremover
+# SubTools (Emby.Subremover)
+
+**SubTools** is the new name of **SubRemover** (from 1.2.0). Only the name shown in Emby changed: it is the same plugin, with the same files, settings, backups and update channel, and it updates itself from this repository as before.
 
 An Emby Server plugin that removes unwanted **embedded subtitle tracks** from your videos. You choose which languages to keep, and every other subtitle track is stripped out. Video and audio are copied untouched (no re-encoding).
 

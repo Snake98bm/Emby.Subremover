@@ -59,7 +59,7 @@ namespace Emby.Subremover.ScheduledTasks
             "Checks the .srt files next to your videos against the speech and moves the ones that are off (never stretches " +
             "them); deletes an out-of-sync copy when another in the same language is in sync. Backs each one up. Also checks " +
             "the subtitles built into the videos, keeps a record of each, and writes a corrected .srt for one that is off. " +
-            "Changes no video. Configure under Plugins → SubRemover → Subtitle files.";
+            "Changes no video. Configure under Plugins → SubTools → Subtitle files.";
 
         /// <summary>Asks Emby to look at a video again, so a corrected .srt written next to it shows up as a subtitle.</summary>
         internal static Action<string> RefreshAction(ILibraryManager libraryManager, IProviderManager providerManager, IFileSystem fileSystem) =>
@@ -73,7 +73,7 @@ namespace Emby.Subremover.ScheduledTasks
                     ReplaceAllMetadata = false
                 }, RefreshPriority.Normal);
             };
-        public string Category => "SubRemover";
+        public string Category => "SubTools";
 
         public IEnumerable<TaskTriggerInfo> GetDefaultTriggers() => Array.Empty<TaskTriggerInfo>();
 

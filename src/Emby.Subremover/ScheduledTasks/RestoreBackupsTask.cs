@@ -33,7 +33,7 @@ namespace Emby.Subremover.ScheduledTasks
         public string Name => "Restore originals from backups";
         public string Key => "SubremoverRestoreBackups";
         public string Description => "Undoes SubRemover: puts the backed-up original files back. Honors 'Only process paths containing' so you can restore a single title.";
-        public string Category => "SubRemover";
+        public string Category => "SubTools";
 
         public IEnumerable<TaskTriggerInfo> GetDefaultTriggers() => Array.Empty<TaskTriggerInfo>();
 

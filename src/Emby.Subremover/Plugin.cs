@@ -62,9 +62,9 @@ namespace Emby.Subremover
             }
         }
 
-        public override string Name => "SubRemover";
+        public override string Name => "SubTools";
 
-        public override string Description => "Removes unwanted embedded subtitle tracks from video files, with test mode and backups." + (IsBeta ? " This is a beta version." : "");
+        public override string Description => "Subtitle tools: removes unwanted embedded subtitle tracks, fixes subtitle timing, OCRs picture subtitles and cleans ads, with test mode and backups. Formerly SubRemover." + (IsBeta ? " This is a beta version." : "");
 
         /// <summary>A beta build: its version has "-beta" (1.1.0-beta.1), and it came from a GitHub pre-release.</summary>
         public static bool IsBeta => VersionText.IndexOf("-beta", StringComparison.OrdinalIgnoreCase) >= 0;
@@ -92,7 +92,7 @@ namespace Emby.Subremover
                 EnableInMainMenu = Options.ShowInSidebar,
                 // The sidebar's top "Server" section (next to Dashboard and Libraries), not on its own under Advanced.
                 MenuSection = "server",
-                MenuIcon = "subtitles_off"
+                MenuIcon = "subtitles"
             },
             new PluginPageInfo
             {
