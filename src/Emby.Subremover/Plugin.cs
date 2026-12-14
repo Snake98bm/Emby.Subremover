@@ -43,7 +43,12 @@ namespace Emby.Subremover
             _state = new StateStore(applicationHost.Resolve<IApplicationPaths>().PluginConfigurationsPath, applicationHost.Resolve<IJsonSerializer>());
             Instance = this;
             RunLog.KeepDays = () => Options.KeepLogDays;
+            // SubFinder, moved into SubTools: finds subtitles for videos that have none, with SubFinder's own settings.
+            Finder = new Finder.FinderModule(applicationHost, libraryManager);
         }
+
+        /// <summary>The subtitle finder that was the SubFinder plugin.</summary>
+        internal Finder.FinderModule Finder { get; }
 
         public static Plugin Instance { get; private set; }
 
@@ -99,7 +104,7 @@ namespace Emby.Subremover
                 Name = PageName + "Js",
                 EmbeddedResourcePath = "Emby.Subremover.Configuration.settings.js"
             }
-        };
+        }.Concat(Finder?.GetPages() ?? Enumerable.Empty<PluginPageInfo>());
 
         public PluginOptions Options => _store.Get();
 
