@@ -91,20 +91,23 @@ namespace Emby.Subremover.Finder
         /// <summary>The subtitles a video has, as Emby knows them and as the folder shows them right now.</summary>
         internal static List<SubtitleTrack> TracksOf(VideoRef video)
         {
-            var tracks = new List<SubtitleTrack>();
-            if (video.Item is BaseItem item)
-            {
-                tracks.AddRange(item.GetMediaStreams().Where(s => s.Type == MediaStreamType.Subtitle).Select(s => new SubtitleTrack
-                {
-                    Language = s.Language,
-                    IsText = s.IsTextSubtitleStream,
-                    IsForced = s.IsForced,
-                    IsExternal = s.IsExternal
-                }));
-            }
+            var tracks = EmbyTracksOf(video);
             // A file put there since Emby last looked (by a run that was stopped, or by hand).
             tracks.AddRange(SubtitleNeeds.FilesNextTo(video.Path));
             return tracks;
+        }
+
+        /// <summary>The subtitles Emby knows of for the video (built in, and files next to it when Emby last looked); no folder is opened.</summary>
+        internal static List<SubtitleTrack> EmbyTracksOf(VideoRef video)
+        {
+            if (!(video.Item is BaseItem item)) return new List<SubtitleTrack>();
+            return item.GetMediaStreams().Where(s => s.Type == MediaStreamType.Subtitle).Select(s => new SubtitleTrack
+            {
+                Language = s.Language,
+                IsText = s.IsTextSubtitleStream,
+                IsForced = s.IsForced,
+                IsExternal = s.IsExternal
+            }).ToList();
         }
 
         /// <summary>
@@ -120,15 +123,8 @@ namespace Emby.Subremover.Finder
             foreach (var video in Find(libraryManager, options, null, null))
             {
                 ct.ThrowIfCancellationRequested();
-                if (!(video.Item is BaseItem item)) continue;
-                var tracks = item.GetMediaStreams().Where(s => s.Type == MediaStreamType.Subtitle).Select(s => new SubtitleTrack
-                {
-                    Language = s.Language,
-                    IsText = s.IsTextSubtitleStream,
-                    IsForced = s.IsForced,
-                    IsExternal = s.IsExternal
-                });
-                if (SubtitleNeeds.Missing(languages, tracks, options.UntaggedCounts, options.PictureSubtitlesCount).Count > 0) count++;
+                if (!(video.Item is BaseItem)) continue;
+                if (SubtitleNeeds.Missing(languages, EmbyTracksOf(video), options.UntaggedCounts, options.PictureSubtitlesCount).Count > 0) count++;
             }
             return count;
         }

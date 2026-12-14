@@ -299,11 +299,15 @@ define([], function () {
                 h('h3', { text: 'Run Find subtitles on its own' }),
                 h('div', { class: 'sr-buttons' }, [
                     h('button', { type: 'button', class: 'sr-btn sr-primary', id: 'srFindNow', text: '▶ Find subtitles now', onclick: findNow }),
-                    h('button', { type: 'button', class: 'sr-btn', text: '■ Stop', onclick: stopFind })
+                    h('button', { type: 'button', class: 'sr-btn', text: '■ Stop', onclick: stopFind }),
+                    h('button', { type: 'button', class: 'sr-btn', id: 'srRescan', text: '🔄 Rescan media', onclick: rescanMedia,
+                        title: 'Looks in every video\'s folder for the subtitles it has and updates "Still need a subtitle". Nothing is searched or downloaded.' })
                 ]),
                 h('div', { class: 'sr-muted' }, [
-                    'Saves your settings, then looks for subtitles for every video that needs one, until today\'s downloads run out. ' +
-                    'Nothing else is done: no track is removed and no video is changed. It keeps to the libraries ticked on the ',
+                    'Saves your settings, then goes straight to the videos Emby lists without a subtitle in your languages and downloads ' +
+                    'for them, until today\'s downloads run out. The rest of the library isn\'t checked again. Rescan media only updates ' +
+                    '"Still need a subtitle" by looking in every video\'s folder (slow on a big share); the next Find subtitles now uses that list too. Nothing else is done: ' +
+                    'no track is removed and no video is changed. It keeps to the libraries ticked on the ',
                     toolTabLink('Run', { text: 'Run tab' }),
                     ' and to its Test mode there. Finding subtitles is also the first step of every SubTools run. Its logs are on the ',
                     toolTabLink('Logs', { text: 'Logs tab' }),
@@ -322,6 +326,18 @@ define([], function () {
                     pollIfRunning({ State: 'InProgress' });
                 }, function (err) {
                     errorText(err).then(function (t) { showStatus(el('srRunStatus'), { Caption: 'Status', Text: 'Couldn\'t start: ' + t, State: 'Failed' }); });
+                });
+            });
+        }
+
+        function rescanMedia() {
+            save().then(function (ok) {
+                if (!ok) return;
+                postJson('SubTools/Finder/Rescan').then(function (st) {
+                    showStatus(el('srRunStatus'), st);
+                    refreshCounts();
+                }, function (err) {
+                    errorText(err).then(function (t) { showStatus(el('srRunStatus'), { Caption: 'Rescan', Text: 'Couldn\'t start: ' + t, State: 'Failed' }); });
                 });
             });
         }
@@ -465,8 +481,12 @@ define([], function () {
                         item.Missing ? h('div', { class: 'sr-folder', text: 'The file is no longer there.' }) : null,
                         h('div', { class: 'sr-change', text: item.Release }),
                         h('div', { class: 'sr-change', text: (item.Shifted ? 'Moved to fit: ' : 'Timing: ') + (item.Timing || 'not recorded') }),
-                        item.LogUrl ? h('div', { class: 'sr-change' }, [h('a', { href: item.LogUrl, target: '_blank', rel: 'noopener', text: item.LogName + ' ↗' })])
-                            : (item.LogName ? h('div', { class: 'sr-folder', text: 'Run log deleted (older than the days run logs are kept)' }) : null)
+                        // Its own lines are kept with it, so they show after the run log is deleted; older ones only had the link.
+                        item.LogLines && item.LogLines.length
+                            ? h('details', { class: 'sr-change' }, [h('summary', { text: 'What the run log said' }),
+                                h('pre', { class: 'sr-loglines', text: item.LogLines.join('\n') })])
+                            : item.LogUrl ? h('div', { class: 'sr-change' }, [h('a', { href: item.LogUrl, target: '_blank', rel: 'noopener', text: item.LogName + ' ↗' })])
+                            : null
                     ]),
                     h('td', {}, [
                         h('div', { text: (item.Language || '') + (item.Match ? ', ' + item.Match + ' match' : '') }),

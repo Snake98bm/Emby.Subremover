@@ -29,6 +29,7 @@ namespace Emby.Subremover.Finder
     {
         private readonly IApplicationHost _applicationHost;
         private readonly ILibraryManager _libraryManager;
+        private readonly ILogger _logger;
         private readonly OptionsStore _store;
         private readonly string _logDirectory;
         private readonly string _configFolder;
@@ -42,7 +43,8 @@ namespace Emby.Subremover.Finder
             _json = applicationHost.Resolve<IJsonSerializer>();
             _configFolder = paths.PluginConfigurationsPath;
             _logDirectory = paths.LogDirectoryPath;
-            _store = new OptionsStore(_configFolder, "SubFinder", _json, applicationHost.Resolve<ILogManager>().GetLogger(Name));
+            _logger = applicationHost.Resolve<ILogManager>().GetLogger(Name);
+            _store = new OptionsStore(_configFolder, "SubFinder", _json, _logger);
             _stillNeeded = new BackgroundCount(ct => VideoList.CountStillNeeded(_libraryManager, Options, ct));
             Instance = this;
             RunLog.KeepDays = () => Options.KeepLogDays;
@@ -188,8 +190,9 @@ namespace Emby.Subremover.Finder
             var blocked = Blocked();
             if (blocked != null) return Status("Status", "Not started: " + blocked, "Failed");
             Interlocked.Exchange(ref _retryPaths, null);
+            Interlocked.Exchange(ref _startedByHand, 1);
             _applicationHost.Resolve<ITaskManager>().QueueIfNotRunning<FindSubtitlesTask>();
-            return Status("Status", $"Started at {DateTime.Now:HH:mm}.", "InProgress");
+            return Status("Status", $"Started at {DateTime.Now:HH:mm}: straight to the videos that need a subtitle.", "InProgress");
         }
 
         /// <summary>
@@ -417,13 +420,28 @@ namespace Emby.Subremover.Finder
                 var state = StateStore.Load();
                 dto.Errors = state.Failures.Count;
                 // A run that ended since the last count changed what's needed.
-                if (state.LastRun != null) _stillNeeded.Changed(state.LastRun.FinishedUtc);
+                if (state.LastRun != null)
+                {
+                    _stillNeeded.Changed(state.LastRun.FinishedUtc);
+                    _lastRunEndUtc = state.LastRun.FinishedUtc;
+                }
             }
             catch (Exception ex) { dto.Problem = "The Errors list couldn't be read: " + ex.Message; }
             try { dto.Found = Successes().Count; }
             catch (Exception ex) { dto.Problem = (dto.Problem == null ? "" : dto.Problem + " ") + "The list of subtitles found couldn't be read: " + ex.Message; }
 
             // Not counted while a run is going: the number changes with every subtitle it saves. Counted again after.
+            var rescan = Rescan;
+            if (rescan != null && (rescan.Busy || !_lastRunEndUtc.HasValue || rescan.FinishedUtc > _lastRunEndUtc))
+            {
+                // "Rescan media": every video's folder was looked in, so it beats Emby's list until a run changes things.
+                dto.StillNeeded = rescan.Busy ? (int?)null : rescan.Paths.Count;
+                dto.Counting = rescan.Busy;
+                dto.StillNeededNote = rescan.Busy ? $"rescanning media… {rescan.Done} of {rescan.Total}"
+                    : rescan.Problem != null ? "rescan stopped: " + rescan.Problem
+                    : "rescanned " + When(rescan.FinishedUtc.Value);
+                return dto;
+            }
             var still = _stillNeeded.Get(DateTime.UtcNow, StillNeededMaxAge, mayStart: !running);
             dto.StillNeeded = still.Value;
             dto.Counting = still.Counting;
@@ -433,6 +451,73 @@ namespace Emby.Subremover.Finder
                 : still.Value == null ? "choose libraries and languages first"
                 : "counted " + When(still.CountedUtc.Value) + (running ? ", before this run" : "");
             return dto;
+        }
+
+        // ---- "Rescan media": which videos need a subtitle, looking in every video's folder; nothing is searched or downloaded
+
+        internal sealed class RescanResult
+        {
+            public volatile bool Busy;
+            public int Done;
+            public int Total;
+            public DateTime? FinishedUtc;
+            public string Problem;
+            public HashSet<string> Paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        private RescanResult _rescan;
+        private DateTime? _lastRunEndUtc;
+
+        /// <summary>The last rescan (or the one going); null when there was none since Emby started.</summary>
+        internal RescanResult Rescan => Volatile.Read(ref _rescan);
+
+        /// <summary>The videos the last finished rescan found without a subtitle; null when there is none.</summary>
+        internal ISet<string> RescannedNeeds()
+        {
+            var r = Rescan;
+            return r == null || r.Busy || r.Problem != null ? null : r.Paths;
+        }
+
+        internal FinderStatusDto StartRescan()
+        {
+            var blocked = Blocked();
+            if (blocked != null) return Status("Rescan", "Not started: " + blocked, "Failed");
+            if (IsRunning) return Status("Rescan", "Not started: Find subtitles is running; it looks at the videos itself.", "Warning");
+            var options = Options;
+            var languages = options.WantedLanguageList().ToList();
+            if (string.IsNullOrWhiteSpace(options.Libraries) || languages.Count == 0)
+                return Status("Rescan", "Not started: tick libraries on the Run tab and choose languages (Matching) first.", "Failed");
+            var job = new RescanResult { Busy = true };
+            var old = Rescan;
+            if (old != null && old.Busy) return Status("Rescan", $"Already rescanning: {old.Done} of {old.Total}.", "InProgress");
+            Volatile.Write(ref _rescan, job);
+            Task.Run(() =>
+            {
+                try
+                {
+                    var videos = VideoList.Find(_libraryManager, options, null, null);
+                    job.Total = videos.Count;
+                    foreach (var video in videos)
+                    {
+                        // Emby's list of its subtitles plus the files next to it now.
+                        if (File.Exists(video.Path) &&
+                            SubtitleNeeds.Missing(languages, VideoList.TracksOf(video), options.UntaggedCounts, options.PictureSubtitlesCount).Count > 0)
+                            job.Paths.Add(video.Path);
+                        Interlocked.Increment(ref job.Done);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    job.Problem = ex.Message;
+                    _logger.ErrorException("SubFinder: rescan of the media failed", ex);
+                }
+                finally
+                {
+                    job.FinishedUtc = DateTime.UtcNow;
+                    job.Busy = false;
+                }
+            });
+            return Status("Rescan", "Rescanning the media: each video's subtitles, also the files next to it. Nothing is downloaded.", "InProgress");
         }
 
         // ---- Successes tab
@@ -493,6 +578,11 @@ namespace Emby.Subremover.Finder
         private HashSet<string> _retryPaths;
 
         internal ISet<string> TakeRetryPaths() => Interlocked.Exchange(ref _retryPaths, null);
+
+        // Set by "Find subtitles now" / "Find subtitles only": that run goes straight to the videos that need a download.
+        private int _startedByHand;
+
+        internal bool TakeStartedByHand() => Interlocked.Exchange(ref _startedByHand, 0) == 1;
 
         internal List<KeyValuePair<string, FailedVideo>> FailedVideoList() =>
             StateStore.Load().Failures.OrderByDescending(kv => kv.Value.LastUtc).ThenBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase).ToList();

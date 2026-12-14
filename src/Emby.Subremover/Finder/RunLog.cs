@@ -136,8 +136,34 @@ namespace Emby.Subremover.Finder
 
             lock (_lock)
             {
-                _writer.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {severity,-5} {text}");
+                var line = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {severity,-5} {text}";
+                _writer.WriteLine(line);
+                if (_capture != null && _capture.Count < CaptureMax) _capture.Add(line);
             }
+        }
+
+        // ---- one video's lines, kept with its subtitle on the Found tab once the run log itself is deleted
+
+        /// <summary>The most lines kept for one video.</summary>
+        public const int CaptureMax = 60;
+
+        private List<string> _capture;
+
+        /// <summary>From now on the lines are also collected, for one video.</summary>
+        public void StartCapture()
+        {
+            lock (_lock) _capture = new List<string>();
+        }
+
+        /// <summary>The lines collected since <see cref="StartCapture"/>; null when nothing is being collected.</summary>
+        public List<string> Captured()
+        {
+            lock (_lock) return _capture == null ? null : new List<string>(_capture);
+        }
+
+        public void StopCapture()
+        {
+            lock (_lock) _capture = null;
         }
 
         /// <summary>Run log file names, newest first.</summary>

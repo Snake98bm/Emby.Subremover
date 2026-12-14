@@ -66,6 +66,12 @@ namespace Emby.Subremover.Finder.Core
         public FileStamp VideoStamp { get; set; }
         public string LogFile { get; set; }
 
+        /// <summary>
+        /// For a kept subtitle: the run log's lines about its video up to when it was kept, so the Found tab can show them
+        /// after the run log is deleted. Null in older entries and for other results.
+        /// </summary>
+        public List<string> LogLines { get; set; }
+
         /// <summary>False when the provider gave nothing back, so nothing came off the day's allowance.</summary>
         public bool Counted { get; set; } = true;
     }
