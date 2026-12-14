@@ -306,10 +306,15 @@ class Governor:
         self.a, self.ok = a, threading.Event()
         self.ok.set()
         self.log = os.path.join(a.out, 'governor.log')
-        if a.cpu_cmd:
+        self.detail = ''
+        if a.cpu_cmd or a.disk_cmd:
+            self.ok.clear()          # wait for the first reading
+            self.first = True
             threading.Thread(target=self.loop, daemon=True).start()
 
     def busy(self):
+        if self.a.disk_cmd:
+            return self.disk_busy()
         rc, out, err = run(['bash', '-c', self.a.cpu_cmd], 60)
         rows = [l.split()[1:] for l in out.splitlines() if l.startswith('cpu ')]
         if rc != 0 or len(rows) < 2:
@@ -318,6 +323,27 @@ class Governor:
         d = [b - c for b, c in zip(y, x)]
         tot = sum(d[:8]) or 1
         return 100.0 * (tot - d[3] - d[4]) / tot, 100.0 * d[4] / tot
+
+    def disk_busy(self):
+        """%util of the busiest disk matching --disks, from two snapshots of
+        '/proc/uptime' + '/proc/diskstats' printed by --disk-cmd."""
+        rc, out, err = run(['bash', '-c', self.a.disk_cmd], 60)
+        snaps, cur = [], None
+        for line in out.splitlines():
+            f = line.split()
+            if len(f) == 2 and '.' in f[0]:
+                cur = {'t': float(f[0]), 'd': {}}
+                snaps.append(cur)
+            elif cur is not None and len(f) >= 13 and re.fullmatch(self.a.disks, f[2]):
+                cur['d'][f[2]] = int(f[12])
+        if rc != 0 or len(snaps) < 2 or not snaps[0]['d']:
+            return None
+        a, b = snaps[0], snaps[1]
+        ms = (b['t'] - a['t']) * 1000 or 1
+        utils = {k: 100.0 * (b['d'].get(k, v) - v) / ms for k, v in a['d'].items()}
+        top = max(utils, key=utils.get)
+        self.detail = ' '.join('%s %.0f%%' % (k, utils[k]) for k in sorted(utils))
+        return min(utils[top], 100.0), 0.0
 
     def loop(self):
         fails = 0
@@ -332,15 +358,23 @@ class Governor:
             else:
                 fails = 0
                 cpu, iow = b
-                if cpu >= self.a.max_cpu and self.ok.is_set():
+                what = ('busiest disk %.0f%% (%s)' % (cpu, self.detail) if self.a.disk_cmd
+                        else 'cpu %.0f%% iowait %.0f%%' % (cpu, iow))
+                if getattr(self, 'first', False):
+                    self.first = False
+                    if cpu < self.a.max_cpu:
+                        self.ok.set()
+                        self.note('%s START %s' % (now, what))
+                    else:
+                        self.note('%s PAUSE %s' % (now, what))
+                elif cpu >= self.a.max_cpu and self.ok.is_set():
                     self.ok.clear()
-                    self.note('%s PAUSE cpu %.0f%% iowait %.0f%%' % (now, cpu, iow))
+                    self.note('%s PAUSE %s' % (now, what))
                 elif cpu < self.a.max_cpu - 10 and not self.ok.is_set():
                     self.ok.set()
-                    self.note('%s RESUME cpu %.0f%% iowait %.0f%%' % (now, cpu, iow))
+                    self.note('%s RESUME %s' % (now, what))
                 with open(self.log + '.last', 'w') as f:
-                    f.write('%s cpu %.0f%% iowait %.0f%% %s\n'
-                            % (now, cpu, iow, 'running' if self.ok.is_set() else 'paused'))
+                    f.write('%s %s %s\n' % (now, what, 'running' if self.ok.is_set() else 'paused'))
             time.sleep(self.a.check_secs)
 
     def note(self, msg):
@@ -471,7 +505,9 @@ if __name__ == '__main__':
     s.add_argument('--step-mib', type=int, default=16)
     s.add_argument('--quiet-hours', default='')
     s.add_argument('--cpu-cmd', default='', help="e.g. ssh qnap 'grep \"^cpu \" /proc/stat; sleep 5; grep \"^cpu \" /proc/stat'")
-    s.add_argument('--max-cpu', type=float, default=80)
+    s.add_argument('--disk-cmd', default='', help="prints /proc/uptime + /proc/diskstats twice, a few s apart")
+    s.add_argument('--disks', default='sd[a-z]', help='regex of whole-disk names to watch (pool members)')
+    s.add_argument('--max-cpu', type=float, default=80, help='pause threshold, %% CPU or %% busiest disk')
     s.add_argument('--check-secs', type=int, default=30)
     r = sub.add_parser('report')
     r.add_argument('--out', required=True)
