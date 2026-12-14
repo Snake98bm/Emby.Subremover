@@ -284,6 +284,16 @@ namespace Emby.Subremover
                 "Many videos have an audio track with no language set (\"und\"), so the way-off setting skips them. Turn this on " +
                 "when your untagged audio is English, and those videos are checked like English ones. Leave it off if you have " +
                 "untagged videos in other languages. A plain Movie.srt with no language in its name still isn't counted as English."),
+            (SettingsTabId.SubtitleFiles, "...when no subtitle of a language is in sync, have Find subtitles look for a better one",
+                "On by default. When the timing check finds that every subtitle of a language (files next to the video, and the " +
+                "tracks inside it when those are checked) is off in a way a move can't fix (it drifts, jumps, or doesn't match the " +
+                "speech), it marks the video and language. Find subtitles (step 1 of the next run, or its own daily start) then looks " +
+                "for that language as if the video had none, and keeps only a download that matches the speech, saved next to the " +
+                "old one (\"Movie.eng.2.srt\"). The next timing check finds it in sync, takes the mark off, and the copy that is off " +
+                "goes by \"delete an out-of-sync copy when another in the same language is in sync\" (left there when that is off). " +
+                "When nothing matches, Find subtitles keeps looking in later runs, as it does for videos with no subtitle (Not found " +
+                "tab). SDH, forced, commentary and files with no language in their name never mark a video. The list \"Off subtitles " +
+                "Find subtitles looks for again\" below shows each marked video and how far Find subtitles got."),
             (SettingsTabId.SubtitleFiles, "Scan run / Fix timing now",
                 "Go through the .srt files next to the videos in your libraries (and path filter). Scan run measures every file and " +
                 "changes nothing, whatever the Test modes on the Run tab are set to: it lists each file and how far off it is in its log, and saves what " +

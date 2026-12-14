@@ -47,6 +47,12 @@ namespace Emby.Subremover
             Finder = new Finder.FinderModule(applicationHost, libraryManager);
         }
 
+        /// <summary>
+        /// Videos whose subtitles in some language are all off in a way a move can't fix, as the timing check marked them,
+        /// for Find subtitles to look for a better one.
+        /// </summary>
+        internal Dictionary<string, BetterWantedVideo> BetterWanted() => _state.Load().BetterWanted;
+
         /// <summary>The subtitle finder that was the SubFinder plugin.</summary>
         internal Finder.FinderModule Finder { get; }
 

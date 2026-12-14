@@ -48,6 +48,7 @@ namespace Emby.Subremover
         internal const string AdsWidget = "subAds";
         internal const string TimingWidget = "subTiming";
         internal const string BuiltInTimingWidget = "builtInTiming";
+        internal const string BetterWidget = "betterSubs";
         internal const string ErrorsWidget = "errors";
         internal const string UpdateWidget = "update";
 
@@ -161,12 +162,14 @@ namespace Emby.Subremover
                     F(nameof(PluginOptions.DeleteOtherVersionSubtitles)),
                     F(nameof(PluginOptions.DeleteWayOffSubtitles)),
                     F(nameof(PluginOptions.WayOffUntaggedAudioIsEnglish)),
+                    F(nameof(PluginOptions.FindBetterWhenOff)),
                     F(nameof(PluginOptions.CheckBuiltInSubtitleTiming)),
                     F(nameof(PluginOptions.SkipExtractedTimingCopies)),
                     F(nameof(PluginOptions.TimingVideosPerRun)),
                     F(nameof(PluginOptions.TimingVideosAtOnce)),
                     W(TimingWidget),
-                    W(BuiltInTimingWidget)
+                    W(BuiltInTimingWidget),
+                    W(BetterWidget)
                 }
             },
             new TabLayout

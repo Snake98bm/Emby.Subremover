@@ -156,6 +156,15 @@ namespace Emby.Subremover.Core
         /// <summary>Called with the video's path after a corrected .srt was written next to it, so Emby can pick it up.</summary>
         public Action<string> NewFileWritten { get; set; }
 
+        /// <summary>
+        /// "Have Find subtitles look for a better one": mark each video and language whose subtitles are all off in a way a
+        /// move can't fix (<see cref="BetterSubtitles"/>). A scan run only says which it would mark.
+        /// </summary>
+        public bool MarkForFinder { get; set; }
+
+        /// <summary>Videos marked (or, in a scan run, that would be) for Find subtitles to look for a better subtitle.</summary>
+        public int MarkedForFinder;
+
         /// <summary>Videos whose built-in tracks were looked at, and what their tracks came out as.</summary>
         public int BuiltInVideos;
         public int BuiltInChecked;
@@ -416,6 +425,21 @@ namespace Emby.Subremover.Core
                 });
             // Done (or measured again): the saved scan of this video no longer says what's there.
             if (!_countOnly) Plan?.Remove(videoPath);
+
+            // A language with nothing in sync: Find subtitles looks for a better one (not where the .srt files are shared:
+            // they may be right for the other video).
+            if (MarkForFinder && sharedWith.Count == 0)
+            {
+                var builtInNow = BuiltIn?.Get(videoPath)?.Tracks;
+                var marked = _countOnly
+                    ? BetterSubtitles.OffLanguages(subs.Select(s => s.Sub), builtInNow).Keys.OrderBy(l => l).ToList()
+                    : BetterSubtitles.Note(state, videoPath, subs.Select(s => s.Sub), builtInNow, DateTime.UtcNow);
+                if (marked.Count > 0)
+                {
+                    Interlocked.Increment(ref MarkedForFinder);
+                    lines.Add($"no {string.Join(", ", marked)} subtitle is in sync: {(_countOnly ? "would be marked" : "marked")} for Find subtitles to look for a better one");
+                }
+            }
 
             var anything = subs.Any(s => s.Sub.Action != TimingAction.Keep) ||
                            (checkBuiltIn && BuiltIn.Get(videoPath)?.Tracks.Any(t => t.Status != BuiltInStatus.Good && t.Status != BuiltInStatus.Picture && t.Status != BuiltInStatus.TooFew) == true);
@@ -923,6 +947,7 @@ namespace Emby.Subremover.Core
                   $"{BuiltInFixed} off and {(_countOnly ? "would get" : "got")} a corrected .srt, {BuiltInCovered} off but a file in their language is in sync, " +
                   $"{BuiltInOff} off in a way a shift can't fix or left alone" + (BuiltInPicture > 0 ? $", {BuiltInPicture} picture tracks not readable" : "")
                 : "") +
+            (MarkedForFinder > 0 ? $"; {MarkedForFinder} videos with no subtitle in sync in a language {(_countOnly ? "would be" : "were")} marked for Find subtitles to look for a better one" : "") +
             (Failed > 0 ? $", {Failed} couldn't be read or changed" : "");
     }
 }

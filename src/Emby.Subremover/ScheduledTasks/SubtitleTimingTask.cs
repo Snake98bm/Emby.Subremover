@@ -132,6 +132,7 @@ namespace Emby.Subremover.ScheduledTasks
             var files = new SubtitleTimingFiles(_runner, countOnly, options.DeleteOutOfSyncDuplicates, options.DeleteOtherVersionSubtitles, options.BackupMode, options.BackupFolder, log, options.DeleteWayOffSubtitles);
             files.SkipExtracted = options.SkipExtractedTimingCopies;
             files.UntaggedAudioIsEnglish = options.WayOffUntaggedAudioIsEnglish;
+            files.MarkForFinder = options.FindBetterWhenOff;
             var builtIn = options.CheckBuiltInSubtitleTiming ? new BuiltInTimingStore(_configurations, _json) : null;
             if (builtIn != null)
             {

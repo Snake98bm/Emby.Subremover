@@ -46,9 +46,12 @@ namespace Emby.Subremover.Finder.Core
         /// The subtitle files next to a video right now ("Movie.eng.srt", "Movie.en.forced.srt"), for a file Emby hasn't
         /// noticed yet. A file with no language in its name is untagged.
         /// </summary>
-        public static List<SubtitleTrack> FilesNextTo(string videoPath)
+        public static List<SubtitleTrack> FilesNextTo(string videoPath) => FilesWithPathsNextTo(videoPath).Select(f => f.Track).ToList();
+
+        /// <summary>The same as <see cref="FilesNextTo"/>, with each file's path.</summary>
+        public static List<(string Path, SubtitleTrack Track)> FilesWithPathsNextTo(string videoPath)
         {
-            var found = new List<SubtitleTrack>();
+            var found = new List<(string Path, SubtitleTrack Track)>();
             try
             {
                 var dir = Path.GetDirectoryName(videoPath);
@@ -61,7 +64,7 @@ namespace Emby.Subremover.Finder.Core
                     var stem = Path.GetFileNameWithoutExtension(file);
                     if (!stem.StartsWith(name, StringComparison.OrdinalIgnoreCase)) continue;
                     if (stem.Length > name.Length && stem[name.Length] != '.') continue;
-                    found.Add(FromFileName(stem.Substring(name.Length)));
+                    found.Add((file, FromFileName(stem.Substring(name.Length))));
                 }
             }
             catch (Exception)

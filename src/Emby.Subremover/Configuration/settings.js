@@ -138,7 +138,7 @@ define([], function () {
             if (id === 'Logs') loadLog(null);
             if (id === 'Backups') loadReasons();
             if (id === 'Errors') loadErrors();
-            if (id === 'SubtitleFiles') loadBuiltIn();
+            if (id === 'SubtitleFiles') { loadBuiltIn(); loadBetter(); }
         }
 
         // ---------------------------------------------------------------- settings
@@ -609,6 +609,57 @@ define([], function () {
             var scroller = h('div', { class: 'sr-scroll' }, [table]);
             list.appendChild(h('div', { class: 'sr-card' }, [scroller]));
             if (r.Matching > r.Items.length) list.appendChild(h('div', { class: 'sr-muted', text: 'Showing the first ' + r.Items.length + ' of ' + r.Matching + ' videos.' }));
+            if (r.Items.length > 10) scroller.style.maxHeight = '40em';
+        }
+
+        // ---------------------------------------------------------------- subtitles that are off: Find subtitles looks again
+
+        function betterWidget() {
+            return h('div', {}, [
+                h('h3', { text: 'Off subtitles Find subtitles looks for again' }),
+                h('div', { class: 'sr-muted', text: 'Videos where no subtitle of a language is in sync, and a move can\'t fix the ones there (they drift, jump or don\'t match the speech). With "have Find subtitles look for a better one" on, Find subtitles looks for these languages in its runs until it finds a subtitle that matches the speech. A video leaves this list once the timing check finds a subtitle of each language in sync.' }),
+                h('div', { class: 'sr-buttons' }, [h('button', { type: 'button', class: 'sr-btn', text: '⟳ Refresh', onclick: function () { loadBetter(); } })]),
+                h('div', { class: 'sr-status', id: 'srBetterStatus', role: 'status' }),
+                h('div', { id: 'srBetterList' })
+            ]);
+        }
+
+        function loadBetter() {
+            var list = el('srBetterList');
+            var status = el('srBetterStatus');
+            if (!list || !status) return;
+            getJson('SubRemover/BetterSubtitles').then(drawBetter, function (err) {
+                errorText(err).then(function (t) { showStatus(status, { Caption: 'Off subtitles', Text: 'Couldn\'t load the list: ' + t, State: 'Failed' }); });
+            });
+        }
+
+        function drawBetter(r) {
+            var list = el('srBetterList');
+            var status = el('srBetterStatus');
+            list.innerHTML = '';
+            if (!r.Marked) {
+                showStatus(status, { Caption: 'Off subtitles', State: 'Succeeded', Text: r.Enabled
+                    ? 'None marked. The timing check (step 5, or Fix timing now) marks a video here when no subtitle of a language is in sync.'
+                    : 'None marked, and the setting is off.' });
+                return;
+            }
+            showStatus(status, { Caption: 'Off subtitles', State: r.Enabled ? 'Warning' : 'None', Text: r.Marked + (r.Marked === 1 ? ' video' : ' videos') +
+                ' with no subtitle in sync in a language: ' + r.Looking + ' being looked for, ' + r.NewThere + ' with a new subtitle waiting for the timing check, ' +
+                r.NothingYet + ' with nothing better found yet.' + (r.Enabled ? '' : ' The setting is off: Find subtitles doesn\'t look for them.') });
+            var table = h('table', { class: 'sr-table' }, [h('tr', {}, [h('th', { text: 'Video' }), h('th', { text: 'Language' }), h('th', { text: 'What is off' }), h('th', { text: 'Find subtitles' })])]);
+            r.Items.forEach(function (item) {
+                table.appendChild(h('tr', {}, [
+                    h('td', { style: 'min-width: 18em' }, [h('div', { class: 'sr-file', text: item.File }), h('div', { class: 'sr-folder', text: item.Folder }), h('div', { class: 'sr-muted', text: 'Marked ' + item.Since })]),
+                    h('td', { text: item.Languages }),
+                    h('td', {}, item.Why.map(function (w) { return h('div', { class: 'sr-change', text: w }); })),
+                    h('td', { style: 'min-width: 14em' }, [h('span', { class: 'sr-mode ' + (item.State === 'new' ? 'sr-mode-real' : item.State === 'off' ? 'sr-mode-off' : 'sr-mode-test'),
+                        text: item.State === 'new' ? 'NEW ONE THERE' : item.State === 'nothing' ? 'NOTHING YET' : item.State === 'off' ? 'NOT LOOKED FOR' : 'LOOKING' }),
+                        h('div', { class: 'sr-muted', text: item.Status })])
+                ]));
+            });
+            var scroller = h('div', { class: 'sr-scroll' }, [table]);
+            list.appendChild(h('div', { class: 'sr-card' }, [scroller]));
+            if (r.Marked > r.Items.length) list.appendChild(h('div', { class: 'sr-muted', text: 'Showing the first ' + r.Items.length + ' of ' + r.Marked + ' videos.' }));
             if (r.Items.length > 10) scroller.style.maxHeight = '40em';
         }
 
@@ -1179,7 +1230,7 @@ define([], function () {
             return node;
         }
 
-        var WIDGETS = { run: runWidget, quickSetup: quickSetupWidget, restore: restoreWidget, logs: logsWidget, subAds: adsWidget, subTiming: timingWidget, builtInTiming: builtInTimingWidget, errors: errorsWidget, update: updateWidget };
+        var WIDGETS = { run: runWidget, quickSetup: quickSetupWidget, restore: restoreWidget, logs: logsWidget, subAds: adsWidget, subTiming: timingWidget, builtInTiming: builtInTimingWidget, betterSubs: betterWidget, errors: errorsWidget, update: updateWidget };
 
         // ---------------------------------------------------------------- draw
 

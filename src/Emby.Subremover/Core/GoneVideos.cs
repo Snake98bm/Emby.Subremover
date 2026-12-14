@@ -6,7 +6,7 @@ namespace Emby.Subremover.Core
 {
     /// <summary>
     /// Records of videos that left the library: their "already done" mark, their note that OCR waits for Find
-    /// subtitles, and their place on the Errors tab. Dropped after a whole run, so the lists don't grow for ever.
+    /// subtitles, and their place on the Errors tab, and their mark that Find subtitles should look for a better subtitle. Dropped after a whole run, so the lists don't grow for ever.
     /// Pure, so it can be tested without Emby.
     /// </summary>
     public static class GoneVideos
@@ -24,7 +24,7 @@ namespace Emby.Subremover.Core
             var now = new HashSet<string>(current, Paths);
             var reachable = new Dictionary<string, bool>(Paths);
             var gone = new List<string>();
-            var recorded = state.Processed.Keys.Concat(state.OcrWaiting.Keys).Concat(state.Failures.Keys).Distinct(Paths).Where(k => !now.Contains(k)).ToList();
+            var recorded = state.Processed.Keys.Concat(state.OcrWaiting.Keys).Concat(state.Failures.Keys).Concat(state.BetterWanted.Keys).Distinct(Paths).Where(k => !now.Contains(k)).ToList();
             foreach (var path in recorded)
             {
                 // A library that isn't ticked now keeps its records, for when it is ticked again.
@@ -36,6 +36,7 @@ namespace Emby.Subremover.Core
                 state.Processed.Remove(path);
                 state.OcrWaiting.Remove(path);
                 state.Failures.Remove(path);
+                state.BetterWanted.Remove(path);
                 gone.Add(path);
             }
             return gone;

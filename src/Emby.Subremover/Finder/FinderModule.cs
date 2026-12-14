@@ -213,6 +213,28 @@ namespace Emby.Subremover.Finder
         /// Why the find step of a SubTools run won't download anything as things stand, for its line on the Run tab;
         /// null when it will. (Its Test mode is a tick box on that tab, so that isn't said here.)
         /// </summary>
+        /// <summary>
+        /// What Find subtitles knows of the videos marked for a better subtitle (Subtitle files tab), or null when it isn't
+        /// set up or is waiting for an old SubFinder to go.
+        /// </summary>
+        internal Emby.Subremover.Core.BetterSubtitlesReport.FinderView BetterView()
+        {
+            if (Blocked() != null) return null;
+            var options = Options;
+            if (!options.WantedLanguageList().Any() || (!options.UseEmbyAccount && !options.OwnAccountReady)) return null;
+            FinderStateFile state = null;
+            try { state = StateStore.Load(); }
+            catch (Exception) { }
+            var now = DateTime.UtcNow;
+            return new Emby.Subremover.Core.BetterSubtitlesReport.FinderView
+            {
+                Wanted = new HashSet<string>(options.WantedLanguageList(), StringComparer.OrdinalIgnoreCase),
+                TestMode = options.TestMode,
+                GaveUp = path => state != null && FindFirst.GaveUp(state, path, options.MaxFailedRuns, options.RetryNothingDays, now),
+                Trying = path => state != null && FindFirst.Trying(state, path)
+            };
+        }
+
         internal string StepNote()
         {
             var blocked = Blocked();
