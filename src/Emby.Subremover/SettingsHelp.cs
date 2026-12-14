@@ -10,7 +10,7 @@ namespace Emby.Subremover
     internal static class SettingsHelp
     {
         // The settings page adds which Tesseract the server has to this entry (SettingsLayout.Page).
-        internal const SettingsTabId OcrModelTab = SettingsTabId.SubtitleFiles;
+        internal const SettingsTabId OcrModelTab = SettingsTabId.Ocr;
         internal const string OcrModelSetting = "OCR model";
 
         internal static readonly (SettingsTabId Tab, string Setting, string Text)[] Entries =
@@ -291,11 +291,11 @@ namespace Emby.Subremover
             (SettingsTabId.SubtitleFiles, "Videos measured at once",
                 "How many videos' audio is read side by side (each at low priority). 4 suits most servers; more is faster if the " +
                 "server and the NAS keep up."),
-            (SettingsTabId.SubtitleFiles, "Convert picture subtitles to text (OCR)",
+            (SettingsTabId.Ocr, "Convert picture subtitles to text (OCR)",
                 "Reads kept picture subtitles (PGS/DVD) with OCR and saves them as text next to the video, e.g. 'Movie.pgs.eng.srt'. The " +
                 "picture track stays in the video. Skipped when the video also has a text subtitle in that language, and for commentary. " +
                 "The language data (about 4 MB per language) is downloaded the first time. OCR can misread words."),
-            (SettingsTabId.SubtitleFiles, "How OCR text is cleaned up",
+            (SettingsTabId.Ocr, "How OCR text is cleaned up",
                 "Every OCR file goes through these fixes before it's saved. Timing (all languages): Blu-ray subtitles carry no end " +
                 "time, so each line ends when the screen clears, and the last one gets a few seconds; the empty 'clear' pictures are " +
                 "dropped; the same picture sent again a frame later becomes one subtitle. Two models (OCR model 'Both'): each line " +
@@ -308,7 +308,7 @@ namespace Emby.Subremover
                 "('50 what?' → 'So what?', while 'going over 50' stays); music notes read as *, », J\", f or ¢ → ♪; sound " +
                 "descriptions with a misread bracket ('[ Door Opens /' → '[ Door Opens ]', '(Sighs]' → '[Sighs]'); double spaces. " +
                 "Spot one it misses? Note the line and what it should say: new fixes are added to this list."),
-            (SettingsTabId.SubtitleFiles, "If the OCR subtitle file already exists",
+            (SettingsTabId.Ocr, "If the OCR subtitle file already exists",
                 "Keep existing leaves an OCR file from an earlier run alone. Replace makes it again, every run. Redo if made by an " +
                 "older OCR makes it again only when SubRemover's OCR has improved since (each version of the plugin that reads " +
                 "better says so in its release notes), or when it was made with a weaker OCR model than the one chosen now; " +
@@ -320,7 +320,7 @@ namespace Emby.Subremover
                 "time on two CPU cores and, for each subtitle, keeps the reading with fewer misread words. The models are Tesseract's " +
                 "LSTM models from github.com/tesseract-ocr, downloaded the first time they're needed; Tesseract itself is built into " +
                 "Emby's ffmpeg. Used by the OCR setting above and by the subtitle search."),
-            (SettingsTabId.SubtitleFiles, "Offer OCR in Emby's subtitle search",
+            (SettingsTabId.Ocr, "Offer OCR in Emby's subtitle search",
                 "Adds 'OCR of the built-in subtitles' to the results when you search for subtitles in Emby (Search for Subtitles in the " +
                 "player, or a video's ... menu > Edit subtitles > Search). Picking it reads that picture track with OCR, which takes a few " +
                 "minutes; a message on the player says when it starts and finishes, and Emby saves the text like a downloaded subtitle. " +

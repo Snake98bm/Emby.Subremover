@@ -649,16 +649,18 @@ define([], function () {
             var row = el('srToolTabs');
             row.innerHTML = '';
             var here = h('span', { class: 'sr-tab', role: 'tab', 'aria-selected': 'true', text: 'Find subtitles' });
+            // The same place as on SubTools' page: after OCR, or after Subtitle files if there's no OCR tab.
+            var before = toolTabs.some(function (t) { return t.Id === 'Ocr'; }) ? 'Ocr' : 'SubtitleFiles';
             toolTabs.forEach(function (t) {
                 row.appendChild(h('a', { class: 'sr-tab', role: 'tab', 'aria-selected': 'false', text: t.Name,
                     href: '#!/configurationpage?name=SubRemoverSettings',
                     onclick: function () { openToolTab(t.Id); } }));
-                if (t.Id === 'SubtitleFiles') row.appendChild(here);   // same place as on SubTools' page
+                if (t.Id === before) row.appendChild(here);
             });
             if (!here.parentNode) row.appendChild(here);
         }
 
-        var TOOL_TABS = [{ Id: 'Run', Name: 'Run' }, { Id: 'Subtitles', Name: 'Remove subtitles' }, { Id: 'SubtitleFiles', Name: 'Subtitle files' },
+        var TOOL_TABS = [{ Id: 'Run', Name: 'Run' }, { Id: 'Subtitles', Name: 'Remove subtitles' }, { Id: 'SubtitleFiles', Name: 'Subtitle files' }, { Id: 'Ocr', Name: 'OCR' },
             { Id: 'Backups', Name: 'Backups' }, { Id: 'Errors', Name: 'Errors' }, { Id: 'Logs', Name: 'Logs' }];
 
         // SubTools' settings shown here (the Hash-matched tab): their names, values and status come from SubTools' page.

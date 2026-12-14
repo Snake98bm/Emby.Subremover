@@ -2,10 +2,11 @@
 
 SubTools now reads as one page. Nothing changes in how anything runs, and no setting moved to a different file.
 
-**The tabs:** Run · **Remove subtitles** (was Subtitles) · Subtitle files · **Find subtitles** · Backups · Errors · Logs
+**The tabs:** Run · **Remove subtitles** (was Subtitles) · Subtitle files · **OCR** · **Find subtitles** · Backups · Errors · Logs
 
 - **One Run tab starts everything.** It has two cards: **Remove and fix subtitles** and **Find subtitles**, each with its own Run now button and status (Find subtitles also has Stop and today's downloads). The Run now button in the page header is gone, because there are two runs now.
-- **Find subtitles** sits right after Subtitle files. Its own tabs no longer repeat the names above them: **Settings** (was Run), Account, Matching, Order and quota, Hash-matched, **Found** (was Successes) and **Not found** (was Errors). The three counts above them say Still need a subtitle, Found and Not found.
+- **OCR has its own tab.** Its four settings used to be at the bottom of Subtitle files.
+- **Find subtitles** sits after Subtitle files and OCR. Its own tabs no longer repeat the names above them: **Settings** (was Run), Account, Matching, Order and quota, Hash-matched, **Found** (was Successes) and **Not found** (was Errors). The three counts above them say Still need a subtitle, Found and Not found.
 - **Errors** now only means videos that failed while removing and fixing. **Logs** is the one place for logs of both tools (pick the tool there).
 - Both pages have the same heading, and the SubTools tab row stays highlighted on Find subtitles.
 - Find subtitles is no longer a sidebar item of its own; open it from its tab. (Its *Show in the server sidebar menu* setting is gone.)

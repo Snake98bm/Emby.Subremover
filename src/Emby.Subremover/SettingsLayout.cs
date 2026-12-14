@@ -18,7 +18,8 @@ namespace Emby.Subremover
         Backups,
         Errors,
         Logs,
-        HashMatched
+        HashMatched,
+        Ocr
     }
 
     /// <summary>
@@ -139,8 +140,14 @@ namespace Emby.Subremover
                     F(nameof(PluginOptions.TimingVideosPerRun)),
                     F(nameof(PluginOptions.TimingVideosAtOnce)),
                     W(TimingWidget),
-                    W(BuiltInTimingWidget),
-                    H("OCR"),
+                    W(BuiltInTimingWidget)
+                }
+            },
+            new TabLayout
+            {
+                Id = SettingsTabId.Ocr, Name = "OCR", Entries = new[]
+                {
+                    H("Picture subtitles to text"),
                     F(nameof(PluginOptions.OcrPictureSubtitles)),
                     F(nameof(PluginOptions.OcrExistingFile)),
                     F(nameof(PluginOptions.OfferOcrInSubtitleSearch)),
