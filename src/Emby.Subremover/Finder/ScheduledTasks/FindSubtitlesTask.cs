@@ -309,6 +309,9 @@ namespace Emby.Subremover.Finder.ScheduledTasks
                 }
             };
 
+            // Languages SubTools' timing check found off in a way a move can't fix: looked for again, as if the video had none.
+            var better = BetterWanted(log);
+
             IList<string> Needs(VideoRef video)
             {
                 // Not "needs nothing": that would take it off the Errors tab and start its count of failed runs again.
@@ -317,7 +320,14 @@ namespace Emby.Subremover.Finder.ScheduledTasks
                 // missed and a download spent on it. The next run looks again.
                 if (only != null && video.Item is BaseItem added && added.GetMediaStreams().Count == 0)
                     throw new InvalidOperationException("Emby hasn't read its tracks yet");
-                return SubtitleNeeds.Missing(languages, VideoList.TracksOf(video), options.UntaggedCounts, options.PictureSubtitlesCount);
+                var missing = SubtitleNeeds.Missing(languages, VideoList.TracksOf(video), options.UntaggedCounts, options.PictureSubtitlesCount);
+                if (better == null || !better.TryGetValue(video.Path, out var off)) return missing;
+                var files = SubtitleNeeds.FilesWithPathsNextTo(video.Path).Select(f => (f.Path, f.Track.Language, f.Track.IsForced));
+                var again = Emby.Subremover.Core.BetterSubtitles.StillWanted(off, languages, files)
+                    .Where(l => !missing.Contains(l, StringComparer.OrdinalIgnoreCase)).ToList();
+                if (again.Count == 0) return missing;
+                log.Info($"SubFinder: {video.Path}: its {string.Join(", ", again)} subtitle is off in a way a move can't fix (SubTools' timing check); looking for a better one");
+                return missing.Concat(again).ToList();
             }
 
             try
@@ -348,6 +358,29 @@ namespace Emby.Subremover.Finder.ScheduledTasks
             return tools == null
                 ? new SubtitleAdRules(SubtitleAdRules.DefaultList)
                 : new SubtitleAdRules(tools.SubtitleAdText, tools.RemoveSubtitleCredits, tools.RemoveCaptionCredits);
+        }
+
+        /// <summary>
+        /// "Have Find subtitles look for a better one" (Subtitle files tab): the videos SubTools' timing check marked, or
+        /// null when that is off or the list can't be read (then nothing is looked for again).
+        /// </summary>
+        private static Dictionary<string, Emby.Subremover.Core.BetterWantedVideo> BetterWanted(RunLog log)
+        {
+            var plugin = Emby.Subremover.Plugin.Instance;
+            if (plugin == null || !plugin.Options.FindBetterWhenOff) return null;
+            try
+            {
+                var marked = plugin.BetterWanted();
+                if (marked.Count > 0)
+                    log.Info($"SubFinder: {marked.Count} video{(marked.Count == 1 ? " has" : "s have")} subtitles that are off in a way a move can't fix " +
+                             "(SubTools' timing check): their languages are looked for again");
+                return marked;
+            }
+            catch (Exception ex)
+            {
+                log.Warn($"SubFinder: SubTools' list of subtitles that are off can't be read ({ex.Message}); they aren't looked for again this run");
+                return null;
+            }
         }
 
         private EventLog FailureLogFile() => new EventLog(_logDirectory, EventLog.FailuresName);

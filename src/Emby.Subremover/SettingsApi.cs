@@ -96,6 +96,12 @@ namespace Emby.Subremover
     {
     }
 
+    [Route("/SubRemover/BetterSubtitles", "GET", Summary = "Videos whose subtitles are off in a way a move can't fix, marked for Find subtitles to look for a better one", IsHidden = true)]
+    [Authenticated(Roles = "Admin")]
+    public class GetBetterSubtitles : IReturn<BetterSubtitlesReport>
+    {
+    }
+
     [Route("/SubRemover/BuiltInTiming", "GET", Summary = "The record of the videos' built-in subtitle tracks and whether each is in sync", IsHidden = true)]
     [Authenticated(Roles = "Admin")]
     public class GetBuiltInTiming : IReturn<BuiltInTimingReport>
@@ -611,6 +617,13 @@ namespace Emby.Subremover
                 OpenUrl = GetSubremoverLog.Link(name, key, download: false),
                 DownloadUrl = GetSubremoverLog.Link(name, key, download: true)
             };
+        }
+
+        public object Get(GetBetterSubtitles request)
+        {
+            var plugin = Plugin;
+            return BetterSubtitlesReport.Build(plugin.BetterWanted(), plugin.Options.FindBetterWhenOff, plugin.Finder?.BetterView(),
+                path => Finder.Core.SubtitleNeeds.FilesWithPathsNextTo(path).Select(f => (f.Path, f.Track.Language, f.Track.IsForced)));
         }
 
         public object Get(GetBuiltInTiming request) =>

@@ -138,7 +138,7 @@ define([], function () {
             if (id === 'Logs') loadLog(null);
             if (id === 'Backups') loadReasons();
             if (id === 'Errors') loadErrors();
-            if (id === 'SubtitleFiles') loadBuiltIn();
+            if (id === 'SubtitleFiles') { loadBuiltIn(); loadBetter(); }
         }
 
         // ---------------------------------------------------------------- settings
@@ -612,6 +612,57 @@ define([], function () {
             if (r.Items.length > 10) scroller.style.maxHeight = '40em';
         }
 
+        // ---------------------------------------------------------------- subtitles that are off: Find subtitles looks again
+
+        function betterWidget() {
+            return h('div', {}, [
+                h('h3', { text: 'Off subtitles Find subtitles looks for again' }),
+                h('div', { class: 'sr-muted', text: 'Videos where no subtitle of a language is in sync, and a move can\'t fix the ones there (they drift, jump or don\'t match the speech). With "have Find subtitles look for a better one" on, Find subtitles looks for these languages in its runs until it finds a subtitle that matches the speech. A video leaves this list once the timing check finds a subtitle of each language in sync.' }),
+                h('div', { class: 'sr-buttons' }, [h('button', { type: 'button', class: 'sr-btn', text: '⟳ Refresh', onclick: function () { loadBetter(); } })]),
+                h('div', { class: 'sr-status', id: 'srBetterStatus', role: 'status' }),
+                h('div', { id: 'srBetterList' })
+            ]);
+        }
+
+        function loadBetter() {
+            var list = el('srBetterList');
+            var status = el('srBetterStatus');
+            if (!list || !status) return;
+            getJson('SubRemover/BetterSubtitles').then(drawBetter, function (err) {
+                errorText(err).then(function (t) { showStatus(status, { Caption: 'Off subtitles', Text: 'Couldn\'t load the list: ' + t, State: 'Failed' }); });
+            });
+        }
+
+        function drawBetter(r) {
+            var list = el('srBetterList');
+            var status = el('srBetterStatus');
+            list.innerHTML = '';
+            if (!r.Marked) {
+                showStatus(status, { Caption: 'Off subtitles', State: 'Succeeded', Text: r.Enabled
+                    ? 'None marked. The timing check (step 5, or Fix timing now) marks a video here when no subtitle of a language is in sync.'
+                    : 'None marked, and the setting is off.' });
+                return;
+            }
+            showStatus(status, { Caption: 'Off subtitles', State: r.Enabled ? 'Warning' : 'None', Text: r.Marked + (r.Marked === 1 ? ' video' : ' videos') +
+                ' with no subtitle in sync in a language: ' + r.Looking + ' being looked for, ' + r.NewThere + ' with a new subtitle waiting for the timing check, ' +
+                r.NothingYet + ' with nothing better found yet.' + (r.Enabled ? '' : ' The setting is off: Find subtitles doesn\'t look for them.') });
+            var table = h('table', { class: 'sr-table' }, [h('tr', {}, [h('th', { text: 'Video' }), h('th', { text: 'Language' }), h('th', { text: 'What is off' }), h('th', { text: 'Find subtitles' })])]);
+            r.Items.forEach(function (item) {
+                table.appendChild(h('tr', {}, [
+                    h('td', { style: 'min-width: 18em' }, [h('div', { class: 'sr-file', text: item.File }), h('div', { class: 'sr-folder', text: item.Folder }), h('div', { class: 'sr-muted', text: 'Marked ' + item.Since })]),
+                    h('td', { text: item.Languages }),
+                    h('td', {}, item.Why.map(function (w) { return h('div', { class: 'sr-change', text: w }); })),
+                    h('td', { style: 'min-width: 14em' }, [h('span', { class: 'sr-mode ' + (item.State === 'new' ? 'sr-mode-real' : item.State === 'off' ? 'sr-mode-off' : 'sr-mode-test'),
+                        text: item.State === 'new' ? 'NEW ONE THERE' : item.State === 'nothing' ? 'NOTHING YET' : item.State === 'off' ? 'NOT LOOKED FOR' : 'LOOKING' }),
+                        h('div', { class: 'sr-muted', text: item.Status })])
+                ]));
+            });
+            var scroller = h('div', { class: 'sr-scroll' }, [table]);
+            list.appendChild(h('div', { class: 'sr-card' }, [scroller]));
+            if (r.Marked > r.Items.length) list.appendChild(h('div', { class: 'sr-muted', text: 'Showing the first ' + r.Items.length + ' of ' + r.Marked + ' videos.' }));
+            if (r.Items.length > 10) scroller.style.maxHeight = '40em';
+        }
+
         function quickSetupWidget() {
             return h('div', { class: 'sr-buttons' }, [
                 h('button', { type: 'button', class: 'sr-btn', text: 'Quick setup: English + no language', onclick: function () {
@@ -1029,8 +1080,42 @@ define([], function () {
                     h('a', { class: 'sr-btn', id: 'srFailLogOpen', target: '_blank', rel: 'noopener', text: 'Open in a new window ↗' }),
                     h('a', { class: 'sr-btn', id: 'srFailLogDownload', text: '⬇ Download' })
                 ]),
-                h('textarea', { id: 'srFailLogText', rows: 16, readonly: true, spellcheck: 'false' })
+                h('div', { id: 'srFailLogTable' })
             ]);
+        }
+
+        // "What's been going on": the failures log as a table, newest first, like the Restore list.
+        // A line is "2026-12-14 08:19:37  FORGOTTEN \\nas\Movies\X\X.mkv: the next run tries it again".
+        var HISTORY_KIND = { FAILED: ['Failed', 'test'], REJECTED: ['Rejected', 'test'], NOTHING: ['Nothing on offer', 'off'], SKIPPED: ['Skipped', 'off'],
+            WORKED: ['Worked', 'real'], FOUND: ['Found', 'real'], RETRY: ['Retry', 'real'], FORGOTTEN: ['Try count cleared', 'real'], RUN: ['Whole run', 'test'],
+            SOURCE: ['Account', 'test'], REMOVED: ['Removed', 'off'] };
+        function historyTable(box, text) {
+            box.innerHTML = '';
+            var lines = (text || '').split(/\r?\n/).filter(function (l) { return l.trim(); });
+            if (!lines.length) { box.appendChild(h('div', { class: 'sr-muted', text: 'Nothing yet.' })); return; }
+            var max = 300;
+            var table = h('table', { class: 'sr-table' }, [h('tr', {}, [h('th', { text: 'When' }), h('th', { text: 'What' }), h('th', { text: 'Video' })])]);
+            lines.slice(0, max).forEach(function (line) {
+                var m = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})(?::\d{2})?\s+([A-Z]+)\s+(.*)$/.exec(line);
+                if (!m) { table.appendChild(h('tr', {}, [h('td', {}), h('td', {}), h('td', { class: 'sr-change', text: line })])); return; }
+                var rest = m[4], path = null, said = rest;
+                var cut = rest.indexOf(': ');
+                if (cut > 0 && /[\\\/]/.test(rest.substring(0, cut))) { path = rest.substring(0, cut); said = rest.substring(cut + 2); }
+                var kind = HISTORY_KIND[m[3]] || [m[3].charAt(0) + m[3].slice(1).toLowerCase(), 'off'];
+                var slash = path ? Math.max(path.lastIndexOf('\\'), path.lastIndexOf('/')) : -1;
+                table.appendChild(h('tr', {}, [
+                    h('td', { style: 'white-space: nowrap' }, [h('div', { text: m[2] }), h('div', { class: 'sr-folder', text: m[1] })]),
+                    h('td', {}, [h('span', { class: 'sr-mode sr-mode-' + kind[1], text: kind[0].toUpperCase() })]),
+                    h('td', {}, [
+                        path ? h('div', { class: 'sr-file', text: path.substring(slash + 1) }) : null,
+                        path ? h('div', { class: 'sr-folder', text: path.substring(0, slash) }) : null,
+                        h('div', { class: 'sr-change', text: said })
+                    ])
+                ]));
+            });
+            var scroller = h('div', { class: 'sr-scroll', style: 'max-height: 40em; overflow-y: auto' }, [table]);
+            box.appendChild(h('div', { class: 'sr-card' }, [scroller]));
+            if (lines.length > max) box.appendChild(h('div', { class: 'sr-muted', text: 'Showing the newest ' + max + ' of ' + lines.length + ' lines. Open or download the log for the rest.' }));
         }
 
         // after: a status to show once the list is drawn again (what Retry said), instead of the list's own summary.
@@ -1039,7 +1124,7 @@ define([], function () {
             var status = el('srErrorsStatus');
             if (!list) return;
             getJson('SubRemover/Failures').then(function (r) {
-                el('srFailLogText').value = r.LogText || 'Nothing yet.';
+                historyTable(el('srFailLogTable'), r.LogText);
                 el('srFailLogOpen').href = r.LogOpenUrl;
                 el('srFailLogDownload').href = r.LogDownloadUrl;
                 drawErrors(r);
@@ -1066,7 +1151,7 @@ define([], function () {
 
             var boxes = [];
             var retryBtn = h('button', { type: 'button', class: 'sr-btn sr-primary', text: '↻ Retry now', disabled: true, onclick: function () { retry(true); } });
-            var laterBtn = h('button', { type: 'button', class: 'sr-btn', text: 'Retry on next run', disabled: true, onclick: function () { retry(false); } });
+            var laterBtn = h('button', { type: 'button', class: 'sr-btn', text: '✕ Clear try count', title: 'Forget the failed runs of the ticked videos: the next run tries them again', disabled: true, onclick: function () { retry(false); } });
             var all = h('input', { type: 'checkbox', title: 'Select all', onchange: function () {
                 boxes.forEach(function (b) { b.checked = all.checked; });
                 update();
@@ -1119,7 +1204,7 @@ define([], function () {
             });
             var scroller = h('div', { class: 'sr-scroll' }, [table]);
             list.appendChild(h('div', { class: 'sr-card' }, [scroller, h('div', { class: 'sr-buttons' }, [retryBtn, laterBtn,
-                h('span', { class: 'sr-muted', text: 'Retry now runs just these (no limit per run). Retry on next run only forgets their failures.' })])]));
+                h('span', { class: 'sr-muted', text: 'Retry now runs just these (no limit per run). Clear try count forgets their failed runs, so the next run tries them again.' })])]));
             if (items.length > 10) {
                 scroller.style.maxHeight = '40em';
                 scroller.style.overflowY = 'auto';
@@ -1179,7 +1264,7 @@ define([], function () {
             return node;
         }
 
-        var WIDGETS = { run: runWidget, quickSetup: quickSetupWidget, restore: restoreWidget, logs: logsWidget, subAds: adsWidget, subTiming: timingWidget, builtInTiming: builtInTimingWidget, errors: errorsWidget, update: updateWidget };
+        var WIDGETS = { run: runWidget, quickSetup: quickSetupWidget, restore: restoreWidget, logs: logsWidget, subAds: adsWidget, subTiming: timingWidget, builtInTiming: builtInTimingWidget, betterSubs: betterWidget, errors: errorsWidget, update: updateWidget };
 
         // ---------------------------------------------------------------- draw
 

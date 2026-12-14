@@ -125,6 +125,12 @@ namespace Emby.Subremover.Core
         /// </summary>
         public Dictionary<string, OcrWaitingVideo> OcrWaiting { get; set; } = new Dictionary<string, OcrWaitingVideo>(StringComparer.OrdinalIgnoreCase);
 
+        /// <summary>
+        /// Videos whose subtitles in some language are all off in a way a move can't fix (the timing check), for Find
+        /// subtitles to look for a better one. See <see cref="BetterSubtitles"/>.
+        /// </summary>
+        public Dictionary<string, BetterWantedVideo> BetterWanted { get; set; } = new Dictionary<string, BetterWantedVideo>(StringComparer.OrdinalIgnoreCase);
+
         public bool OcrFileIsCurrent(string path, OcrModels chosen) =>
             OcrFiles.TryGetValue(path, out var record) && OcrVersion.IsCurrent(record, chosen);
 
@@ -213,6 +219,14 @@ namespace Emby.Subremover.Core
                 state.OcrFiles = new Dictionary<string, OcrRecord>(state.OcrFiles ?? new Dictionary<string, OcrRecord>(), StringComparer.OrdinalIgnoreCase);
                 state.OcrWaiting = new Dictionary<string, OcrWaitingVideo>(state.OcrWaiting ?? new Dictionary<string, OcrWaitingVideo>(), StringComparer.OrdinalIgnoreCase);
                 foreach (var w in state.OcrWaiting.Values) w.Languages = w.Languages ?? new List<string>();
+                state.BetterWanted = new Dictionary<string, BetterWantedVideo>(state.BetterWanted ?? new Dictionary<string, BetterWantedVideo>(), StringComparer.OrdinalIgnoreCase);
+                foreach (var key in state.BetterWanted.Where(b => b.Value == null).Select(b => b.Key).ToList()) state.BetterWanted.Remove(key);
+                foreach (var b in state.BetterWanted.Values)
+                {
+                    b.Languages = b.Languages ?? new List<string>();
+                    b.OffFiles = b.OffFiles ?? new List<string>();
+                    b.Why = b.Why ?? new List<string>();
+                }
                 state.AdChecked = new Dictionary<string, FileStamp>(state.AdChecked ?? new Dictionary<string, FileStamp>(), StringComparer.OrdinalIgnoreCase);
                 state.TimingChecked = new Dictionary<string, FileStamp>(state.TimingChecked ?? new Dictionary<string, FileStamp>(), StringComparer.OrdinalIgnoreCase);
                 state.Failures = new Dictionary<string, FailedVideo>(state.Failures ?? new Dictionary<string, FailedVideo>(), StringComparer.OrdinalIgnoreCase);

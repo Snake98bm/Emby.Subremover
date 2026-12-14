@@ -47,6 +47,12 @@ namespace Emby.Subremover
             Finder = new Finder.FinderModule(applicationHost, libraryManager);
         }
 
+        /// <summary>
+        /// Videos whose subtitles in some language are all off in a way a move can't fix, as the timing check marked them,
+        /// for Find subtitles to look for a better one.
+        /// </summary>
+        internal Dictionary<string, BetterWantedVideo> BetterWanted() => _state.Load().BetterWanted;
+
         /// <summary>The subtitle finder that was the SubFinder plugin.</summary>
         internal Finder.FinderModule Finder { get; }
 
@@ -223,7 +229,7 @@ namespace Emby.Subremover
             _state.Load().Failures.OrderByDescending(kv => kv.Value.LastUtc).ThenBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase).ToList();
 
         /// <summary>
-        /// "Retry now" / "Retry on next run": forgets the failures of the chosen videos (only ones on the list: the paths
+        /// "Retry now" / "Clear try count": forgets the failures of the chosen videos (only ones on the list: the paths
         /// come from the browser) and, for Retry now, starts a run for just those.
         /// </summary>
         internal StatusItem RetryFailed(IEnumerable<string> paths, bool runNow)

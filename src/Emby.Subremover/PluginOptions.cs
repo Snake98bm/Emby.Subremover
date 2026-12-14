@@ -248,6 +248,10 @@ namespace Emby.Subremover
         [Description("For the way-off setting: a video whose audio track has no language (or \"und\") is treated as English. Off: such videos never lose a file this way.")]
         public bool WayOffUntaggedAudioIsEnglish { get; set; }
 
+        [DisplayName("...when no subtitle of a language is in sync, have Find subtitles look for a better one")]
+        [Description("A language whose files and built-in tracks are all off in a way a move can't fix is marked and listed below. Find subtitles (step 1) then looks for it again, as if the video had none, and keeps only a download that matches the speech. It keeps looking in later runs until it finds one. Once a good one is there, the copy that is off goes by the first setting above.")]
+        public bool FindBetterWhenOff { get; set; } = true;
+
         [DisplayName("...check the subtitles built into videos too")]
         [Description("Measures each video's own text subtitle tracks against the speech as well, and keeps a record of each one (in sync, off by how much, or needs more than a shift): see the list below. A track that is off by one amount gets a corrected .srt next to the video, unless a file in its language is already in sync. The video itself is never changed. Picture subtitles (PGS, DVD) can't be measured. With this on, .srt files extracted from a video are measured too: a copy of an off track is off as well.")]
         public bool CheckBuiltInSubtitleTiming { get; set; } = true;
@@ -283,6 +287,12 @@ namespace Emby.Subremover
         [MinValue(0)]
         [MaxValue(3650)]
         public int BackupRetentionDays { get; set; }
+
+        [DisplayName("Keep this much free space (GB)")]
+        [Description("A video is only rewritten when at least this much stays free afterwards, where the video is and in the backup folder. Otherwise it's left unchanged until a later run (not an error). Each rewritten video keeps a full-size backup until it's old enough to delete, so this stops a run before the share fills up. 0: only the room the change itself needs.")]
+        [MinValue(0)]
+        [MaxValue(100000)]
+        public int KeepFreeGb { get; set; } = 100;
 
         [DisplayName("Delete subtitle file backups older than (days)")]
         [Description("Backups of .srt files SubRemover changed or deleted (ads taken out, timing fixed). They're tiny. 0 keeps them forever.")]
