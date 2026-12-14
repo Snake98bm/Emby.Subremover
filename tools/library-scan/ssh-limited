@@ -1,0 +1,4 @@
+#!/bin/sh
+# sshfs ssh_command wrapper: caps everything read over the mount (NAS -> Buildbox).
+# Rate from EMBY_SCAN_RATE (pv -L syntax, default 30m = 30 MiB/s).
+ssh "$@" | pv -q -L "${EMBY_SCAN_RATE:-30m}"

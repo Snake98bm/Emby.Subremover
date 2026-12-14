@@ -295,6 +295,63 @@ def in_quiet(qh):
     return a <= h < b if a < b else (h >= a or h < b)
 
 
+class Governor:
+    """Pause new files while the NAS CPU is busy (Brad: keep it under 80%).
+
+    Every --check-secs, runs --cpu-cmd, which must print two /proc/stat 'cpu'
+    lines a few seconds apart (taken on the NAS). Busy = not idle and not
+    iowait. Pause at >= max, resume below max-10. Logs to DIR/governor.log.
+    """
+    def __init__(self, a):
+        self.a, self.ok = a, threading.Event()
+        self.ok.set()
+        self.log = os.path.join(a.out, 'governor.log')
+        if a.cpu_cmd:
+            threading.Thread(target=self.loop, daemon=True).start()
+
+    def busy(self):
+        rc, out, err = run(['bash', '-c', self.a.cpu_cmd], 60)
+        rows = [l.split()[1:] for l in out.splitlines() if l.startswith('cpu ')]
+        if rc != 0 or len(rows) < 2:
+            return None
+        x, y = [list(map(int, r)) for r in rows[:2]]
+        d = [b - c for b, c in zip(y, x)]
+        tot = sum(d[:8]) or 1
+        return 100.0 * (tot - d[3] - d[4]) / tot, 100.0 * d[4] / tot
+
+    def loop(self):
+        fails = 0
+        while True:
+            b = self.busy()
+            now = datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+            if b is None:
+                fails += 1
+                if fails >= 3 and self.ok.is_set():
+                    self.ok.clear()
+                    self.note('%s PAUSE: cannot read NAS CPU' % now)
+            else:
+                fails = 0
+                cpu, iow = b
+                if cpu >= self.a.max_cpu and self.ok.is_set():
+                    self.ok.clear()
+                    self.note('%s PAUSE cpu %.0f%% iowait %.0f%%' % (now, cpu, iow))
+                elif cpu < self.a.max_cpu - 10 and not self.ok.is_set():
+                    self.ok.set()
+                    self.note('%s RESUME cpu %.0f%% iowait %.0f%%' % (now, cpu, iow))
+                with open(self.log + '.last', 'w') as f:
+                    f.write('%s cpu %.0f%% iowait %.0f%% %s\n'
+                            % (now, cpu, iow, 'running' if self.ok.is_set() else 'paused'))
+            time.sleep(self.a.check_secs)
+
+    def note(self, msg):
+        print(msg, flush=True)
+        with open(self.log, 'a') as f:
+            f.write(msg + '\n')
+
+    def wait(self):
+        self.ok.wait()
+
+
 def scan(a):
     os.makedirs(a.out, exist_ok=True)
     res = os.path.join(a.out, 'results.jsonl')
@@ -317,6 +374,7 @@ def scan(a):
         if a.limit and len(todo) >= a.limit:
             break
     print('%d files to scan (%d already done)' % (len(todo), len(done)), flush=True)
+    gov = Governor(a)
     lock = threading.Lock()
     n = [0]
     t0 = time.time()
@@ -324,6 +382,7 @@ def scan(a):
     def one(p):
         while in_quiet(a.quiet_hours):
             time.sleep(300)
+        gov.wait()
         try:
             r = check(p, a.root, a.step_mib * MIB)
         except Exception as e:
@@ -411,6 +470,9 @@ if __name__ == '__main__':
     s.add_argument('--workers', type=int, default=2)
     s.add_argument('--step-mib', type=int, default=16)
     s.add_argument('--quiet-hours', default='')
+    s.add_argument('--cpu-cmd', default='', help="e.g. ssh qnap 'grep \"^cpu \" /proc/stat; sleep 5; grep \"^cpu \" /proc/stat'")
+    s.add_argument('--max-cpu', type=float, default=80)
+    s.add_argument('--check-secs', type=int, default=30)
     r = sub.add_parser('report')
     r.add_argument('--out', required=True)
     a = ap.parse_args()
