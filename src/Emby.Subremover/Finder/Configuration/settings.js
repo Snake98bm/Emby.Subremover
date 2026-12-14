@@ -290,7 +290,7 @@ define([], function () {
 
         function runNoteWidget() {
             return h('div', {}, [lastRunWidget(), h('div', { class: 'sr-muted' }, [
-                'Finding subtitles is the first step of every SubTools run. To start or stop a run, and to see how it\'s going, use the ',
+                'Finding subtitles is the first step of every SubTools run. It looks in the libraries ticked on the Run tab, like every other step. To start or stop a run, and to see how it\'s going, use the ',
                 toolTabLink('Run', { text: 'Run tab' }),
                 '. Its logs are on the ',
                 toolTabLink('Logs', { text: 'Logs tab' }),

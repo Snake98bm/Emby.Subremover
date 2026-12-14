@@ -327,6 +327,9 @@ namespace Emby.Subremover.Core
         public int Picture { get; set; }
         public int TooFew { get; set; }
 
+        /// <summary>Corrected copies that were written and are no longer there (among <see cref="Fixed"/>).</summary>
+        public int CopyGone { get; set; }
+
         /// <summary>Videos that match the filter, before the cut to <see cref="BuiltInTimingReport.MaxRows"/>.</summary>
         public int Matching { get; set; }
 
@@ -334,9 +337,22 @@ namespace Emby.Subremover.Core
 
         public const int MaxRows = 500;
 
+        /// <summary>How many corrected copies one list looks for on disk.</summary>
+        public const int MaxLooks = 300;
+
         /// <param name="show">"problems" (off and not fixed, or failed), "off" (also fixed and covered), "all".</param>
-        public static BuiltInTimingReport Build(IEnumerable<BuiltInVideoRecord> videos, string show)
+        /// <param name="exists">Whether a file is there; null: not looked at. A corrected copy that is gone needs a look.</param>
+        public static BuiltInTimingReport Build(IEnumerable<BuiltInVideoRecord> videos, string show, Func<string, bool> exists = null)
         {
+            // Asked once per file, and not for more than the page can show: on a share each look takes a moment.
+            var looked = 0;
+            bool Gone(BuiltInTrackRecord t)
+            {
+                if (exists == null || t.Status != BuiltInStatus.Fixed || string.IsNullOrEmpty(t.File) || looked >= MaxLooks) return false;
+                looked++;
+                try { return !exists(t.File); } catch (Exception) { return false; }
+            }
+
             var report = new BuiltInTimingReport();
             var rows = new List<BuiltInVideoRow>();
             foreach (var v in videos.Where(v => v?.Tracks != null).OrderBy(v => Path.GetFileName(v.VideoPath), StringComparer.OrdinalIgnoreCase))
@@ -357,8 +373,10 @@ namespace Emby.Subremover.Core
                         default: report.Off++; break;
                     }
                 }
+                var gone = new HashSet<BuiltInTrackRecord>(v.Tracks.Where(Gone));
+                report.CopyGone += gone.Count;
                 bool Shown(BuiltInTrackRecord t) =>
-                    show == "all" || BuiltInStatus.IsProblem(t.Status) ||
+                    show == "all" || BuiltInStatus.IsProblem(t.Status) || gone.Contains(t) ||
                     (show == "off" && (t.Status == BuiltInStatus.Fixed || t.Status == BuiltInStatus.Covered));
                 if (!v.Tracks.Any(Shown)) continue;
                 rows.Add(new BuiltInVideoRow
@@ -371,8 +389,8 @@ namespace Emby.Subremover.Core
                     {
                         Track = Describe(t),
                         Status = t.Status,
-                        Problem = BuiltInStatus.IsProblem(t.Status),
-                        Text = Text(t),
+                        Problem = BuiltInStatus.IsProblem(t.Status) || gone.Contains(t),
+                        Text = gone.Contains(t) ? GoneText(t) : Text(t),
                         Measured = t.Measured
                     }).ToList()
                 });
@@ -387,6 +405,11 @@ namespace Emby.Subremover.Core
             (!string.IsNullOrEmpty(t.Title) ? $" \"{t.Title}\"" : "") + (t.Default ? ", default" : "");
 
         /// <summary>What a track came out as, in a few words for the list.</summary>
+        /// <summary>A track whose corrected copy was written and is no longer there.</summary>
+        public static string GoneText(BuiltInTrackRecord t) =>
+            $"Was off by {SrtTimes.Describe(t.OffMs)}; its corrected copy, {Path.GetFileName(t.File)}, is gone (deleted or renamed). " +
+            "It isn't written again by itself. To get it back: Fix timing now with Start over ticked.";
+
         public static string Text(BuiltInTrackRecord t)
         {
             var off = "off by " + SrtTimes.Describe(t.OffMs);

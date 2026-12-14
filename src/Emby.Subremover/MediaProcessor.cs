@@ -143,7 +143,7 @@ namespace Emby.Subremover
             }
 
             var stamp = FileStamp.Of(path);
-            RecheckOcrWait(path, options, state);
+            RecheckOcrWait(path, options, state, stamp);
             bool alreadyDone;
             lock (state) alreadyDone = state.Processed.TryGetValue(path, out var done) && done.Matches(stamp);
             if (alreadyDone) return Checked.Finished(Outcome.AlreadyDone);
@@ -236,7 +236,8 @@ namespace Emby.Subremover
                     state.OcrWaiting[path] = new OcrWaitingVideo
                     {
                         Languages = waiting,
-                        SinceUtc = state.OcrWaiting.TryGetValue(path, out var was) ? was.SinceUtc : DateTime.UtcNow
+                        SinceUtc = state.OcrWaiting.TryGetValue(path, out var was) ? was.SinceUtc : DateTime.UtcNow,
+                        Stamp = stamp
                     };
             }
 
@@ -265,12 +266,19 @@ namespace Emby.Subremover
         /// video. Once Find subtitles has found nothing (or no longer looks), its "already done" mark comes off, so it is
         /// planned again and OCR runs.
         /// </summary>
-        private void RecheckOcrWait(string path, PluginOptions options, SubremoverState state)
+        private void RecheckOcrWait(string path, PluginOptions options, SubremoverState state, FileStamp stamp)
         {
             OcrWaitingVideo waiting;
             lock (state)
             {
                 if (!state.OcrWaiting.TryGetValue(path, out waiting)) return;
+                // Another file is at this path now (a better copy, say). Find subtitles starts again with it, and so
+                // does the wait: its note is made anew when the video is planned, which a changed video always is.
+                if (waiting.Stamp != null && stamp != null && !waiting.Stamp.Matches(stamp))
+                {
+                    state.OcrWaiting.Remove(path);
+                    return;
+                }
             }
             var result = options.OcrPictureSubtitles && options.OcrLastResort
                 ? OcrLastResort.Recheck(path, waiting.Languages, OcrLastResort.FileNamesNextTo(path), FindFirst, waiting.SinceUtc)
@@ -469,11 +477,14 @@ namespace Emby.Subremover
                 lock (Totals) Totals.AddRemux(plan);
             }
 
-            if (!ocrFailed)
+            lock (state)
             {
-                lock (state)
+                // Our own rewrite changed the file: a video whose OCR waits is still the same video.
+                var now = FileStamp.Of(path);
+                if (state.OcrWaiting.TryGetValue(path, out var waits)) waits.Stamp = now;
+                if (!ocrFailed)
                 {
-                    state.Processed[path] = FileStamp.Of(path);
+                    state.Processed[path] = now;
                     store.Save(state);
                 }
             }

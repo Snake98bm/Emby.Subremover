@@ -62,6 +62,12 @@ namespace Emby.Subremover.Core
 
         /// <summary>When it began to wait.</summary>
         public DateTime SinceUtc { get; set; }
+
+        /// <summary>
+        /// The video file as it is while it waits (after SubTools' own rewrite, if there was one). Another file at the
+        /// same path, a better copy say, begins its own wait. Null in a note from before this was kept.
+        /// </summary>
+        public FileStamp Stamp { get; set; }
     }
 
     /// <summary>What re-checking a waiting video found.</summary>

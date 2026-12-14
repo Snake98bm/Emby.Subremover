@@ -37,14 +37,13 @@ namespace Emby.Subremover.Finder
         [Description("Each run only writes to its log which subtitle it WOULD download for each video. Searching is free, so nothing comes off the daily limit.")]
         public bool TestMode { get; set; } = true;
 
-        [DisplayName("Libraries to search")]
-        [Description("Only videos in the ticked libraries get subtitles.")]
-        [EditMultilSelect]
-        [SelectItemsSource("Libraries")]
+        /// <summary>
+        /// SubTools' own "Libraries to process" (Run tab) since 1.3.0-beta.3: one list for every step. What SubFinder.json
+        /// holds is only read once, to carry a SubFinder-only server's list over (<see cref="SharedLists"/>).
+        /// </summary>
         public string Libraries { get; set; } = string.Empty;
 
-        [DisplayName("Only videos whose path contains")]
-        [Description("Empty = everything. Several texts: separate them with ';', e.g. 'My Movie (2020); My Show'.")]
+        /// <summary>SubTools' own "Only process paths containing" (Run tab), as <see cref="Libraries"/>.</summary>
         public string OnlyPathContains { get; set; } = string.Empty;
 
         [DisplayName("Start by itself when no SubTools run found subtitles that day")]
@@ -57,10 +56,7 @@ namespace Emby.Subremover.Finder
         [MaxValue(100000)]
         public int SearchesPerRun { get; set; } = 200;
 
-        [DisplayName("Keep run logs for (days)")]
-        [Description("Older run logs are deleted when a run starts. The newest 30 are always kept, and never more than 2000.")]
-        [MinValue(1)]
-        [MaxValue(365)]
+        /// <summary>SubTools' own "Keep run logs for (days)" (Run tab), as <see cref="Libraries"/>.</summary>
         public int KeepLogDays { get; set; } = 30;
 
         /// <summary>From SubFinder's own page; unused now that finding subtitles is a tab of SubTools (kept so SubFinder.json still reads).</summary>
@@ -151,7 +147,7 @@ namespace Emby.Subremover.Finder
         public UnsureTiming UnsureTiming { get; set; } = UnsureTiming.KeepHashMatches;
 
         [DisplayName("Remove ads from downloaded subtitles")]
-        [Description("Takes lines like \"Support us and become VIP member\" out before a subtitle is saved.")]
+        [Description("Takes lines like \"Support us and become VIP member\" out before a subtitle is saved. It goes by the \"Text to remove\" list on the Subtitle files tab.")]
         public bool RemoveAds { get; set; } = true;
 
         // ---- Order and quota

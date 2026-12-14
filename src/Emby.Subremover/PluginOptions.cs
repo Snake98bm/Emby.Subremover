@@ -61,7 +61,7 @@ namespace Emby.Subremover
         public bool RunRemoveTracks { get; set; } = true;
 
         [DisplayName("Libraries to process")]
-        [Description("Only videos in these libraries are checked.")]
+        [Description("Only videos in these libraries are looked at, by every step of a run: finding subtitles too.")]
         [EditMultilSelect]
         [SelectItemsSource(LibrariesSource)]
         public string Libraries { get; set; } = string.Empty;
@@ -102,6 +102,13 @@ namespace Emby.Subremover
         /// <summary>Which settings update this file has had (see OptionsStore.Upgrade); not shown.</summary>
         [Browsable(false)]
         public int OptionsVersion { get; set; }
+
+        /// <summary>
+        /// Set once Find subtitles' own libraries and path filter were folded into the ones here (1.3.0-beta.3): both
+        /// tools use one list since then.
+        /// </summary>
+        [Browsable(false)]
+        public bool FinderListsMerged { get; set; }
 
         [DisplayName("Keep forced subtitles in any language")]
         [Description("Foreign-lines-only subtitles stay in every language.")]
@@ -294,7 +301,7 @@ namespace Emby.Subremover
         public int MaxFailedAttempts { get; set; } = 2;
 
         [DisplayName("Only process paths containing")]
-        [Description("Only paths containing this text. Several: separate with ';'.")]
+        [Description("Only paths containing this text, for every step of a run. Several: separate with ';'.")]
         public string OnlyPathContains { get; set; } = string.Empty;
 
         [DisplayName("Process new videos as they're added")]

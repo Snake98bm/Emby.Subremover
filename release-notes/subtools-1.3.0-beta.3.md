@@ -18,8 +18,17 @@ Each step has a tick box on the Run tab and a link to the tab with its settings.
 - Under Scheduled Tasks the run is now called **SubTools run** (it was *Remove unwanted subtitles*). A schedule you set for it stays.
 - **Stop** is on the Run tab now, next to Run now. The status line says which step is running and what Find subtitles did.
 - The run's log says what step 1 did; the details stay in Find subtitles' own log (Logs tab, Tool: Find subtitles).
-- In **Test mode** step 1 only says what it would download.
+- In **Test mode** step 1 only says what it would download. Find subtitles also has a Test mode of its own (its Settings tab, on until you turn it off). While that one is on, the Run tab says so on step 1.
 - **The daily start of Find subtitles** (shortly before the download limit resets) now only happens on a day when no SubTools run found subtitles. If you schedule the full run every day, that one run does it all. If you never schedule it, finding carries on by itself exactly as before.
+
+## One list of libraries
+
+Every step of a run now looks at the same videos: the libraries ticked on the **Run** tab (*Libraries to process*), narrowed by *Only process paths containing* there. Find subtitles had a libraries list and a path filter of its own; both are gone from its tab.
+
+- **If you only ever used SubFinder,** its libraries and path filter are carried over to the Run tab once, at the first start. Nothing changes for you.
+- **If both tools had a list and they differed,** the Run tab's list is the one that stays. Find subtitles then also looks in libraries it didn't before (or no longer in one it did), so have a look at the Run tab after updating. The log says so once.
+- *Keep run logs for (days)* is one setting too, on the Run tab.
+- Ads are taken out of downloaded subtitles by your own *Text to remove* list (Subtitle files tab) and its two credit settings. It used to be the built-in list only.
 
 ## OCR is the last resort
 
@@ -53,6 +62,10 @@ This is the new setting **...only as a last resort** on the OCR tab, on by defau
 - The run log says when the record of built-in subtitle timing can't be read or saved. It was silent before.
 - A video Emby only just added, whose tracks it hasn't read yet, is left for the next run instead of getting a download it may not need.
 - A scan run no longer says a subtitle file "is moved to match" when it only would be.
+- The Built-in subtitles list shows a corrected copy that was deleted or renamed as **gone**, and how to get it back. It isn't written again by itself.
+- Videos that left the library are forgotten after a whole run: their "already done" mark, their place on the Errors tab and their OCR wait. Nothing is forgotten while the share is away.
+- Retry on the Not found tab and Remove on the Found tab can no longer be written over by a run that starts in the same instant.
+- A video file replaced by another one at the same path begins its own wait for Find subtitles, instead of taking over the old file's.
 
 Press **Ctrl+F5** once after Emby restarts so the pages show the new layout.
 

@@ -95,16 +95,29 @@ namespace Emby.Subremover.Finder.ScheduledTasks
         internal async Task<RunSummary> RunOnce(FinderPluginOptions options, ISet<string> retry, ISet<string> only, bool asStep,
             CancellationToken cancellationToken, IProgress<double> progress)
         {
-            if (Interlocked.CompareExchange(ref _running, 1, 0) != 0) return null;
+            // A moment's wait: Retry and Remove on the page hold this for an instant while they save.
+            for (var tries = 0; !TryBegin(); tries++)
+            {
+                if (tries >= 50) return null;
+                await Task.Delay(100, cancellationToken).ConfigureAwait(false);
+            }
             try
             {
                 return await RunLocked(options, retry, only, asStep, cancellationToken, progress).ConfigureAwait(false);
             }
             finally
             {
-                Interlocked.Exchange(ref _running, 0);
+                End();
             }
         }
+
+        /// <summary>
+        /// Takes the one-at-a-time place a find holds, for something that changes the same state and record files
+        /// (Retry and Remove on the page). False when a find is going.
+        /// </summary>
+        internal static bool TryBegin() => Interlocked.CompareExchange(ref _running, 1, 0) == 0;
+
+        internal static void End() => Interlocked.Exchange(ref _running, 0);
 
         private async Task<RunSummary> RunLocked(FinderPluginOptions options, ISet<string> retry, ISet<string> only, bool asStep,
             CancellationToken cancellationToken, IProgress<double> progress)
@@ -181,7 +194,7 @@ namespace Emby.Subremover.Finder.ScheduledTasks
         {
             var languages = options.WantedLanguageList().ToList();
             if (string.IsNullOrWhiteSpace(options.Libraries) || languages.Count == 0)
-                return new RunSummary { Problem = "choose libraries (Settings tab) and languages to find (Matching tab) first", TestMode = options.TestMode };
+                return new RunSummary { Problem = "tick libraries on SubTools' Run tab and choose languages to find (Find subtitles tab, Matching) first", TestMode = options.TestMode };
 
             var record = new DownloadRecord(_configFolder, _json);
             // Read now: a record that can't be read stops the run here, before anything is asked for or downloaded.
@@ -274,7 +287,7 @@ namespace Emby.Subremover.Finder.ScheduledTasks
                 RetryErrorDownloads = options.RetryErrorDownloads,
                 Matching = new MatchingRules { HashOnly = options.HashOnly, AllowHearingImpaired = options.AllowHearingImpaired, AllowMachineTranslated = options.AllowMachineTranslated },
                 Checks = new CheckSettings { ToleranceMs = options.TimingToleranceMs, Unsure = options.UnsureTiming, CheckTiming = options.CheckTiming },
-                AdRules = options.RemoveAds ? new SubtitleAdRules(SubtitleAdRules.DefaultList) : null
+                AdRules = options.RemoveAds ? AdRules() : null
             };
 
             var speech = new SpeechReader(FfmpegRunner.FromEmby(_ffmpeg));
@@ -326,6 +339,15 @@ namespace Emby.Subremover.Finder.ScheduledTasks
                 }
             }
             return finder.Totals;
+        }
+
+        // One list of ad lines for both tools: "Text to remove" on the Subtitle files tab, with its two credit settings.
+        private static SubtitleAdRules AdRules()
+        {
+            var tools = Emby.Subremover.Plugin.Instance?.Options;
+            return tools == null
+                ? new SubtitleAdRules(SubtitleAdRules.DefaultList)
+                : new SubtitleAdRules(tools.SubtitleAdText, tools.RemoveSubtitleCredits, tools.RemoveCaptionCredits);
         }
 
         private EventLog FailureLogFile() => new EventLog(_logDirectory, EventLog.FailuresName);

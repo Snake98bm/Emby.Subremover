@@ -411,10 +411,9 @@ public class OcrLastResortTests
         Assert.Contains("2 changed", text);
         Assert.Contains("Find subtitles: 3 subtitles kept, 1 rejected. Log: subremover-1.txt", text);
 
-        // No libraries ticked for the other steps: the run only found subtitles, which is no failure.
-        var findOnly = RunStatus.Describe(TaskState.Idle, null, null, new Core.RunSummary { FinishedUtc = finished, FindOnly = true, Find = "0 subtitles kept." });
-        Assert.Contains("only found subtitles", findOnly.StatusText);
-        Assert.DoesNotContain("changed", findOnly.StatusText);
+        // The other steps couldn't start: what step 1 did is still said.
+        var stopped = RunStatus.Describe(TaskState.Idle, null, null, new Core.RunSummary { FinishedUtc = finished, Problem = "no languages to keep", Find = "1 subtitle kept." });
+        Assert.Contains("no languages to keep. Find subtitles: 1 subtitle kept.", stopped.StatusText);
     }
 
     [Fact]

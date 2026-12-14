@@ -39,7 +39,7 @@ From 1.3.0 SubTools also does what the SubFinder plugin did: for each movie and 
 4. **Remove ads** from subtitle files.
 5. **Fix subtitle file timing**. Steps 4 and 5 also cover the files the run just downloaded or made.
 
-In Test mode step 1 only says what it would download. On a day when no SubTools run found subtitles, a run that only finds subtitles still starts by itself shortly before the limit resets (Find subtitles → Settings; it shows under Scheduled Tasks → SubTools → Find subtitles), so servers that don't schedule the full run keep working as before.
+Every step looks at the same videos: the libraries ticked on the Run tab, narrowed by its path filter. In Test mode step 1 only says what it would download; Find subtitles also has a Test mode of its own (on until you turn it off on its Settings tab), and the Run tab says so on step 1 while it is on. On a day when no SubTools run found subtitles, a run that only finds subtitles still starts by itself shortly before the limit resets (Find subtitles → Settings; it shows under Scheduled Tasks → SubTools → Find subtitles), so servers that don't schedule the full run keep working as before.
 
 **Coming from SubFinder:** SubTools reads SubFinder's own files in Emby's plugin settings folder (`SubFinder.json` with its OpenSubtitles account, the download record and the Errors list), so it carries on where SubFinder left off with nothing to set up. While SubFinder 1.0.x is still installed it keeps running and SubTools' finder stays off, so the two never spend the same downloads. SubFinder 1.1.0 (which SubFinder installs by itself) steps aside for SubTools; uninstall SubFinder after that.
 

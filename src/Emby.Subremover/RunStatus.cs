@@ -35,13 +35,10 @@ namespace Emby.Subremover
             if (lastRun == null)
                 return new StatusItem(Caption, "Not run yet", ItemStatus.None);
 
-            if (lastRun.Problem != null)
-                return new StatusItem(Caption, $"Didn't run at {When(lastRun.FinishedUtc)}: {lastRun.Problem}", ItemStatus.Failed);
-
             var find = string.IsNullOrEmpty(lastRun.Find) ? "" : " Find subtitles: " + lastRun.Find;
-            if (lastRun.FindOnly)
-                return new StatusItem(Caption, $"Last run {When(lastRun.FinishedUtc)}: only found subtitles (no libraries are ticked below for the other steps).{find} Log: {lastRun.LogFile}",
-                    ItemStatus.Succeeded);
+            // The first step may have run before the problem with the others was found.
+            if (lastRun.Problem != null)
+                return new StatusItem(Caption, $"Didn't run at {When(lastRun.FinishedUtc)}: {lastRun.Problem}" + (find.Length > 0 ? "." + find : ""), ItemStatus.Failed);
 
             var counts = lastRun.DryRun
                 ? $"{lastRun.WouldChange} would change"

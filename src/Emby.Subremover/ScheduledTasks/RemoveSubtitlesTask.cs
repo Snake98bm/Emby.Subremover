@@ -153,14 +153,12 @@ namespace Emby.Subremover.ScheduledTasks
             var problem = Validate(options);
             if (problem != null)
             {
-                var findOnly = found != null && string.IsNullOrWhiteSpace(options.Libraries);
-                if (findOnly) _log.Info("SubRemover: no libraries are ticked on the Run tab for the other steps, so this run only found subtitles.");
-                else _log.Error("SubRemover: {0}. Fix it under Plugins → SubTools.", problem);
+                _log.Error("SubRemover: {0}. Fix it under Plugins → SubTools.", problem);
                 var failedState = _store.Load();
                 failedState.LastRun = new RunSummary
                 {
-                    FinishedUtc = DateTime.UtcNow, DryRun = options.DryRun, Problem = findOnly ? null : problem, LogFile = runLog.FileName,
-                    Find = found, FindOnly = findOnly
+                    FinishedUtc = DateTime.UtcNow, DryRun = options.DryRun, Problem = problem, LogFile = runLog.FileName,
+                    Find = found
                 };
                 _store.Save(failedState);
                 return;
@@ -209,6 +207,8 @@ namespace Emby.Subremover.ScheduledTasks
             if (options.DryRun && recheckAll) _log.Info("SubRemover: 'Re-check every video' is on - test mode includes videos already done or restored");
 
             var items = FindVideos(options, newVideos);
+            // Every video, before an interrupted run's checked ones are left out below.
+            var allPaths = items.Select(i => i.Path).ToList();
             if (newVideos != null)
             {
                 _log.Info(retry
@@ -404,6 +404,24 @@ namespace Emby.Subremover.ScheduledTasks
             if (checkpoint != null) _checkpoints.Delete();
             CountFailures();
 
+            // A whole run knows every video there is: the records of those that left the library go.
+            if (newVideos == null && !options.DryRun)
+            {
+                try
+                {
+                    List<string> gone;
+                    lock (state) gone = GoneVideos.Forget(state, allPaths, LibraryFolders(_libraryManager, options), File.Exists, Directory.Exists);
+                    if (gone.Count > 0)
+                    {
+                        _store.Save(state);
+                        // One pre-built string: paths may contain braces.
+                        _log.Info($"SubRemover: {gone.Count} video{(gone.Count == 1 ? " is" : "s are")} no longer in the library; forgot what was noted about {(gone.Count == 1 ? "it" : "them")}:" +
+                                  string.Concat(gone.Take(10).Select(g => "\n    " + g)) + (gone.Count > 10 ? $"\n    and {gone.Count - 10} more" : ""));
+                    }
+                }
+                catch (Exception ex) { _log.Debug($"SubRemover: couldn't clear the records of videos that are gone: {ex.Message}"); }
+            }
+
             if (options.RemoveSubtitleAds || options.FixSubtitleTiming) Step = "cleaning up subtitle files";
             if (options.RemoveSubtitleAds) RemoveSubtitleAds(options, state, checkedVideos, cancellationToken);
             if (options.FixSubtitleTiming) await FixSubtitleTiming(options, state, checkedVideos, cancellationToken).ConfigureAwait(false);
@@ -513,8 +531,7 @@ namespace Emby.Subremover.ScheduledTasks
         /// <summary>The videos in the selected libraries and path filter that SubRemover can rewrite.</summary>
         internal static List<BaseItem> FindVideos(ILibraryManager libraryManager, PluginOptions options, ISet<string> onlyThese, ILogger log)
         {
-            var selected = new HashSet<string>(options.Libraries.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries).Select(s => s.Trim()));
-            var folders = libraryManager.GetVirtualFolders().Where(f => selected.Contains(f.ItemId)).ToList();
+            var folders = SelectedLibraries(libraryManager, options);
             // The settings list only has the libraries' ids; this names them. One pre-built string: paths may contain braces.
             log.Info("SubRemover libraries: " + (folders.Count == 0 ? "none found"
                 : string.Join(", ", folders.Select(f => $"{f.Name} ({string.Join("; ", f.Locations ?? Array.Empty<string>())})"))));
@@ -557,6 +574,16 @@ namespace Emby.Subremover.ScheduledTasks
                 .OrderBy(i => i.Path, StringComparer.OrdinalIgnoreCase)
                 .ToList();
         }
+
+        private static List<MediaBrowser.Model.Entities.VirtualFolderInfo> SelectedLibraries(ILibraryManager libraryManager, PluginOptions options)
+        {
+            var selected = new HashSet<string>((options.Libraries ?? string.Empty).Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries).Select(s => s.Trim()));
+            return libraryManager.GetVirtualFolders().Where(f => selected.Contains(f.ItemId)).ToList();
+        }
+
+        /// <summary>The ticked libraries' folders, each ending in a separator.</summary>
+        internal static List<string> LibraryFolders(ILibraryManager libraryManager, PluginOptions options) =>
+            SelectedLibraries(libraryManager, options).SelectMany(f => f.Locations ?? Array.Empty<string>()).Select(WithTrailingSeparator).ToList();
 
         private static string WithTrailingSeparator(string path)
         {

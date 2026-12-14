@@ -19,11 +19,10 @@ namespace Emby.Subremover.Finder
                 "Each run searches as usual and writes to its log which subtitle it would download for each video, and why that one. " +
                 "Searching is free, so nothing comes off the daily limit and nothing is saved or recorded. Leave it on for your first " +
                 "run and turn it off when the log looks right."),
-            (SettingsTabId.Settings, "Libraries to search",
-                "Only videos in the ticked libraries get subtitles."),
-            (SettingsTabId.Settings, "Only videos whose path contains",
-                "Only videos whose full path contains this text are looked at; capitals don't matter. For several, separate them with " +
-                "';' (not commas, titles contain those): 'My Movie (2020); My Show'. Leave empty for everything."),
+            (SettingsTabId.Settings, "Which videos",
+                "Find subtitles looks in the libraries ticked on the Run tab (\"Libraries to process\"), narrowed by \"Only process " +
+                "paths containing\" there. Every step of a run uses that one list. Its logs are kept as long as the Run tab's " +
+                "\"Keep run logs for (days)\" says."),
             (SettingsTabId.Settings, "Start by itself when no SubTools run found subtitles that day",
                 "Finding subtitles is the first step of SubTools' run (Run tab), so a SubTools run that is scheduled every day does " +
                 "all the finding and nothing else needs to start. This is for the days without one: OpenSubtitles gives each account " +

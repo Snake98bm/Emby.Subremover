@@ -68,9 +68,6 @@ namespace Emby.Subremover.Core
 
         /// <summary>What the run's first step, Find subtitles, did; null when it didn't run.</summary>
         public string Find { get; set; }
-
-        /// <summary>The run only found subtitles: no libraries are ticked for its other steps.</summary>
-        public bool FindOnly { get; set; }
     }
 
     public class SubremoverState

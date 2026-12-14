@@ -194,6 +194,7 @@ define([], function () {
                 onchange: function () { setValue(field.Name, box.checked ? 'true' : 'false'); } });
             onRedraw(field.Name, function () { box.checked = values[field.Name] === 'true'; });
             var where = STEP_TAB[field.Name];
+            var warning = (page.StepWarnings || {})[field.Name];
             var link = where.Id === 'Find'
                 ? h('a', { class: 'sr-link', href: FINDER_PAGE, text: where.Name + ' tab', onclick: leaveFor(FINDER_PAGE) })
                 : h('a', { class: 'sr-link', href: '#', text: where.Name + ' tab', onclick: function (e) { e.preventDefault(); showTab(where.Id); } });
@@ -201,7 +202,9 @@ define([], function () {
                 h('strong', { text: field.Label }),
                 h('br'),
                 h('span', { class: 'sr-muted', text: (STEP_NOTE[field.Name] || field.Description) + ' Settings: ' }),
-                link
+                link,
+                // Why the step won't do real work as things stand (Find subtitles has a Test mode of its own).
+                warning ? h('div', { class: 'sr-stepwarn', text: '⚠ ' + warning }) : null
             ])]);
         }
 
@@ -497,9 +500,10 @@ define([], function () {
                 showStatus(status, { Caption: 'Built-in subtitles', State: 'None', Text: 'Nothing checked yet. Tick "check the subtitles built into videos too", then use Scan run or Fix timing now.' });
                 return;
             }
-            var open = r.WouldFix + r.Off + r.Failed;
+            var open = r.WouldFix + r.Off + r.Failed + (r.CopyGone || 0);
             showStatus(status, { Caption: 'Built-in subtitles', State: open ? 'Warning' : 'Succeeded', Text:
-                r.Tracks + ' tracks in ' + r.Videos + ' videos: ' + r.Good + ' in sync, ' + r.Fixed + ' off and corrected, ' + r.Covered +
+                r.Tracks + ' tracks in ' + r.Videos + ' videos: ' + r.Good + ' in sync, ' + r.Fixed + ' off and corrected' +
+                (r.CopyGone ? ' (' + r.CopyGone + ' of those copies are gone)' : '') + ', ' + r.Covered +
                 ' off but a file in their language is in sync, ' + r.WouldFix + ' off and waiting for Fix timing now, ' + r.Off +
                 ' off in a way a shift can\'t fix (or left alone), ' + r.Failed + ' couldn\'t be checked, ' + r.Picture + ' picture tracks, ' +
                 r.TooFew + ' too short to measure.' });

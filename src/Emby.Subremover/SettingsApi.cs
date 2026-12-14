@@ -294,6 +294,9 @@ namespace Emby.Subremover
         public UpdateStatusDto UpdateStatus { get; set; }
         public string BackupCount { get; set; }
         public List<string> Logs { get; set; }
+
+        /// <summary>Why a step of the run (by its setting's name) won't do real work as things stand; shown on its line of the Run tab.</summary>
+        public Dictionary<string, string> StepWarnings { get; set; }
     }
 
     public class SaveResultDto
@@ -450,8 +453,18 @@ namespace Emby.Subremover
                 TimingStatus = TimingStatusDto.Current(plugin),
                 UpdateStatus = UpdateStatusDto.Current(plugin),
                 BackupCount = plugin.BackupCountText(),
-                Logs = SafeLogList()
+                Logs = SafeLogList(),
+                StepWarnings = StepWarnings(plugin)
             };
+        }
+
+        private static Dictionary<string, string> StepWarnings(Plugin plugin)
+        {
+            var warnings = new Dictionary<string, string>();
+            string find = null;
+            try { find = plugin.Finder?.StepNote(); } catch (Exception) { }
+            if (find != null) warnings[nameof(PluginOptions.RunFindSubtitles)] = find;
+            return warnings;
         }
 
         public object Post(SaveSettings request)
@@ -602,7 +615,7 @@ namespace Emby.Subremover
 
         public object Get(GetBuiltInTiming request) =>
             BuiltInTimingReport.Build(new BuiltInTimingStore(_configurations, _json).All(),
-                request.Show == "all" || request.Show == "off" ? request.Show : "problems");
+                request.Show == "all" || request.Show == "off" ? request.Show : "problems", System.IO.File.Exists);
 
         public object Get(GetFailures request)
         {
