@@ -35,3 +35,29 @@ public class QuickRunTests
         Assert.True(FindSubtitlesTask.QuickMayNeed("/m/a.mkv", null, English, Options, null, null));
     }
 }
+
+// A kept subtitle carries its video's own lines from the run log.
+public class CapturedLinesTests
+{
+    [Fact]
+    public void Only_the_lines_between_start_and_stop_are_collected()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "subtools-capture-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            using var log = new Emby.Subremover.Finder.RunLog(dir, "subfinder", new MediaBrowser.Model.Logging.NullLogger());
+            log.Info("before");
+            Assert.Null(log.Captured());
+            log.StartCapture();
+            log.Info("searching {0}", "Movie (2000)");
+            log.Info("kept");
+            var lines = log.Captured();
+            log.StopCapture();
+            log.Info("after");
+            Assert.Equal(2, lines.Count);
+            Assert.EndsWith("searching Movie (2000)", lines[0]);
+            Assert.Null(log.Captured());
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+}

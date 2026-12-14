@@ -16,7 +16,9 @@ namespace Emby.Subremover.Finder
                 "do nothing else, click \"Find subtitles now\" at the top of this tab (or \"Find subtitles only\" on the Run tab): " +
                 "it saves your settings and goes straight to the videos Emby lists without a subtitle in your languages (and those " +
                 "marked for a better one or on the Not found tab), without opening the folder of every other video on the share, " +
-                "and stops when today's downloads run out; Stop " +
+                "and stops when today's downloads run out. \"Rescan media\" only updates \"Still need a subtitle\": it looks in every " +
+                "video's folder for the subtitles it has (which takes a while on a network share) and searches or downloads nothing; " +
+                "the next \"Find subtitles now\" also does the videos it found. Stop " +
                 "ends it early. Every run keeps to the daily budget: it downloads only what's left of today's limit, shown under " +
                 "the buttons for each account. Its log is on the Logs tab under \"Find subtitles\"."),
             (SettingsTabId.Settings, "Which videos",

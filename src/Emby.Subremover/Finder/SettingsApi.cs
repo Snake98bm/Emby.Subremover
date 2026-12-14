@@ -93,6 +93,12 @@ namespace Emby.Subremover.Finder
         public bool Now { get; set; }
     }
 
+    [Route("/SubTools/Finder/Rescan", "POST", Summary = "Looks again at which videos need a subtitle, in every video's folder; downloads nothing", IsHidden = true)]
+    [Authenticated(Roles = "Admin")]
+    public class FinderStartRescan : IReturn<FinderStatusDto>
+    {
+    }
+
     [Route("/SubTools/Finder/Counts", "GET", Summary = "Videos still needing a subtitle, subtitles found, and errors, for the top of the page", IsHidden = true)]
     [Authenticated(Roles = "Admin")]
     public class FinderGetCounts : IReturn<FinderCountsDto>
@@ -194,6 +200,9 @@ namespace Emby.Subremover.Finder
         public bool Missing { get; set; }
         public string LogName { get; set; }
         public string LogUrl { get; set; }
+
+        /// <summary>The run log's lines about this video, kept with the subtitle (from 1.3.0-beta.6); null before.</summary>
+        public List<string> LogLines { get; set; }
     }
 
     public class FinderFailureListDto
@@ -313,6 +322,8 @@ namespace Emby.Subremover.Finder
 
         public object Get(FinderGetCounts request) => FinderModule.Counts();
 
+        public object Post(FinderStartRescan request) => FinderModule.StartRescan();
+
         public object Get(FinderGetRunStatus request) => new FinderRunStatusDto { Status = FinderModule.CurrentStatus(), Quota = FinderModule.QuotaStatus() };
 
         public async Task<object> Post(FinderTestSignIn request)
@@ -355,7 +366,8 @@ namespace Emby.Subremover.Finder
                     Shifted = e.Result == DownloadResults.Shifted,
                     Missing = missing.IsMissing(e.SavedPath),
                     LogName = e.LogFile,
-                    LogUrl = e.LogFile != null && logs.Contains(e.LogFile) ? FinderGetSubFinderLog.Link(e.LogFile, key, download: false) : null
+                    LogUrl = e.LogFile != null && logs.Contains(e.LogFile) ? FinderGetSubFinderLog.Link(e.LogFile, key, download: false) : null,
+                    LogLines = e.LogLines
                 }).ToList(),
                 // Set after the rows above were made: only then is it known whether the time ran out.
                 Note = missing.GaveUp ? "The media folders were slow to answer, so not every file was looked for." : null,

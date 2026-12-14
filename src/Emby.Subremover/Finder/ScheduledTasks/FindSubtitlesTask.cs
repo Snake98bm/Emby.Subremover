@@ -301,8 +301,10 @@ namespace Emby.Subremover.Finder.ScheduledTasks
             if (quick && retry == null && only == null)
             {
                 var before = videos.Count;
-                videos = videos.Where(v => QuickMayNeed(v.Path, v.Item is BaseItem ? VideoList.EmbyTracksOf(v) : null, languages, options,
-                    better?.Keys, state.Failures?.Keys)).ToList();
+                // With "Rescan media" done, the videos it found without one too (a subtitle Emby still lists but that is gone).
+                var rescanned = FinderModule.Instance?.RescannedNeeds();
+                videos = videos.Where(v => (rescanned != null && rescanned.Contains(v.Path)) ||
+                    QuickMayNeed(v.Path, v.Item is BaseItem ? VideoList.EmbyTracksOf(v) : null, languages, options, better?.Keys, state.Failures?.Keys)).ToList();
                 log.Info($"SubFinder: started by hand, so only the {videos.Count} of {before} videos that Emby lists without a " +
                          $"{string.Join("/", languages)} subtitle (or that are marked for a better one, or on the Not found tab) are looked at; " +
                          $"the other {before - videos.Count} already have one");

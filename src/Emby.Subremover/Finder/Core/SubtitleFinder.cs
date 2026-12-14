@@ -213,6 +213,8 @@ namespace Emby.Subremover.Finder.Core
 
                 Totals.Needed++;
                 (SpeechTrack Speech, string Problem)? speech = null;
+                // This video's lines, for the Found tab when a subtitle is kept.
+                (_log as RunLog)?.StartCapture();
                 _stopVideo = false;
                 _asked = false;
                 foreach (var language in languages)
@@ -222,6 +224,7 @@ namespace Emby.Subremover.Finder.Core
                     // A download was spent and couldn't be saved: the next language would cost another and end the same way.
                     if (_stopVideo) break;
                 }
+                (_log as RunLog)?.StopCapture();
                 if (_endRun != null)
                 {
                     Totals.Stopped = _endRun;
@@ -683,6 +686,7 @@ namespace Emby.Subremover.Finder.Core
                     SavedPath = savedPath,
                     VideoStamp = stamp,
                     LogFile = _logFile,
+                    LogLines = DownloadResults.IsSuccess(result) ? (_log as RunLog)?.Captured() : null,
                     Counted = counted
                 });
             }
