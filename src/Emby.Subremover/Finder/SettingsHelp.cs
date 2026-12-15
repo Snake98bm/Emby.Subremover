@@ -37,9 +37,16 @@ namespace Emby.Subremover.Finder
                 "videos; the next run carries on with the ones after them, because a video with nothing on offer isn't asked about " +
                 "again for a while (Not found tab)."),
 
+            (SettingsTabId.Account, "Order the sources are tried in",
+                "There are four places subtitles can come from, each with a daily allowance of its own: SubFinder's own OpenSubtitles " +
+                "account, SubDL, SubSource and Emby's subtitle downloaders. Each can be switched on and off below, and the arrows set " +
+                "the order they're tried in. For each video the first source that is on and has downloads left is asked; when it " +
+                "offers nothing usable, or every download it offers fails the checks, the next one is asked. When one runs out of " +
+                "downloads the next takes over, in the middle of a run if need be. Every download goes through the same checks " +
+                "(language, length, timing) whichever source it came from, and the run log says which source each one came from."),
             (SettingsTabId.Account, "Use an OpenSubtitles account of its own",
-                "With this on, SubFinder talks to OpenSubtitles itself, with the account below, and uses that account's downloads " +
-                "first. When they're gone it carries on with Emby's subtitle search, in the middle of a run if need be. The daily limit " +
+                "With this on, SubFinder talks to OpenSubtitles itself, with the account below. Its downloads are used in the " +
+                "place the order above gives it. The daily limit " +
                 "belongs to the account, so use an account other than the one Emby signs in with; the same account on both sides would " +
                 "share one limit. Check OpenSubtitles' terms about having a second account."),
             (SettingsTabId.Account, "API key, username and password",
@@ -51,10 +58,39 @@ namespace Emby.Subremover.Finder
                 "'saved' instead. Leave a box empty to keep what's saved."),
             (SettingsTabId.Account, "Test sign-in",
                 "Saves the settings, signs in and shows how many downloads the account has left today and when they reset. Uses no download."),
-            (SettingsTabId.Account, "Fall back to Emby's subtitle search",
+            (SettingsTabId.Account, "Use SubDL",
+                "SubDL (subdl.com) is a large subtitle site with a free API. Make a free account there, open its API page and copy " +
+                "the key into the box. A free key may search 2,000 times a day; downloads have a limit of their own, which subdl.com " +
+                "shows on the account's page (a free key showed 50 a day in December 2026). SubDL doesn't say from the API how many are " +
+                "left, so SubFinder counts its own downloads from midnight UTC and stops at the daily number you set. SubDL has no " +
+                "hash matches: its subtitles are found by the video's IMDb or TMDb id and chosen by release name, and the timing " +
+                "check makes sure they fit. A zip with a season's episodes gives the file named for the episode."),
+            (SettingsTabId.Account, "SubDL API key",
+                "Saved in SubFinder.json on this server, never written to a log and never sent back to this page. Leave the box " +
+                "empty to keep what's saved; \"Forget the saved key\" clears it."),
+            (SettingsTabId.Account, "SubDL downloads a day",
+                "SubFinder stops using SubDL for the day after this many downloads, counted from midnight UTC. Set it to what your " +
+                "SubDL account allows. 0 means no limit of SubFinder's own; SubDL's refusal then ends its part of the run."),
+            (SettingsTabId.Account, "Use SubSource",
+                "SubSource (subsource.net) is another large subtitle site with a free API. Make a free account there, open " +
+                "Dashboard, API and copy the key into the box. A free key may make 60 requests a minute, 1,800 an hour and 7,200 a " +
+                "day; a video takes two to four to search and one to download, and SubFinder keeps a second between them. Its " +
+                "subtitles are found by IMDb id (a show's, with the season) and chosen by release name, then checked like any other."),
+            (SettingsTabId.Account, "SubSource API key",
+                "Saved in SubFinder.json on this server, never written to a log and never sent back to this page. Leave the box " +
+                "empty to keep what's saved; \"Forget the saved key\" clears it."),
+            (SettingsTabId.Account, "SubSource downloads a day",
+                "SubFinder stops using SubSource for the day after this many downloads, counted from midnight UTC, which keeps " +
+                "searches for the rest of the day well inside the key's requests. 0 means no limit of SubFinder's own."),
+            (SettingsTabId.Account, "Test key",
+                "Saves the settings and makes one search with the key (Fight Club, by its IMDb id) to show that it works. It uses " +
+                "one of the day's requests and no download. For SubSource it also shows the request limits the site sends back."),
+            (SettingsTabId.Account, "Use Emby's subtitle downloaders",
                 "Emby's subtitle search uses the downloaders installed in Emby (Open Subtitles and any others) with the logins Emby has. " +
-                "Emby doesn't say how many downloads are left, so SubFinder counts its own, adds SubRemover's and AudioRemover's hash " +
-                "downloads, and stops at the provider's first refusal. Turn this off to use only the own account."),
+                "Emby doesn't say how many downloads are left, so SubFinder counts its own OpenSubtitles downloads, adds SubRemover's " +
+                "and AudioRemover's hash downloads, and stops at the provider's first refusal. Downloads from Emby's other downloaders " +
+                "don't count against that limit. While SubDL or SubSource is on here, an Emby downloader for the same site is left " +
+                "out, so the same subtitle isn't offered twice."),
 
             (SettingsTabId.Matching, "Languages to find",
                 "A video gets a search when it has no text subtitle, inside the video or as a file next to it, in a ticked language. " +

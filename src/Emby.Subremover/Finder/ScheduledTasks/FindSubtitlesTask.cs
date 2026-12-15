@@ -233,7 +233,7 @@ namespace Emby.Subremover.Finder.ScheduledTasks
             {
                 if (!options.OwnAccountReady)
                 {
-                    log.Warn("SubFinder: the own OpenSubtitles account is switched on but its API key, username or password is missing (Account tab); not used");
+                    log.Warn("SubFinder: the own OpenSubtitles account is switched on but its API key, username or password is missing (Accounts tab); not used");
                     state.OwnQuota = new QuotaSnapshot { CheckedUtc = nowUtc, Problem = "the API key, username or password is missing" };
                 }
                 else
@@ -267,16 +267,28 @@ namespace Emby.Subremover.Finder.ScheduledTasks
                 var left = Budget.ForEmby(options.EmbyDailyLimit, options.EmbyLeaveUnused, usedHere, usedElsewhere);
                 log.Info($"Emby's account: daily limit {(options.EmbyDailyLimit <= 0 ? "none" : options.EmbyDailyLimit.ToString())}; since midnight UTC SubFinder used {usedHere} " +
                          $"and SubRemover/AudioRemover {usedElsewhere}; {options.EmbyLeaveUnused} left unused on purpose. This run may use {Show(left)}.");
-                sources.Add(new SourceBudget(new EmbySubtitleSource(_subtitles, log), left));
+                // SubTools' own SubDL and SubSource sources take the place of Emby downloaders of the same sites.
+                var skip = new List<string>();
+                if (options.SubDlReady) skip.Add("subdl");
+                if (options.SubSourceReady) skip.Add("subsource");
+                sources.Add(new SourceBudget(new EmbySubtitleSource(_subtitles, log, skip), left));
             }
+            AddKeySource(options.UseSubDl, options.SubDlApiKey, Accounts.SubDl, options.SubDlDailyLimit,
+                () => new SubDlSource(options.SubDlApiKey, FinderModule.UserAgent, log), sources, record, dayStart, log);
+            AddKeySource(options.UseSubSource, options.SubSourceApiKey, Accounts.SubSource, options.SubSourceDailyLimit,
+                () => new SubSourceSource(options.SubSourceApiKey, FinderModule.UserAgent, log), sources, record, dayStart, log);
             if (sources.Count == 0)
                 return new RunSummary
                 {
                     Problem = ownProblem != null
-                        ? $"the own OpenSubtitles account couldn't be used ({ownProblem.TrimEnd('.', ' ')}) and Emby's subtitle search is off (Account tab)"
-                        : "there's no account to download with: set up the own account or turn on Emby's subtitle search (Account tab)",
+                        ? $"the own OpenSubtitles account couldn't be used ({ownProblem.TrimEnd('.', ' ')}) and no other source is on (Accounts tab)"
+                        : "there's no source to download with: turn one on and set it up (Accounts tab)",
                     TestMode = options.TestMode
                 };
+            // In the order on the Accounts tab.
+            var order = Accounts.Order(options.SourceOrder);
+            sources = sources.OrderBy(b => order.IndexOf(b.Source.Account)).ToList();
+            log.Info("SubFinder: sources in order: " + string.Join(", ", sources.Select(b => Accounts.Label(b.Source.Account))));
 
             // ---- the videos, in the chosen order
             var videos = VideoList.Find(_libraryManager, options, retry ?? only, log);
@@ -420,6 +432,23 @@ namespace Emby.Subremover.Finder.ScheduledTasks
                 log.Warn($"SubFinder: SubTools' list of subtitles that are off can't be read ({ex.Message}); they aren't looked for again this run");
                 return null;
             }
+        }
+
+        /// <summary>SubDL or SubSource, when it's on and has its key, with what's left of its own daily cap.</summary>
+        private static void AddKeySource(bool on, string key, string account, int dailyLimit, Func<ISubtitleSource> make,
+            List<SourceBudget> sources, DownloadRecord record, DateTime dayStart, RunLog log)
+        {
+            if (!on) return;
+            var label = Accounts.Label(account);
+            if (string.IsNullOrWhiteSpace(key))
+            {
+                log.Warn($"SubFinder: {label} is switched on but has no API key (Accounts tab); not used");
+                return;
+            }
+            var used = record.CountSince(account, dayStart);
+            var left = Budget.ForCap(dailyLimit, used);
+            log.Info($"{label}: {used} downloaded since midnight UTC; daily cap {(dailyLimit <= 0 ? "none" : dailyLimit.ToString())}. This run may use {Show(left)}.");
+            sources.Add(new SourceBudget(make(), left));
         }
 
         private EventLog FailureLogFile() => new EventLog(_logDirectory, EventLog.FailuresName);

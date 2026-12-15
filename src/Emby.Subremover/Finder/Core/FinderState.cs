@@ -92,6 +92,8 @@ namespace Emby.Subremover.Finder.Core
         public int NotThere { get; set; }
         public int OwnUsed { get; set; }
         public int EmbyUsed { get; set; }
+        public int SubDlUsed { get; set; }
+        public int SubSourceUsed { get; set; }
 
         /// <summary>Why the run ended before the last video: "the day's downloads are used up"...</summary>
         public string Stopped { get; set; }

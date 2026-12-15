@@ -26,12 +26,31 @@ namespace Emby.Subremover.Finder
         private readonly ISubtitleManager _subtitles;
         private readonly ILogger _log;
         private bool? _hasProvider;
+        private readonly string[] _skipProviders;
 
-        public EmbySubtitleSource(ISubtitleManager subtitles, ILogger log)
+        /// <param name="skipProviders">
+        /// Words of downloader names to leave out (case and spaces aside): "subdl" while SubTools' own SubDL source is on,
+        /// so the same subtitle isn't offered twice.
+        /// </param>
+        public EmbySubtitleSource(ISubtitleManager subtitles, ILogger log, IEnumerable<string> skipProviders = null)
         {
             _subtitles = subtitles;
             _log = log;
+            _skipProviders = (skipProviders ?? Enumerable.Empty<string>()).Where(w => !string.IsNullOrWhiteSpace(w)).Select(Squash).ToArray();
         }
+
+        private static string Squash(string name) => new string((name ?? "").Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
+
+        /// <summary>Whether a downloader of this name is left out.</summary>
+        internal bool Skips(string providerName)
+        {
+            var squashed = Squash(providerName);
+            return squashed.Length > 0 && _skipProviders.Any(w => squashed.Contains(w));
+        }
+
+        /// <summary>Only Emby's OpenSubtitles downloads come off Emby's daily count (OpenSubtitles' 20 a day).</summary>
+        internal static bool IsOpenSubtitles(string providerName) =>
+            string.IsNullOrEmpty(providerName) || Squash(providerName).Contains("opensubtitles");
 
         public string Account => Accounts.Emby;
 
@@ -49,7 +68,7 @@ namespace Emby.Subremover.Finder
             // Not "perfect matches only": everything on offer, with the hash matches marked.
             var found = await _subtitles.SearchSubtitles(item, language, false, false, null, ct).ConfigureAwait(false)
                         ?? Array.Empty<MediaBrowser.Model.Providers.RemoteSubtitleInfo>();
-            return found.Where(r => r.ProviderName != OcrProviderName && !string.IsNullOrEmpty(r.Id)).Select(r => new Candidate
+            return found.Where(r => r.ProviderName != OcrProviderName && !string.IsNullOrEmpty(r.Id) && !Skips(r.ProviderName)).Select(r => new Candidate
             {
                 Account = Accounts.Emby,
                 Provider = r.ProviderName ?? "Emby",
@@ -64,7 +83,8 @@ namespace Emby.Subremover.Finder
                 MachineTranslated = LooksMachineTranslated(r.Comment) || LooksMachineTranslated(r.Name),
                 Downloads = r.DownloadCount ?? 0,
                 Rating = r.CommunityRating ?? 0,
-                Format = r.Format
+                Format = r.Format,
+                CountsTowardsLimit = IsOpenSubtitles(r.ProviderName)
             }).ToList();
         }
 

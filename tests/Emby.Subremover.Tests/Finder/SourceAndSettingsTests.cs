@@ -299,7 +299,7 @@ public class SettingsTests
             Assert.NotEqual(name, field.Label);
         }
         Assert.Equal(SettingsLayout.FieldNames.Count(), SettingsLayout.FieldNames.Distinct().Count());
-        Assert.Equal(new[] { "Settings", "Account", "Matching", "Order and quota", "Found", "Not found" }, SettingsLayout.Page().Select(t => t.Name));
+        Assert.Equal(new[] { "Settings", "Accounts", "Matching", "Order and quota", "Found", "Not found" }, SettingsLayout.Page().Select(t => t.Name));
         // Runs start on SubTools' Run tab, and logs are on its Logs tab: no tab here repeats a SubTools tab's name.
         Assert.Empty(SettingsLayout.Page().Select(t => t.Name).Intersect(Emby.Subremover.SettingsLayout.Page().Select(t => t.Name)));
     }

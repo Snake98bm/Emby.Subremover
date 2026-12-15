@@ -224,7 +224,7 @@ namespace Emby.Subremover.Finder
         {
             if (Blocked() != null) return null;
             var options = Options;
-            if (!options.WantedLanguageList().Any() || (!options.UseEmbyAccount && !options.OwnAccountReady)) return null;
+            if (!options.WantedLanguageList().Any() || (!options.AnySourceReady)) return null;
             FinderStateFile state = null;
             try { state = StateStore.Load(); }
             catch (Exception) { }
@@ -249,8 +249,8 @@ namespace Emby.Subremover.Finder
         {
             if (!options.WantedLanguageList().Any())
                 return "Not set up yet: choose the languages to find on the Find subtitles tab (Matching). Until then this step is skipped.";
-            if (!options.UseEmbyAccount && !options.OwnAccountReady)
-                return "Not set up yet: there's no account to download with (Find subtitles tab, Account). Until then this step finds nothing.";
+            if (!options.AnySourceReady)
+                return "Not set up yet: there's no source to download with (Find subtitles tab, Accounts). Until then this step finds nothing.";
             return null;
         }
 
@@ -309,8 +309,8 @@ namespace Emby.Subremover.Finder
                 {
                     var used = record.CountSince(Accounts.Own, dayStart);
                     var q = state.OwnQuota;
-                    if (!options.OwnAccountReady) { lines.Add("Own account: not set up yet (Account tab)."); warn = true; }
-                    else if (q == null) lines.Add($"Own account: {used} used today by SubFinder; not asked yet what's left (Test sign-in on the Account tab asks).");
+                    if (!options.OwnAccountReady) { lines.Add("Own account: not set up yet (Accounts tab)."); warn = true; }
+                    else if (q == null) lines.Add($"Own account: {used} used today by SubFinder; not asked yet what's left (Test sign-in on the Accounts tab asks).");
                     else if (q.Problem != null) { lines.Add($"Own account: couldn't be used at {When(q.CheckedUtc)}: {q.Problem}"); warn = true; }
                     else
                         lines.Add($"Own account: {used} used today by SubFinder; " +
@@ -332,6 +332,9 @@ namespace Emby.Subremover.Finder
                 }
                 else lines.Add("Emby's account: off.");
 
+                lines.Add(KeySourceLine("SubDL", options.UseSubDl, options.SubDlApiKey, options.SubDlDailyLimit, record.CountSince(Accounts.SubDl, dayStart), ref warn));
+                lines.Add(KeySourceLine("SubSource", options.UseSubSource, options.SubSourceApiKey, options.SubSourceDailyLimit, record.CountSince(Accounts.SubSource, dayStart), ref warn));
+
                 if (RunSchedule.StepKeepsGoing(now, state.LastStepUtc))
                     lines.Add("Next run: with the next SubTools run (Run tab), as its first step.");
                 else if (options.AutoStart)
@@ -349,7 +352,57 @@ namespace Emby.Subremover.Finder
             }
         }
 
-        // ---- Account tab
+        private static string KeySourceLine(string label, bool on, string key, int dailyLimit, int used, ref bool warn)
+        {
+            if (!on) return label + ": off.";
+            if (string.IsNullOrWhiteSpace(key)) { warn = true; return label + ": no API key yet (Accounts tab)."; }
+            return $"{label}: {used} used today" + (dailyLimit > 0 ? $" of the {dailyLimit} it may use; {Math.Max(0, dailyLimit - used)} left" : "; no daily cap set") + "; counted from 00:00 UTC.";
+        }
+
+        // ---- Accounts tab
+
+        /// <summary>The Test key button of SubDL or SubSource: one search, no download.</summary>
+        internal async Task<FinderStatusDto> TestKey(string source, CancellationToken ct)
+        {
+            var options = Options;
+            var isSubDl = string.Equals(source, Accounts.SubDl, StringComparison.OrdinalIgnoreCase);
+            if (!isSubDl && !string.Equals(source, Accounts.SubSource, StringComparison.OrdinalIgnoreCase))
+                return Status("Key", "Unknown source: " + source, "Failed");
+            var label = isSubDl ? "SubDL" : "SubSource";
+            var key = isSubDl ? options.SubDlApiKey : options.SubSourceApiKey;
+            if (string.IsNullOrWhiteSpace(key)) return Status(label, "Paste the API key first, then click Test key again.", "Warning");
+            var log = _applicationHost.Resolve<ILogManager>().GetLogger(Name);
+            try
+            {
+                var text = isSubDl
+                    ? await new SubDlSource(key, UserAgent, log).Test(ct).ConfigureAwait(false)
+                    : await new SubSourceSource(key, UserAgent, log).Test(ct).ConfigureAwait(false);
+                var used = Record.CountSince(isSubDl ? Accounts.SubDl : Accounts.SubSource, RunSchedule.LastMidnightUtc(DateTime.UtcNow));
+                var cap = isSubDl ? options.SubDlDailyLimit : options.SubSourceDailyLimit;
+                var on = isSubDl ? options.UseSubDl : options.UseSubSource;
+                return Status(label, text + $" SubFinder has downloaded {used} with it today" + (cap > 0 ? $" of the {cap} it may." : ".") +
+                                     (on ? "" : " It's switched off, so runs don't use it yet."), "Succeeded");
+            }
+            catch (OperationCanceledException)
+            {
+                return Status(label, $"{label} gave no answer in time. Try again in a minute.", "Failed");
+            }
+            catch (Exception ex)
+            {
+                return Status(label, "The test failed: " + ex.Message, "Failed");
+            }
+        }
+
+        /// <summary>Forgets the saved SubDL or SubSource key.</summary>
+        internal FinderStatusDto ForgetKey(string source)
+        {
+            var options = OptionsForEditing();
+            if (string.Equals(source, Accounts.SubDl, StringComparison.OrdinalIgnoreCase)) options.SubDlApiKey = string.Empty;
+            else if (string.Equals(source, Accounts.SubSource, StringComparison.OrdinalIgnoreCase)) options.SubSourceApiKey = string.Empty;
+            else return Status("Key", "Unknown source: " + source, "Failed");
+            Save(options);
+            return Status(Accounts.Label(source), "The saved API key is forgotten.", "Succeeded");
+        }
 
         /// <summary>Signs in to the own account and asks what's left. Uses no download.</summary>
         internal async Task<FinderStatusDto> TestSignIn(CancellationToken ct)

@@ -74,7 +74,10 @@ public class OneListTests
         // Its Test mode is a tick box on the Run tab, shown on the step's own line: no warning for it.
         Assert.Null(FinderModule.StepNote(new FinderPluginOptions { WantedLanguages = "eng", UseEmbyAccount = true }));
         Assert.Contains("languages", FinderModule.StepNote(new FinderPluginOptions { WantedLanguages = "", UseEmbyAccount = true, TestMode = false }));
-        Assert.Contains("no account", FinderModule.StepNote(new FinderPluginOptions { WantedLanguages = "eng", UseEmbyAccount = false, UseOwnAccount = false, TestMode = false }));
+        Assert.Contains("no source", FinderModule.StepNote(new FinderPluginOptions { WantedLanguages = "eng", UseEmbyAccount = false, UseOwnAccount = false, TestMode = false }));
+        // SubDL or SubSource with a key is a source too; switched on without one isn't.
+        Assert.Null(FinderModule.StepNote(new FinderPluginOptions { WantedLanguages = "eng", UseEmbyAccount = false, UseSubDl = true, SubDlApiKey = "k" }));
+        Assert.Contains("no source", FinderModule.StepNote(new FinderPluginOptions { WantedLanguages = "eng", UseEmbyAccount = false, UseSubSource = true, SubSourceApiKey = "" }));
     }
 
     // ---- three Test modes on the Run tab, each for its own steps
