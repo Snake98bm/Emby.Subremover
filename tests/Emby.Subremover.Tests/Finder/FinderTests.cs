@@ -870,6 +870,30 @@ public sealed class SubtitleFinderTests : IDisposable
     }
 
     [Fact]
+    public async Task A_run_stops_after_its_downloads_per_run_even_with_downloads_left()
+    {
+        var videos = Enumerable.Range(1, 5).Select(i => Video("Film" + i)).ToList();
+        foreach (var v in videos) _own.Offer(v.Path, "own-" + v.Name, v.Name + ".2020.1080p.BluRay.x264-GRP", srt: _good);
+        var (finder, budgets) = await Run(videos, own: 20, ownOnly: true, settings: new FinderSettings { DownloadsPerRun = 3 });
+
+        Assert.Equal(3, finder.Totals.Kept);
+        Assert.Equal(17, budgets[0].Left);
+        Assert.Contains("the most for one run", finder.Totals.Stopped);
+        Assert.Equal(3, _own.Searched.Count);
+    }
+
+    [Fact]
+    public async Task No_downloads_per_run_limit_uses_what_the_sources_have()
+    {
+        var videos = Enumerable.Range(1, 5).Select(i => Video("Film" + i)).ToList();
+        foreach (var v in videos) _own.Offer(v.Path, "own-" + v.Name, v.Name + ".2020.1080p.BluRay.x264-GRP", srt: _good);
+        var (finder, _) = await Run(videos, own: 20, ownOnly: true, settings: new FinderSettings { DownloadsPerRun = 0 });
+
+        Assert.Equal(5, finder.Totals.Kept);
+        Assert.Null(finder.Totals.Stopped);
+    }
+
+    [Fact]
     public async Task A_video_that_was_not_asked_about_does_not_count_towards_the_most_for_one_run()
     {
         var videos = Enumerable.Range(1, 4).Select(i => Video("Film" + i)).ToList();

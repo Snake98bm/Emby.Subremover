@@ -29,7 +29,22 @@ namespace Emby.Subremover.Finder
 
         public override string EditorDescription => PageDescription;
 
-        public int OptionsVersion { get; set; } = 1;
+        /// <summary>2 (1.4.0-beta.2): the download limits' new defaults (SubDL 100, SubSource 300, Emby keeps 5 unused) replace the old ones.</summary>
+        public int OptionsVersion { get; set; } = 2;
+
+        /// <summary>
+        /// Settings saved before version 2 that still have the old defaults get the new ones: SubDL 50 → 100 (its free
+        /// downloads have a limit per internet address, not the key's 50), SubSource 200 → 300, Emby's account keeps 5 unused.
+        /// A number someone chose stays.
+        /// </summary>
+        public static void Upgrade(FinderPluginOptions o)
+        {
+            if (o == null || o.OptionsVersion >= 2) return;
+            if (o.SubDlDailyLimit == 50) o.SubDlDailyLimit = 100;
+            if (o.SubSourceDailyLimit == 200) o.SubSourceDailyLimit = 300;
+            if (o.EmbyLeaveUnused == 0) o.EmbyLeaveUnused = 5;
+            o.OptionsVersion = 2;
+        }
 
         // ---- Run
 
@@ -57,6 +72,12 @@ namespace Emby.Subremover.Finder
         [MinValue(0)]
         [MaxValue(100000)]
         public int SearchesPerRun { get; set; } = 200;
+
+        [DisplayName("Downloads per run")]
+        [Description("A run stops after this many downloads from all sources together, even with downloads left: every download is checked against the video's speech, which takes a while, so this keeps a run's length in hand. What's left of the day's downloads is used by the next run. 0 = no limit.")]
+        [MinValue(0)]
+        [MaxValue(100000)]
+        public int DownloadsPerRun { get; set; } = 100;
 
         /// <summary>SubTools' own "Keep run logs for (days)" (Logs tab), as <see cref="Libraries"/>.</summary>
         public int KeepLogDays { get; set; } = 30;
@@ -113,11 +134,11 @@ namespace Emby.Subremover.Finder
         public string SubDlApiKey { get; set; } = string.Empty;
 
         [DisplayName("SubDL downloads a day")]
-        [Description("SubFinder stops using SubDL for the day after this many downloads (counted from midnight UTC). A free key shows 50. 0 = no limit.")]
+        [Description("SubFinder stops using SubDL for the day after this many downloads (counted from midnight UTC). SubDL itself allows 300 a day per internet address; 100 leaves room for anything else in the house. 0 = no limit of SubFinder's own.")]
         [VisibleCondition(nameof(UseSubDl), SimpleCondition.IsTrue)]
         [MinValue(0)]
         [MaxValue(10000)]
-        public int SubDlDailyLimit { get; set; } = 50;
+        public int SubDlDailyLimit { get; set; } = 100;
 
         [DisplayName("Use SubSource")]
         [Description("Searches and downloads at subsource.net with your own free API key.")]
@@ -130,11 +151,11 @@ namespace Emby.Subremover.Finder
         public string SubSourceApiKey { get; set; } = string.Empty;
 
         [DisplayName("SubSource downloads a day")]
-        [Description("SubFinder stops using SubSource for the day after this many downloads. A free key may make 7,200 requests a day, searches included. 0 = no limit of SubFinder's own.")]
+        [Description("SubFinder stops using SubSource for the day after this many downloads (counted from midnight UTC). SubSource has no download limit of its own, only 7,200 requests a day (searches included); SubFinder also stops when fewer than 200 of those are left. 0 = no limit of SubFinder's own.")]
         [VisibleCondition(nameof(UseSubSource), SimpleCondition.IsTrue)]
         [MinValue(0)]
         [MaxValue(10000)]
-        public int SubSourceDailyLimit { get; set; } = 200;
+        public int SubSourceDailyLimit { get; set; } = 300;
 
         // ---- Matching
 
@@ -214,7 +235,7 @@ namespace Emby.Subremover.Finder
         [Description("Kept back for subtitles you search for by hand in Emby.")]
         [MinValue(0)]
         [MaxValue(10000)]
-        public int EmbyLeaveUnused { get; set; }
+        public int EmbyLeaveUnused { get; set; } = 5;
 
         [DisplayName("Start this many minutes before the limit resets")]
         [Description("The limit resets at midnight UTC. 60 = the run starts at 23:00 UTC.")]

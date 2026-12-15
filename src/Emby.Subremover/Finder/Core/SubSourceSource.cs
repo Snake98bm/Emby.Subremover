@@ -184,7 +184,23 @@ namespace Emby.Subremover.Finder.Core
                 throw new SourceUnavailableException($"SubSource turned the API key down ({reply.Describe()})");
             if (!reply.Ok) throw new IOException($"the SubSource download failed ({reply.Describe()})");
             var bytes = ZipSubtitles.Pick(reply.Bytes, video.Season, video.Episode, video.IsEpisode);
-            return new Downloaded { Bytes = bytes };
+            return new Downloaded { Bytes = bytes, Quota = DayQuota(reply) };
+        }
+
+        /// <summary>Requests a day kept back: below this many left, no more downloads today (searches need them too).</summary>
+        public const int KeepRequests = 200;
+
+        /// <summary>
+        /// SubSource only limits requests (X-RateLimit-Remaining-Day, 7,200 a day on a free key), not downloads. With fewer
+        /// than <see cref="KeepRequests"/> left, no download is left for the day; otherwise it says nothing (null).
+        /// </summary>
+        internal static QuotaInfo DayQuota(WebReply reply)
+        {
+            if (reply?.Headers == null || !reply.Headers.TryGetValue("X-RateLimit-Remaining-Day", out var text)) return null;
+            if (!int.TryParse((text ?? "").Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var left)) return null;
+            int? allowed = null;
+            if (reply.Headers.TryGetValue("X-RateLimit-Limit-Day", out var all) && int.TryParse((all ?? "").Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var a)) allowed = a;
+            return left < KeepRequests ? new QuotaInfo { Remaining = 0, Allowed = allowed } : null;
         }
 
         /// <summary>For the Test key button: one title search, and what SubSource's limit headers say is left.</summary>

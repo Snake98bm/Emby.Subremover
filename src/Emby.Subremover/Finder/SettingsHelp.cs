@@ -36,6 +36,12 @@ namespace Emby.Subremover.Finder
                 "Searching costs nothing, but providers turn away programs that ask too much. A run stops after asking about this many " +
                 "videos; the next run carries on with the ones after them, because a video with nothing on offer isn't asked about " +
                 "again for a while (Not found tab)."),
+            (SettingsTabId.Settings, "Downloads per run",
+                "A run stops after this many downloads from all sources together, even when the sources have more left for the day. " +
+                "Every download is checked against the video's speech, which means reading its audio (a minute or two a video), so " +
+                "with accounts that allow hundreds a day this keeps one run from taking all afternoon. What a run doesn't use stays for " +
+                "the next run that day (and for the run that starts by itself shortly before the reset). Retry now on the Not found tab " +
+                "isn't held to it. 0 = no limit: the run goes on until every source's daily allowance or the list of videos runs out."),
 
             (SettingsTabId.Account, "Order the sources are tried in",
                 "There are four places subtitles can come from, each with a daily allowance of its own: SubFinder's own OpenSubtitles " +
@@ -44,6 +50,22 @@ namespace Emby.Subremover.Finder
                 "offers nothing usable, or every download it offers fails the checks, the next one is asked. When one runs out of " +
                 "downloads the next takes over, in the middle of a run if need be. Every download goes through the same checks " +
                 "(language, length, timing) whichever source it came from, and the run log says which source each one came from."),
+            (SettingsTabId.Account, "How the download limits work",
+                "Each source has a daily allowance, and every run works out how many downloads it may make from each before it starts: " +
+                "OpenSubtitles (its own account): what OpenSubtitles says is left today. The site knows the account's type (about 20 " +
+                "a day free, up to 1,000 VIP) and its reset time, so nothing needs setting; \"Downloads a day\" is only used when the " +
+                "site doesn't say. " +
+                "SubDL: its daily number below, less what SubFinder downloaded since midnight UTC. Free keys download without the key, " +
+                "so SubDL counts those per internet address (300 a day); the key's own 50 isn't touched. " +
+                "SubSource: its daily number below, less what SubFinder downloaded since midnight UTC. SubSource limits requests, not " +
+                "downloads (7,200 a day); SubFinder also stops using it once fewer than 200 requests are left. " +
+                "Emby's downloaders: Emby can't say what's left, so its daily limit less every OpenSubtitles download made through " +
+                "Emby by SubTools today, less the number kept unused for your own searches. " +
+                "On top of that, \"Downloads per run\" (Settings tab) caps a run across all sources, and \"Downloads to try per " +
+                "video\" (Matching tab) caps one video. Whatever a site says wins: a source that answers \"used up\" or \"too " +
+                "many\" is not asked again in that run. Example: SubDL at 100 a day, 30 used this morning, Downloads per run 100: " +
+                "the afternoon run may use up to 70 from SubDL, and stops at 100 in all if the other sources fill the rest. " +
+                "\"Today's downloads\" on the Settings tab shows each source's count and what's left."),
             (SettingsTabId.Account, "Use an OpenSubtitles account of its own",
                 "With this on, SubFinder talks to OpenSubtitles itself, with the account below. Its downloads are used in the " +
                 "place the order above gives it. The daily limit " +
@@ -60,17 +82,18 @@ namespace Emby.Subremover.Finder
                 "Saves the settings, signs in and shows how many downloads the account has left today and when they reset. Uses no download."),
             (SettingsTabId.Account, "Use SubDL",
                 "SubDL (subdl.com) is a large subtitle site with a free API. Make a free account there, open its API page and copy " +
-                "the key into the box. A free key may search 2,000 times a day; downloads have a limit of their own, which subdl.com " +
-                "shows on the account's page (a free key showed 50 a day in December 2026). SubDL doesn't say from the API how many are " +
-                "left, so SubFinder counts its own downloads from midnight UTC and stops at the daily number you set. SubDL has no " +
+                "the key into the box. A free key may search 2,000 times a day. Free keys download without the key, as SubDL's API " +
+                "page says, and those downloads are limited per internet address (300 a day), not by the key's own 50, and SubDL " +
+                "doesn't report them. So SubFinder counts its own downloads from midnight UTC and stops at the daily number you set. SubDL has no " +
                 "hash matches: its subtitles are found by the video's IMDb or TMDb id and chosen by release name, and the timing " +
                 "check makes sure they fit. A zip with a season's episodes gives the file named for the episode."),
             (SettingsTabId.Account, "SubDL API key",
                 "Saved in SubFinder.json on this server, never written to a log and never sent back to this page. Leave the box " +
                 "empty to keep what's saved; \"Forget the saved key\" clears it."),
             (SettingsTabId.Account, "SubDL downloads a day",
-                "SubFinder stops using SubDL for the day after this many downloads, counted from midnight UTC. Set it to what your " +
-                "SubDL account allows. 0 means no limit of SubFinder's own; SubDL's refusal then ends its part of the run."),
+                "SubFinder stops using SubDL for the day after this many downloads, counted from midnight UTC (4 PM in California). " +
+                "The default 100 is a third of SubDL's 300 a day per internet address, which leaves room for anything else in the house " +
+                "that uses SubDL. 0 means no limit of SubFinder's own; SubDL's refusal then ends its part of the run."),
             (SettingsTabId.Account, "Use SubSource",
                 "SubSource (subsource.net) is another large subtitle site with a free API. Make a free account there, open " +
                 "Dashboard, API and copy the key into the box. A free key may make 60 requests a minute, 1,800 an hour and 7,200 a " +
@@ -80,8 +103,10 @@ namespace Emby.Subremover.Finder
                 "Saved in SubFinder.json on this server, never written to a log and never sent back to this page. Leave the box " +
                 "empty to keep what's saved; \"Forget the saved key\" clears it."),
             (SettingsTabId.Account, "SubSource downloads a day",
-                "SubFinder stops using SubSource for the day after this many downloads, counted from midnight UTC, which keeps " +
-                "searches for the rest of the day well inside the key's requests. 0 means no limit of SubFinder's own."),
+                "SubFinder stops using SubSource for the day after this many downloads, counted from midnight UTC. SubSource has no " +
+                "download limit, only requests (7,200 a day on a free key; a video takes about five with its download), so the default " +
+                "300 keeps well inside them and leaves the site alone. SubFinder also stops using it for the day once fewer than 200 " +
+                "requests are left, whatever this says. 0 means no limit of SubFinder's own."),
             (SettingsTabId.Account, "Test key",
                 "Saves the settings and makes one search with the key (Fight Club, by its IMDb id) to show that it works. It uses " +
                 "one of the day's requests and no download. For SubSource it also shows the request limits the site sends back."),

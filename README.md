@@ -46,6 +46,19 @@ Every step looks at the same videos: the libraries ticked on the Run tab, narrow
 
 **Coming from SubFinder:** SubTools reads SubFinder's own files in Emby's plugin settings folder (`SubFinder.json` with its OpenSubtitles account, the download record and the Errors list), so it carries on where SubFinder left off with nothing to set up. While SubFinder 1.0.x is still installed it keeps running and SubTools' finder stays off, so the two never spend the same downloads. SubFinder 1.1.0 (which SubFinder installs by itself) steps aside for SubTools; uninstall SubFinder after that.
 
+### How the download limits work
+
+Before each run, SubTools works out how many downloads it may make from each source:
+
+| Source | Daily allowance used | Why |
+|---|---|---|
+| Its own OpenSubtitles account | what OpenSubtitles says is left today | the site knows the account type (about 20 a day free, up to 1,000 VIP) and its reset time |
+| SubDL | the number on the Accounts tab (default 100), less today's downloads | free keys download without the key; SubDL limits those to 300 a day per internet address and doesn't report them |
+| SubSource | the number on the Accounts tab (default 300), less today's downloads; none once fewer than 200 of its 7,200 requests a day are left | SubSource limits requests, not downloads |
+| Emby's downloaders | Emby's daily limit (20) less every OpenSubtitles download made through Emby by SubTools today, less 5 kept for your own searches | Emby can't say what's left |
+
+On top of that, **Downloads per run** (Settings tab, default 100) caps one run across all sources, because every download is checked against the video's speech, which takes a minute or two. What a run doesn't use is left for the next run that day. **Downloads to try per video** caps one video. A source that answers "used up" or "too many" isn't asked again in that run. The days are counted from midnight UTC.
+
 ## Hardlinks and seeding
 
 Removing, tagging or re-flagging embedded subtitle tracks (removing tracks, writing a guessed or fixed language into the video, moving the default flag) **writes a new copy of the video** and puts it in place of the old one. That is how the file is changed safely, but it means:

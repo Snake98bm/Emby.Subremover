@@ -335,6 +335,10 @@ namespace Emby.Subremover.Finder
                 lines.Add(KeySourceLine("SubDL", options.UseSubDl, options.SubDlApiKey, options.SubDlDailyLimit, record.CountSince(Accounts.SubDl, dayStart), ref warn));
                 lines.Add(KeySourceLine("SubSource", options.UseSubSource, options.SubSourceApiKey, options.SubSourceDailyLimit, record.CountSince(Accounts.SubSource, dayStart), ref warn));
 
+                lines.Add(options.DownloadsPerRun > 0
+                    ? $"Each run downloads at most {options.DownloadsPerRun} in all (Downloads per run, Settings tab); what's left waits for the next run."
+                    : "Each run may use every download left (Downloads per run is 0).");
+
                 if (RunSchedule.StepKeepsGoing(now, state.LastStepUtc))
                     lines.Add("Next run: with the next SubTools run (Run tab), as its first step.");
                 else if (options.AutoStart)

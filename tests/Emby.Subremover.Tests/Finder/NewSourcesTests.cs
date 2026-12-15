@@ -372,7 +372,8 @@ public class SourceOrderTests
         var options = new FinderPluginOptions();
         Assert.False(options.UseSubDl);
         Assert.False(options.UseSubSource);
-        Assert.Equal(50, options.SubDlDailyLimit);
+        Assert.Equal(100, options.SubDlDailyLimit);
+        Assert.Equal(300, options.SubSourceDailyLimit);
         Assert.Equal("secret", SettingsLayout.Describe("SubDlApiKey").Kind);
         Assert.Equal("secret", SettingsLayout.Describe("SubSourceApiKey").Kind);
         options.SubDlApiKey = "abc";
@@ -406,5 +407,41 @@ public class SourceOrderTests
         Assert.False(emby.Skips("Open Subtitles"));
         Assert.True(EmbySubtitleSource.IsOpenSubtitles("Open Subtitles"));
         Assert.False(EmbySubtitleSource.IsOpenSubtitles("SubDL"));
+    }
+}
+
+public class DownloadLimitTests
+{
+    private static WebReply Reply(int dayLeft) => new WebReply
+    {
+        Headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["X-RateLimit-Remaining-Day"] = dayLeft.ToString(), ["X-RateLimit-Limit-Day"] = "7200"
+        }
+    };
+
+    [Fact]
+    public void SubSource_has_no_downloads_left_once_its_day_of_requests_runs_low()
+    {
+        Assert.Null(SubSourceSource.DayQuota(Reply(7197)));
+        var low = SubSourceSource.DayQuota(Reply(SubSourceSource.KeepRequests - 1))!;
+        Assert.Equal(0, low.Remaining);
+        Assert.Equal(7200, low.Allowed);
+        Assert.Null(SubSourceSource.DayQuota(new WebReply()));
+    }
+
+    [Fact]
+    public void Old_default_limits_get_the_new_defaults_and_chosen_ones_stay()
+    {
+        var old = new FinderPluginOptions { OptionsVersion = 1, SubDlDailyLimit = 50, SubSourceDailyLimit = 200, EmbyLeaveUnused = 0 };
+        FinderPluginOptions.Upgrade(old);
+        Assert.Equal((100, 300, 5, 2), (old.SubDlDailyLimit, old.SubSourceDailyLimit, old.EmbyLeaveUnused, old.OptionsVersion));
+
+        var chosen = new FinderPluginOptions { OptionsVersion = 1, SubDlDailyLimit = 40, SubSourceDailyLimit = 1000, EmbyLeaveUnused = 3 };
+        FinderPluginOptions.Upgrade(chosen);
+        Assert.Equal((40, 1000, 3), (chosen.SubDlDailyLimit, chosen.SubSourceDailyLimit, chosen.EmbyLeaveUnused));
+
+        var fresh = new FinderPluginOptions();
+        Assert.Equal((100, 300, 5, 100), (fresh.SubDlDailyLimit, fresh.SubSourceDailyLimit, fresh.EmbyLeaveUnused, fresh.DownloadsPerRun));
     }
 }
