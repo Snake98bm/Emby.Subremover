@@ -143,7 +143,7 @@ public class UpdateTests : IDisposable
         Assert.Contains("isn't a .NET DLL", UpdateInstaller.Verify(junk, BuiltVersion, 0, null));
 
         var other = typeof(Xunit.FactAttribute).Assembly.Location;
-        Assert.Contains("not SubRemover", UpdateInstaller.Verify(other, BuiltVersion, 0, null));
+        Assert.Contains("not SubTools", UpdateInstaller.Verify(other, BuiltVersion, 0, null));
     }
 
     // ---- putting it in place
@@ -210,7 +210,7 @@ public class UpdateTests : IDisposable
     public void Betas_are_off_by_default_and_the_switch_sits_under_Updates()
     {
         Assert.False(new PluginOptions().UpdateToBeta);
-        var run = SettingsLayout.Tabs.Single(t => t.Id == SettingsTabId.Run).Entries.Select(e => e.Item2).ToList();
+        var run = SettingsLayout.Tabs.Single(t => t.Id == SettingsTabId.Updates).Entries.Select(e => e.Item2).ToList();
         Assert.Equal(run.IndexOf(nameof(PluginOptions.RestartForUpdate)) + 1, run.IndexOf(nameof(PluginOptions.UpdateToBeta)));
     }
 
@@ -303,8 +303,8 @@ public class UpdateTests : IDisposable
         pre.prerelease = true;
         foreach (var (source, expected) in new (FakeSource, string)[]
                  {
-                     (new FakeSource { Release = null }, "no SubRemover release"),
-                     (new FakeSource { Release = pre }, "no SubRemover release"),
+                     (new FakeSource { Release = null }, "no SubTools release"),
+                     (new FakeSource { Release = pre }, "no SubTools release"),
                      (new FakeSource { Release = ReleaseOf(BuiltVersion, withAsset: false) }, "has no Emby.Subremover.dll"),
                      (new FakeSource { Throw = new HttpRequestException("No such host is known") }, "The update check failed: No such host is known")
                  })
@@ -443,11 +443,11 @@ public class UpdateTests : IDisposable
     // ---- settings
 
     [Fact]
-    public void Updates_install_by_default_restarting_is_opt_in_and_both_sit_under_Updates_on_the_Run_tab()
+    public void Updates_install_by_default_restarting_is_opt_in_and_both_sit_on_the_Updates_tab()
     {
         Assert.True(new PluginOptions().AutoUpdate);
         Assert.False(new PluginOptions().RestartForUpdate);
-        var run = SettingsLayout.Tabs.Single(t => t.Id == SettingsTabId.Run).Entries.Select(e => e.Item2).ToList();
+        var run = SettingsLayout.Tabs.Single(t => t.Id == SettingsTabId.Updates).Entries.Select(e => e.Item2).ToList();
         var heading = run.IndexOf("Updates");
         Assert.Equal(new[] { SettingsLayout.UpdateWidget, nameof(PluginOptions.AutoUpdate), nameof(PluginOptions.RestartForUpdate) },
             run.Skip(heading + 1).Take(3));
@@ -465,8 +465,8 @@ public class UpdateTests : IDisposable
     [Fact]
     public void The_task_name_says_when_it_waits_to_restart_Emby()
     {
-        Assert.Equal("Check for SubRemover updates", ScheduledTasks.UpdateTask.NameWith(null));
-        Assert.Equal("Check for SubRemover updates: v1.2.3 installed, waiting to restart Emby - someone is watching",
+        Assert.Equal("Check for SubTools updates", ScheduledTasks.UpdateTask.NameWith(null));
+        Assert.Equal("Check for SubTools updates: v1.2.3 installed, waiting to restart Emby - someone is watching",
             ScheduledTasks.UpdateTask.NameWith("v1.2.3 installed, waiting to restart Emby - someone is watching"));
     }
 }

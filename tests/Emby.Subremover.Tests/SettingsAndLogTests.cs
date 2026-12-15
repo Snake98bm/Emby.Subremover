@@ -334,7 +334,7 @@ public sealed class SettingsAndLogTests : IDisposable
     {
         var tabs = SettingsLayout.Page();
 
-        Assert.Equal(new[] { "Run", "Remove subtitles", "Subtitle files", "OCR", "Backups", "Errors", "Logs" }, tabs.Where(t => !t.OnFinderPage).Select(t => t.Name));
+        Assert.Equal(new[] { "Run", "Remove subtitles", "Subtitle files", "OCR", "Backups", "Errors", "Logs", "Updates" }, tabs.Where(t => !t.OnFinderPage).Select(t => t.Name));
         // Hash-matched subtitles are shown on the Find subtitles page, with their settings and buttons.
         var hash = Assert.Single(tabs, t => t.OnFinderPage);
         Assert.Equal("Hash-matched", hash.Name);

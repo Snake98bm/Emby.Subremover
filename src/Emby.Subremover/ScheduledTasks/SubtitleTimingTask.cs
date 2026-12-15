@@ -296,12 +296,12 @@ namespace Emby.Subremover.ScheduledTasks
             else _progress.Delete(task);
             ct.ThrowIfCancellationRequested();
             progress.Report(100);
-            var what = countOnly ? "Scan run" : "Fix";
+            var what = countOnly ? "Timing check (test only)" : "Fix";
             if (limitReached)
                 return $"{what} paused {DateTime.Now:d MMM HH:mm} after measuring {files.VideosChecked - measuredBefore} videos (Videos per timing run is {limit}; {saved.Done.Count:N0} of {saved.Total:N0} done so far): " +
-                       $"{files.Describe()}. Click {(countOnly ? "Scan run" : "Fix timing now")} again to carry on.";
+                       $"{files.Describe()}. Click {(countOnly ? "Check timing now" : "Fix timing now")} again to carry on.";
             return $"{what} finished {DateTime.Now:d MMM HH:mm}: {files.Describe()}." +
-                   (countOnly && plan != null ? " Saved as the plan for Fix timing now, which only measures again what changed since." : "");
+                   (countOnly && plan != null ? " Kept as the plan for the first real timing check, which only measures again what changed since." : "");
         }
 
         internal static string ProgressName(bool countOnly) => countOnly ? "timing-test" : "timing-fix";

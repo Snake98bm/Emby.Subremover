@@ -286,7 +286,7 @@ namespace Emby.Subremover
         public bool SkipExtractedTimingCopies { get; set; } = true;
 
         [DisplayName("Videos per timing run")]
-        [Description("Scan run and Fix timing now measure this many videos, then stop; the next click carries on from there. 0 = all of them.")]
+        [Description("Check timing now and Fix timing now measure this many videos, then stop; the next click carries on from there. 0 = all of them.")]
         [MinValue(0)]
         [MaxValue(100000)]
         public int TimingVideosPerRun { get; set; }
@@ -362,7 +362,7 @@ namespace Emby.Subremover
         public bool ResumeAfterRestart { get; set; } = true;
 
         [DisplayName("Install updates automatically")]
-        [Description("Once a day, checks GitHub for a newer SubRemover release and installs it. It starts working when Emby restarts.")]
+        [Description("Once a day, checks GitHub for a newer SubTools release and installs it. It starts working when Emby restarts.")]
         public bool AutoUpdate { get; set; } = true;
 
         [DisplayName("...restart Emby to finish an update when nothing is playing")]

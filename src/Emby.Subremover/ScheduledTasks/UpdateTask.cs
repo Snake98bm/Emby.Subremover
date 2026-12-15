@@ -37,7 +37,7 @@ namespace Emby.Subremover.ScheduledTasks
             _log = logManager?.GetLogger("SubRemover");
         }
 
-        internal const string BaseName = "Check for SubRemover updates";
+        internal const string BaseName = "Check for SubTools updates";
 
         /// <summary>
         /// The task's name, with what it is waiting for while it waits to restart Emby, so the dashboard's Running Tasks
