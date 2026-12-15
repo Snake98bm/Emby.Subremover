@@ -182,6 +182,17 @@ namespace Emby.Subremover
             },
             new TabLayout
             {
+                Id = SettingsTabId.Updates, Name = "Updates", Entries = new[]
+                {
+                    H("Updates"),
+                    W(UpdateWidget),
+                    F(nameof(PluginOptions.AutoUpdate)),
+                    F(nameof(PluginOptions.RestartForUpdate)),
+                    F(nameof(PluginOptions.UpdateToBeta))
+                }
+            },
+            new TabLayout
+            {
                 Id = SettingsTabId.Backups, Name = "Backups", Entries = new[]
                 {
                     H("Backups"),
@@ -209,17 +220,6 @@ namespace Emby.Subremover
                     W(LogsWidget),
                     H("Keeping logs"),
                     F(nameof(PluginOptions.KeepLogDays))
-                }
-            },
-            new TabLayout
-            {
-                Id = SettingsTabId.Updates, Name = "Updates", Entries = new[]
-                {
-                    H("Updates"),
-                    W(UpdateWidget),
-                    F(nameof(PluginOptions.AutoUpdate)),
-                    F(nameof(PluginOptions.RestartForUpdate)),
-                    F(nameof(PluginOptions.UpdateToBeta))
                 }
             },
             new TabLayout
