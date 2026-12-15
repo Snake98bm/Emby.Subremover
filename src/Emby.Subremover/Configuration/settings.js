@@ -512,10 +512,28 @@ define([], function () {
             }, 4000);
         }
 
-        // "Timing of subtitle files": Scan run / Fix now.
+        // "Timing of subtitle files": one button that follows the Test mode for steps 3 to 5 (and its exception), like
+        // step 5 of a run. In test it only measures and logs, and keeps what it found as a plan, so the first real timing
+        // run goes straight to fixing.
+        function timingTestOnly() { return values.DryRun === 'true' && values.SubtitleFilesInTestMode !== 'true'; }
+
         function timingWidget() {
             var box = h('div', { class: 'sr-status', id: 'srTimingStatus', role: 'status' });
             var logLink = h('a', { class: 'sr-btn', id: 'srTimingLog', target: '_blank', rel: 'noopener', text: '📄 Open the log ↗', style: 'display:none' });
+            var button = h('button', { type: 'button', class: 'sr-btn', onclick: function () { start(timingTestOnly()); } });
+            var tag = h('span', { class: 'sr-mode' });
+            var note = h('span', { class: 'sr-modenote' });
+            function update() {
+                var test = timingTestOnly();
+                button.textContent = test ? '🔍 Check timing now' : '⏱ Fix timing now';
+                tag.className = 'sr-mode sr-mode-' + (test ? 'test' : 'real');
+                tag.textContent = test ? 'TEST ONLY' : 'FOR REAL';
+                note.textContent = test
+                    ? 'measures and logs, changes nothing (Test mode for steps 3 to 5 is on)'
+                    : 'moves and deletes files that are off, each backed up first';
+            }
+            modeRedraw.push(update);
+            update();
             function start(testOnly) {
                 if (!testOnly && !window.confirm('Fix the timing of every .srt file next to the videos in your libraries? Files that are off get moved, and out-of-sync copies of a language that has an in-sync one get deleted. Each one is backed up first.')) return;
                 save().then(function (ok) {
@@ -532,14 +550,10 @@ define([], function () {
             }
             setTimeout(function () { showTiming(page.TimingStatus); }, 0);
             return h('div', {}, [
-                h('div', { class: 'sr-buttons' }, [
-                    h('button', { type: 'button', class: 'sr-btn', text: '🔍 Scan run (changes nothing)', onclick: function () { start(true); } }),
-                    h('button', { type: 'button', class: 'sr-btn', text: '⏱ Fix timing now', onclick: function () { start(false); } }),
-                    logLink
-                ]),
+                h('div', { class: 'sr-buttons' }, [button, h('span', { class: 'sr-modebox' }, [tag, note]), logLink]),
                 h('label', { class: 'sr-check' }, [h('input', { type: 'checkbox', id: 'srTimingStartOver' }),
-                    h('span', { text: 'Start over: measure every file again, even ones found good before (otherwise a stopped run carries on, and Fix skips files already checked)' })]),
-                h('div', { class: 'sr-muted', text: 'Every .srt file next to the videos in your libraries, measured against the speech in the video. Only moves whole files, never stretches them. Scan run lists each file and how far off it is in its log, and saves that as a plan: Fix timing now then uses it straight away and only measures again the videos whose files changed since. Reading a video\'s audio is the slow part. No video is changed.' }),
+                    h('span', { text: 'Start over: measure every file again, even ones found good before (otherwise a stopped check carries on, and files already checked are skipped)' })]),
+                h('div', { class: 'sr-muted', text: 'Checks the timing of every .srt file next to the videos in your libraries now, without waiting for a run. Each file is measured against the speech in the video; files are only moved as a whole, never stretched, and no video is changed. It follows the Test mode for steps 3 to 5 on the Run tab, like step 5 of a run: in test it only lists each file and how far off it is in its log, and keeps that, so the first real check fixes them straight away and only measures again the videos whose files changed since. Reading a video\'s audio is the slow part.' }),
                 box
             ]);
         }
@@ -572,14 +586,14 @@ define([], function () {
 
         function builtInTimingWidget() {
             var show = h('select', { id: 'srBuiltInShow', title: 'Which videos to list', onchange: function () { loadBuiltIn(); } }, [
-                h('option', { value: 'problems', text: 'Needs a look: off and not fixed, or couldn\'t be checked' }),
-                h('option', { value: 'off', text: 'Every track that was off (also fixed ones)' }),
-                h('option', { value: 'all', text: 'Every checked video' })
+                h('option', { value: 'problems', text: 'Tracks that need a look' }),
+                h('option', { value: 'off', text: 'Tracks that were off (fixed or not)' }),
+                h('option', { value: 'all', text: 'All checked videos' })
             ]);
             return h('div', {}, [
                 h('h3', { text: 'Built-in subtitles' }),
-                h('div', { class: 'sr-muted', text: 'What the timing check found for the subtitle tracks inside each video. A track off by one amount gets a corrected .srt next to the video (the video is never changed); one that drifts or doesn\'t match the speech is only listed here. Filled in by Scan run and Fix timing now.' }),
-                h('div', { class: 'sr-buttons' }, [show, h('button', { type: 'button', class: 'sr-btn', text: '⟳ Refresh', onclick: function () { loadBuiltIn(); } })]),
+                h('div', { class: 'sr-muted', text: 'The timing check also measures the text subtitle tracks inside your videos. A track that is off by a fixed amount gets a corrected .srt file next to the video; the video itself is never changed. A track that drifts or doesn\'t match the speech can\'t be fixed that way and is only listed here.' }),
+                h('div', { class: 'sr-buttons' }, [h('span', { text: 'Show' }), show, h('button', { type: 'button', class: 'sr-btn', text: '⟳ Refresh', onclick: function () { loadBuiltIn(); } })]),
                 h('div', { class: 'sr-status', id: 'srBuiltInStatus', role: 'status' }),
                 h('div', { id: 'srBuiltInList' })
             ]);
@@ -602,16 +616,10 @@ define([], function () {
             var status = el('srBuiltInStatus');
             list.innerHTML = '';
             if (!r.Videos) {
-                showStatus(status, { Caption: 'Built-in subtitles', State: 'None', Text: 'Nothing checked yet. Tick "check the subtitles built into videos too", then use Scan run or Fix timing now.' });
+                showStatus(status, { Caption: 'Built-in subtitles', State: 'None', Text: 'Nothing checked yet. Tick "check the subtitles built into videos too" above, then use the timing button above or a run with step 5.' });
                 return;
             }
-            var open = r.WouldFix + r.Off + r.Failed + (r.CopyGone || 0);
-            showStatus(status, { Caption: 'Built-in subtitles', State: open ? 'Warning' : 'Succeeded', Text:
-                r.Tracks + ' tracks in ' + r.Videos + ' videos: ' + r.Good + ' in sync, ' + r.Fixed + ' off and corrected' +
-                (r.CopyGone ? ' (' + r.CopyGone + ' of those copies are gone)' : '') + ', ' + r.Covered +
-                ' off but a file in their language is in sync, ' + r.WouldFix + ' off and waiting for Fix timing now, ' + r.Off +
-                ' off in a way a shift can\'t fix (or left alone), ' + r.Failed + ' couldn\'t be checked, ' + r.Picture + ' picture tracks, ' +
-                r.TooFew + ' too short to measure.' });
+            showStatus(status, { Caption: 'Built-in subtitles', State: builtInOpen(r) ? 'Warning' : 'Succeeded', Text: builtInSummary(r) });
             if (!r.Items.length) {
                 list.appendChild(h('div', { class: 'sr-muted', text: show === 'problems' ? 'No track needs a look.' : 'No videos to show.' }));
                 return;
@@ -630,7 +638,38 @@ define([], function () {
             var scroller = h('div', { class: 'sr-scroll' }, [table]);
             list.appendChild(h('div', { class: 'sr-card' }, [scroller]));
             if (r.Matching > r.Items.length) list.appendChild(h('div', { class: 'sr-muted', text: 'Showing the first ' + r.Items.length + ' of ' + r.Matching + ' videos.' }));
-            if (r.Items.length > 10) scroller.style.maxHeight = '40em';
+            fitRows(scroller, table, 6);
+        }
+
+        // A long list scrolls in a box as high as its first rows (as the Backups tab's clean-up list does), so the page
+        // stays short.
+        function fitRows(scroller, table, rows) {
+            if (table.rows.length <= rows + 1) return;   // rows[0] is the header
+            var last = table.rows[rows];
+            // Drawn while its tab is hidden, rows have no height yet: a fixed height instead.
+            scroller.style.maxHeight = last.offsetHeight ? (last.offsetTop + last.offsetHeight + 2) + 'px' : '40em';
+            scroller.style.overflowY = 'auto';
+        }
+
+        function builtInOpen(r) { return r.WouldFix + r.Off + r.Failed + (r.CopyGone || 0); }
+
+        // The summary above the list, in plain words: only what there is (no "0 …" parts).
+        function builtInSummary(r) {
+            function n(count, one, many) { return count + ' ' + (count === 1 ? one : many); }
+            var parts = [];
+            if (r.Good) parts.push(n(r.Good, 'is in sync', 'are in sync'));
+            if (r.Fixed) parts.push(n(r.Fixed, 'was off and now has a corrected .srt next to the video', 'were off and now have a corrected .srt next to the video') +
+                (r.CopyGone ? ' (' + n(r.CopyGone, 'of those copies is gone', 'of those copies are gone') + ')' : ''));
+            if (r.Covered) parts.push(n(r.Covered, 'is off, but another subtitle file in its language is in sync, so nothing is needed', 'are off, but another subtitle file in their language is in sync, so nothing is needed'));
+            if (r.WouldFix) parts.push(n(r.WouldFix, 'is off and gets a corrected copy at the next real timing check', 'are off and get a corrected copy at the next real timing check'));
+            if (r.Off) parts.push(n(r.Off, 'is off in a way a shift can\'t fix (it drifts or doesn\'t match the speech)', 'are off in a way a shift can\'t fix (they drift or don\'t match the speech)'));
+            if (r.Failed) parts.push(n(r.Failed, 'couldn\'t be checked', 'couldn\'t be checked'));
+            if (r.Picture) parts.push(n(r.Picture, 'is a picture subtitle, which can\'t be measured', 'are picture subtitles, which can\'t be measured'));
+            if (r.TooFew) parts.push(n(r.TooFew, 'is too short to measure', 'are too short to measure'));
+            var head = 'Checked ' + n(r.Tracks, 'track', 'tracks') + ' in ' + n(r.Videos, 'video', 'videos') + '.';
+            if (!parts.length) return head;
+            if (parts.length === 1) return head + ' ' + (r.Tracks === 1 ? 'It ' : 'All ') + parts[0].replace(/^\d+ /, '') + '.';
+            return head + ' ' + parts.map(function (p) { return p.charAt(0).toUpperCase() + p.slice(1); }).join('. ') + '.';
         }
 
         // ---------------------------------------------------------------- subtitles that are off: Find subtitles looks again
@@ -660,7 +699,7 @@ define([], function () {
             list.innerHTML = '';
             if (!r.Marked) {
                 showStatus(status, { Caption: 'Off subtitles', State: 'Succeeded', Text: r.Enabled
-                    ? 'None marked. The timing check (step 5, or Fix timing now) marks a video here when no subtitle of a language is in sync.'
+                    ? 'None marked. The timing check (step 5, or the timing button above) marks a video here when no subtitle of a language is in sync.'
                     : 'None marked, and the setting is off.' });
                 return;
             }
@@ -681,7 +720,7 @@ define([], function () {
             var scroller = h('div', { class: 'sr-scroll' }, [table]);
             list.appendChild(h('div', { class: 'sr-card' }, [scroller]));
             if (r.Marked > r.Items.length) list.appendChild(h('div', { class: 'sr-muted', text: 'Showing the first ' + r.Items.length + ' of ' + r.Marked + ' videos.' }));
-            if (r.Items.length > 10) scroller.style.maxHeight = '40em';
+            fitRows(scroller, table, 6);
         }
 
         function quickSetupWidget() {

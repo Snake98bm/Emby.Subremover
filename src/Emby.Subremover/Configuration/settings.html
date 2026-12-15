@@ -25,6 +25,8 @@
         }
         #subRemoverSettingsPage select option { color: #000; }
         #subRemoverSettingsPage textarea { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .88em; line-height: 1.45; }
+        /* The Logs tab's log reads on the same background as the Errors tab's history (.sr-card). */
+        #subRemoverSettingsPage textarea#srLogText { background: rgba(128,128,128,.05); border-radius: 8px; }
         #subRemoverSettingsPage .sr-check { display: flex; gap: .6em; align-items: flex-start; margin: .7em 0 1em; cursor: pointer; line-height: 1.4; }
         #subRemoverSettingsPage .sr-check input { margin-top: .2em; flex: none; width: 1.1em; height: 1.1em; accent-color: var(--sr-accent); }
         #subRemoverSettingsPage .sr-indent { margin-left: 1.8em; }

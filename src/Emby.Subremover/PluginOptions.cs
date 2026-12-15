@@ -286,7 +286,7 @@ namespace Emby.Subremover
         public bool SkipExtractedTimingCopies { get; set; } = true;
 
         [DisplayName("Videos per timing run")]
-        [Description("Scan run and Fix timing now measure this many videos, then stop; the next click carries on from there. 0 = all of them.")]
+        [Description("Check timing now and Fix timing now measure this many videos, then stop; the next click carries on from there. 0 = all of them.")]
         [MinValue(0)]
         [MaxValue(100000)]
         public int TimingVideosPerRun { get; set; }

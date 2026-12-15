@@ -284,9 +284,9 @@ namespace Emby.Subremover
                 "against. Careful deletes a file whose start, middle or end is more than 5 seconds off; Recommended does the same " +
                 "at 2 seconds, so a file that's right for most of the video but jumps near the end goes too; Most also deletes files that " +
                 "don't match the speech at all (a match score under 3, where 6 is a match), which can also be a quiet mix or a " +
-                "music-heavy video, so check its Scan run first. Each file is backed up first and shows on the restore list. With " +
-                "an English file gone, Emby may download a better one the next time it refreshes the video. Scan run lists what " +
-                "would go; changing this setting doesn't need a new scan."),
+                "music-heavy video, so check it in test first. Each file is backed up first and shows on the restore list. With " +
+                "an English file gone, Emby may download a better one the next time it refreshes the video. A check in test lists what " +
+                "would go; changing this setting doesn't need a new check."),
             (SettingsTabId.SubtitleFiles, "...count audio with no language tag as English",
                 "Many videos have an audio track with no language set (\"und\"), so the way-off setting skips them. Turn this on " +
                 "when your untagged audio is English, and those videos are checked like English ones. Leave it off if you have " +
@@ -301,20 +301,21 @@ namespace Emby.Subremover
                 "When nothing matches, Find subtitles keeps looking in later runs, as it does for videos with no subtitle (Not found " +
                 "tab). SDH, forced, commentary and files with no language in their name never mark a video. The list \"Off subtitles " +
                 "Find subtitles looks for again\" below shows each marked video and how far Find subtitles got."),
-            (SettingsTabId.SubtitleFiles, "Scan run / Fix timing now",
-                "Go through the .srt files next to the videos in your libraries (and path filter). Scan run measures every file and " +
-                "changes nothing, whatever the Test modes on the Run tab are set to: it lists each file and how far off it is in its log, and saves what " +
-                "it found for each one (how far off, and what Fix would do) as a plan. Fix moves and deletes as described above, " +
-                "backing each file up. It uses the plan for every video whose video and .srt files haven't changed since the scan, " +
-                "without reading its audio again, and measures only the others; it also skips files it measured before that " +
-                "haven't changed since (they were good, or it fixed them). Start over makes Fix ignore the plan and measure " +
-                "everything. Both save where they got to: a run that's stopped, cut off by an Emby restart, " +
-                "or paused by 'Videos per timing run' carries on from there next time, with its totals. Tick Start over to begin " +
-                "again and measure every file. Neither changes a video, and neither runs next to a run, a restore or the ads task. " +
-                "Also under Scheduled Tasks → SubTools, where it follows the Test mode for steps 3 to 5 (Run tab)."),
+            (SettingsTabId.SubtitleFiles, "Check timing now / Fix timing now",
+                "Goes through the .srt files next to the videos in your libraries (and path filter) now, without waiting for a run. " +
+                "It is one button that follows the Test mode for steps 3 to 5 on the Run tab (and its exception), like step 5 of a " +
+                "run; its tag says TEST ONLY or FOR REAL. In test (Check timing now) it measures every file and changes nothing: it " +
+                "lists each file and how far off it is in its log, and keeps what it found for each one (how far off, and what a " +
+                "fix would do) as a plan. For real (Fix timing now) it moves and deletes as described above, backing each file up. " +
+                "It uses the plan for every video whose video and .srt files haven't changed since the test, without reading its " +
+                "audio again, and measures only the others; it also skips files it measured before that haven't changed since " +
+                "(they were good, or it fixed them). Start over ignores the plan and measures everything. Both save where they got " +
+                "to: a check that's stopped, cut off by an Emby restart, or paused by 'Videos per timing run' carries on from there " +
+                "next time, with its totals. Neither changes a video, and neither runs next to a run, a restore or the ads task. " +
+                "Also under Scheduled Tasks → SubTools, where it follows the same Test mode."),
             (SettingsTabId.SubtitleFiles, "...check the subtitles built into videos too",
                 "The text subtitle tracks inside a video can be out of sync too (the release they came from was cut or timed " +
-                "differently). With this on, Scan run and Fix timing now (and runs with 'Fix subtitle file timing') also write " +
+                "differently). With this on, the timing button above (and runs with 'Fix subtitle file timing') also write " +
                 "each video's text tracks out to a temporary folder and measure them against the speech, in the same read of the " +
                 "audio. What each track came out as is kept in a record (Subremover.builtin-timing.json) and listed under " +
                 "'Built-in subtitles' below: in sync, off by how much, or off in a way a shift can't fix. A video is measured " +

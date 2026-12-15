@@ -466,7 +466,7 @@ namespace Emby.Subremover
         internal TaskProgress StoppedTimingRun(bool testOnly) => SubtitleTimingTask.Stopped(ProgressStore, Options, testOnly);
 
         /// <param name="startOver">Forget where a stopped run got to and measure every file again, even ones found good before.</param>
-        /// <returns>The status line to show after "Scan run" or "Fix timing now".</returns>
+        /// <returns>The status line to show after "Check timing now" (test) or "Fix timing now".</returns>
         internal StatusItem StartTimingRun(bool testOnly, bool startOver = false)
         {
             var worker = TimingTaskWorker();
@@ -480,7 +480,7 @@ namespace Emby.Subremover
             }
             SubtitleTimingTask.LastLogName = null;
             _applicationHost.Resolve<ITaskManager>().QueueIfNotRunning<SubtitleTimingTask>();
-            var what = testOnly ? "Scan run" : "Fixing";
+            var what = testOnly ? "Timing check (test only)" : "Fixing timing";
             return new StatusItem(TimingCaption,
                 (stopped != null ? $"{what} carries on ({stopped.Describe()})" : $"{what} started") + $" at {DateTime.Now:HH:mm}. " +
                 "The result shows here and in its log.", ItemStatus.InProgress);
@@ -502,7 +502,7 @@ namespace Emby.Subremover
                 }
                 if (queued) return new StatusItem(TimingCaption, "Starting…", ItemStatus.InProgress);
                 var last = SubtitleTimingTask.LastResult;
-                var stopped = StoppedNote(("Scan run", StoppedTimingRun(true)), ("Fix timing now", StoppedTimingRun(false)));
+                var stopped = StoppedNote(("Check timing now (test)", StoppedTimingRun(true)), ("Fix timing now", StoppedTimingRun(false)));
                 if (last == null) return new StatusItem(TimingCaption, stopped ?? "Not run yet.", stopped != null ? ItemStatus.Warning : ItemStatus.None);
                 return new StatusItem(TimingCaption, last + (stopped != null && !last.Contains(" paused ") ? " " + stopped : ""),
                     last.StartsWith("Stopped") || last.StartsWith("Didn't") || stopped != null ? ItemStatus.Warning : ItemStatus.Succeeded);
