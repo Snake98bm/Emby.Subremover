@@ -12,6 +12,10 @@ Includes everything in 1.4.0-beta.3.
 - On Find subtitles → Accounts the 👁 is now inside the key or password box, at the right end, instead of a button beside it.
 - It shows only once something is typed or pasted. While the box is empty (a saved key shows *Saved — leave empty to keep it*) there is nothing to show, so there is no eye. Clearing the box hides the text again.
 
+## Tidier Save
+
+- The line above the **Save** button is gone, on every tab of both pages.
+
 ## Install
 
 Pre-release: servers with *Update to beta versions* on get it at their next update check, or click **Install now** on the Updates tab.
