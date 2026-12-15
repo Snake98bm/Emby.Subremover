@@ -284,7 +284,7 @@ namespace Emby.Subremover.Finder.Core
             }
             var token = reply.Json["token"].Text;
             if (!reply.Ok || string.IsNullOrEmpty(token))
-                throw new SourceUnavailableException($"the OpenSubtitles sign-in failed ({reply.Describe()}); check the API key, username and password on the Accounts tab");
+                throw new SourceUnavailableException($"the OpenSubtitles sign-in failed ({reply.Describe()}); check the API key, username and password on Find subtitles → Accounts");
             _token = token;
             // VIP accounts are sent to their own server. Only an opensubtitles.com name is ever used.
             var host = reply.Json["base_url"].Text;

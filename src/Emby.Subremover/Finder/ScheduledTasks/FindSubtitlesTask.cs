@@ -233,7 +233,7 @@ namespace Emby.Subremover.Finder.ScheduledTasks
             {
                 if (!options.OwnAccountReady)
                 {
-                    log.Warn("SubFinder: the own OpenSubtitles account is switched on but its API key, username or password is missing (Accounts tab); not used");
+                    log.Warn("SubFinder: the own OpenSubtitles account is switched on but its API key, username or password is missing (Find subtitles → Accounts tab); not used");
                     state.OwnQuota = new QuotaSnapshot { CheckedUtc = nowUtc, Problem = "the API key, username or password is missing" };
                 }
                 else
@@ -281,8 +281,8 @@ namespace Emby.Subremover.Finder.ScheduledTasks
                 return new RunSummary
                 {
                     Problem = ownProblem != null
-                        ? $"the own OpenSubtitles account couldn't be used ({ownProblem.TrimEnd('.', ' ')}) and no other source is on (Accounts tab)"
-                        : "there's no source to download with: turn one on and set it up (Accounts tab)",
+                        ? $"the own OpenSubtitles account couldn't be used ({ownProblem.TrimEnd('.', ' ')}) and no other source is on (Find subtitles → Accounts tab)"
+                        : "there's no source to download with: turn one on and set it up (Find subtitles → Accounts tab)",
                     TestMode = options.TestMode
                 };
             // In the order on the Accounts tab.
@@ -443,7 +443,7 @@ namespace Emby.Subremover.Finder.ScheduledTasks
             var label = Accounts.Label(account);
             if (string.IsNullOrWhiteSpace(key))
             {
-                log.Warn($"SubFinder: {label} is switched on but has no API key (Accounts tab); not used");
+                log.Warn($"SubFinder: {label} is switched on but has no API key (Find subtitles → Accounts tab); not used");
                 return;
             }
             var used = record.CountSince(account, dayStart);
