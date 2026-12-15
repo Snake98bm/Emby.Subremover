@@ -655,8 +655,9 @@ define([], function () {
         function fitRows(scroller, table, rows) {
             if (table.rows.length <= rows + 1) return;   // rows[0] is the header
             var last = table.rows[rows];
-            // Drawn while its tab is hidden, rows have no height yet: a fixed height instead.
-            scroller.style.maxHeight = last.offsetHeight ? (last.offsetTop + last.offsetHeight + 2) + 'px' : '40em';
+            // Never taller than 22em, so tall rows (long reasons) still scroll in a short box like the Errors list.
+            // Drawn while its tab is hidden, rows have no height yet: the 22em alone.
+            scroller.style.maxHeight = last.offsetHeight ? 'min(' + (last.offsetTop + last.offsetHeight + 2) + 'px, 22em)' : '22em';
             scroller.style.overflowY = 'auto';
         }
 
@@ -1172,6 +1173,10 @@ define([], function () {
                 if (cut > 0 && /[\\\/]/.test(rest.substring(0, cut))) { path = rest.substring(0, cut); said = rest.substring(cut + 2); }
                 return { date: m[1], time: m[2], code: m[3], path: path, said: said, reason: reasonKey(said) };
             });
+            // Lines that aren't entries ("… (older lines removed)" where the file was trimmed) are notes under the table,
+            // not counted or offered in the filters.
+            var notes = rows.filter(function (r) { return !r.code; }).map(function (r) { return r.line; });
+            rows = rows.filter(function (r) { return r.code; });
             var kindPick = h('select', { class: 'sr-input', style: 'width:auto', 'aria-label': 'What happened' });
             var reasonPick = h('select', { class: 'sr-input', style: 'width:auto; max-width:40em', 'aria-label': 'Reason' });
             function fill(select, all, key, label) {
@@ -1194,7 +1199,6 @@ define([], function () {
                 });
                 var table = h('table', { class: 'sr-table' }, [h('tr', {}, [h('th', { text: 'When' }), h('th', { text: 'What' }), h('th', { text: 'Video' })])]);
                 shown.slice(0, max).forEach(function (r) {
-                    if (!r.code) { table.appendChild(h('tr', {}, [h('td', {}), h('td', {}), h('td', { class: 'sr-change', text: r.line })])); return; }
                     var kind = HISTORY_KIND[r.code] || [r.code.charAt(0) + r.code.slice(1).toLowerCase(), 'off'];
                     var slash = r.path ? Math.max(r.path.lastIndexOf('\\'), r.path.lastIndexOf('/')) : -1;
                     table.appendChild(h('tr', {}, [
@@ -1212,6 +1216,7 @@ define([], function () {
                     : h('div', { class: 'sr-muted', text: 'Nothing matches.' }));
                 note.textContent = shown.length > max ? 'Showing the newest ' + max + ' of ' + shown.length + ' lines. Open or download the log for the rest.'
                     : (kindPick.value || reasonPick.value ? shown.length + ' of ' + rows.length + ' lines.' : '');
+                if (notes.length) note.textContent = (note.textContent ? note.textContent + ' ' : '') + notes.join(' ');
             }
             kindPick.onchange = draw;
             reasonPick.onchange = draw;
