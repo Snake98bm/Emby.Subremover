@@ -155,4 +155,23 @@ public sealed class FailedVideosTests : IDisposable
         Assert.Contains("600 videos (all at once): failures forgotten; the next run tries it again", lines[0]);
         Assert.Contains("/m/Alien.mkv", lines[1]);
     }
+
+    [Fact]
+    public void A_big_clear_is_written_as_one_line_so_older_history_is_never_trimmed_away()
+    {
+        var many = Enumerable.Range(0, 2992).Select(i => $"/m/Movie {i}.mkv").ToList();
+        var lines = HistoryFold.LinesFor("FORGOTTEN ", many, "failures forgotten; the next run tries it again").ToList();
+        Assert.Equal(new[] { "FORGOTTEN 2992 videos (all at once): failures forgotten; the next run tries it again" }, lines);
+
+        var few = HistoryFold.LinesFor("RETRY    ", new[] { "/m/A.mkv", "/m/B.mkv" }, "retry started from the Errors tab").ToList();
+        Assert.Equal(new[] { "RETRY    /m/A.mkv: retry started from the Errors tab", "RETRY    /m/B.mkv: retry started from the Errors tab" }, few);
+
+        var log = new FailureLog(_dir);
+        log.Write("FAILED   /m/Alien.mkv: output shorter than original", new DateTime(2026, 12, 14, 3, 10, 0));
+        foreach (var line in lines) log.Write(line, new DateTime(2026, 12, 14, 14, 34, 50));
+        var shown = log.ReadNewestFirst().Split(Environment.NewLine);
+        Assert.Equal(2, shown.Length);
+        Assert.Contains("2992 videos (all at once)", shown[0]);
+        Assert.Contains("/m/Alien.mkv", shown[1]);
+    }
 }

@@ -159,7 +159,9 @@ namespace Emby.Subremover.Finder.ScheduledTasks
                         log.Summary("SubFinder was updated to {0}: trying the {1} video{2} on the Not found tab again.", FinderModule.VersionText,
                             forgotten.Count, forgotten.Count == 1 ? "" : "s");
                         var failureLog = plugin.FailureLog;
-                        foreach (var p in forgotten) failureLog.Write("FORGOTTEN " + p + ": SubFinder was updated to " + FinderModule.VersionText + ", so this run tries it again");
+                        foreach (var line in Emby.Subremover.Core.HistoryFold.LinesFor("FORGOTTEN ", forgotten,
+                                     "SubFinder was updated to " + FinderModule.VersionText + ", so this run tries it again"))
+                            failureLog.Write(line);
                     }
                 }
                 RunSummary summary;
