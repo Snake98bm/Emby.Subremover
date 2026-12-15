@@ -190,7 +190,7 @@ public class OneListTests
         var real = new PluginOptions { DryRun = false, RemoveTracksTestMode = true, OptionsVersion = 2 };
         OptionsStore.Upgrade(real);
         Assert.False(real.RemoveTracksTestMode);
-        Assert.Equal(3, real.OptionsVersion);
+        Assert.True(real.OptionsVersion >= 3);
 
         var test = new PluginOptions { DryRun = true, RemoveTracksTestMode = false, OptionsVersion = 2 };
         OptionsStore.Upgrade(test);
@@ -201,6 +201,31 @@ public class OneListTests
         OptionsStore.Upgrade(chosen);
         Assert.True(chosen.RemoveTracksTestMode);
         Assert.True(new PluginOptions().RemoveTracksTestMode);
+    }
+
+    [Fact]
+    public void Find_subtitles_step_starts_off_only_when_upgrading_from_before_1_3()
+    {
+        // SubRemover 1.1 settings: step 1 is off until ticked.
+        var old = new PluginOptions { OptionsVersion = 2 };
+        OptionsStore.Upgrade(old, savedBefore: true);
+        Assert.False(old.RunFindSubtitles);
+        Assert.Equal(4, old.OptionsVersion);
+
+        // A 1.3 beta already folded Find subtitles in: its choice stays.
+        var beta = new PluginOptions { OptionsVersion = 3, FinderListsMerged = true, RunFindSubtitles = true };
+        OptionsStore.Upgrade(beta, savedBefore: true);
+        Assert.True(beta.RunFindSubtitles);
+
+        // A new install keeps the default (on).
+        var fresh = new PluginOptions();
+        OptionsStore.Upgrade(fresh, savedBefore: false);
+        Assert.True(fresh.RunFindSubtitles);
+
+        // Once only: ticking it on later stays on.
+        old.RunFindSubtitles = true;
+        OptionsStore.Upgrade(old, savedBefore: true);
+        Assert.True(old.RunFindSubtitles);
     }
 
     [Fact]

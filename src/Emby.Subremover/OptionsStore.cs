@@ -36,6 +36,7 @@ namespace Emby.Subremover
             {
                 if (_options != null) return _options;
                 _options = new PluginOptions();
+                var saved = false;
                 try
                 {
                     if (File.Exists(FilePath))
@@ -44,13 +45,14 @@ namespace Emby.Subremover
                         {
                             _options = (PluginOptions)new PluginOptions().DeserializeFromJsonStream(stream, _json);
                         }
+                        saved = true;
                     }
                 }
                 catch (Exception ex)
                 {
                     _log.ErrorException("SubRemover: could not read settings from {0}, using defaults", ex, FilePath);
                 }
-                Upgrade(_options);
+                Upgrade(_options, saved);
                 return _options;
             }
         }
@@ -78,7 +80,9 @@ namespace Emby.Subremover
         }
 
         /// <summary>Settings saved by an older SubRemover keep doing what they did.</summary>
-        internal static void Upgrade(PluginOptions options)
+        /// <param name="savedBefore">The settings were read from a file: an older SubRemover or SubTools ran on this
+        /// server. False for a new install.</param>
+        internal static void Upgrade(PluginOptions options, bool savedBefore = false)
         {
             if (options.OptionsVersion < 1)
             {
@@ -98,6 +102,14 @@ namespace Emby.Subremover
                 // so it starts as that one was.
                 options.RemoveTracksTestMode = options.DryRun;
                 options.OptionsVersion = 3;
+            }
+            if (options.OptionsVersion < 4)
+            {
+                // 1.3.0: a run's step 1 finds subtitles, which needs an OpenSubtitles account set up first. A server that
+                // ran SubRemover before 1.3 (it never folded Find subtitles' lists in) gets it off until it is ticked on
+                // the Run tab; a new install and the 1.3 betas keep it as it is.
+                if (savedBefore && !options.FinderListsMerged) options.RunFindSubtitles = false;
+                options.OptionsVersion = 4;
             }
         }
 
