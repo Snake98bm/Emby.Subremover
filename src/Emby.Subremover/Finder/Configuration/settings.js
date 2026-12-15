@@ -268,7 +268,16 @@ define([], function () {
             fill();
             input.addEventListener('input', function () { setValue(field.Name, input.value); });
             redraw[field.Name] = fill;
-            return h('div', { class: 'sr-field' }, [h('label', { for: 'sr_' + field.Name, text: field.Label }), input, description(field)]);
+            // The eye shows what was typed or pasted here; the saved key itself never comes back to the page.
+            var eye = h('button', { type: 'button', class: 'sr-btn sr-small sr-eye', text: '👁', title: 'Show what you typed', 'aria-label': 'Show ' + field.Label, 'aria-pressed': 'false' });
+            eye.addEventListener('click', function () {
+                var show = input.type === 'password';
+                input.type = show ? 'text' : 'password';
+                eye.setAttribute('aria-pressed', show ? 'true' : 'false');
+                eye.title = show ? 'Hide it again' : 'Show what you typed';
+                eye.setAttribute('aria-label', (show ? 'Hide ' : 'Show ') + field.Label);
+            });
+            return h('div', { class: 'sr-field' }, [h('label', { for: 'sr_' + field.Name, text: field.Label }), h('div', { class: 'sr-row' }, [input, eye]), description(field)]);
         }
 
         // The order the sources are tried in: a list with up and down buttons, saved as "own,subdl,subsource,emby".
