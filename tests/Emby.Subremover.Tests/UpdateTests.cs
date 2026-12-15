@@ -61,7 +61,7 @@ public class UpdateTests : IDisposable
     {
         var plugins = Path.Combine(_dir, "plugins");
         Directory.CreateDirectory(plugins);
-        var target = Path.Combine(plugins, "Emby.Subremover.dll");
+        var target = Path.Combine(plugins, "Emby.SubTools.dll");
         if (!File.Exists(target)) File.WriteAllText(target, "the old plugin");
         var store = new UpdateStateStore(Path.Combine(_dir, "config"), new TestJsonSerializer());
         return (new Updater(source, store, PluginVersion.Parse(running), target, Path.Combine(_dir, "config", "subremover-update")), store, target);
@@ -165,6 +165,32 @@ public class UpdateTests : IDisposable
         Assert.False(File.Exists(target + ".new"));
         Assert.False(File.Exists(target + ".old")); // not locked on Linux, nor in this test on Windows
         Assert.True(File.Exists(fresh));
+    }
+
+    [Fact]
+    public async Task An_old_named_install_is_moved_over_to_the_new_file_name()
+    {
+        // Running as Emby.Subremover.dll (1.3.0 and before); the release only has the old name too.
+        var plugins = Path.Combine(_dir, "plugins");
+        Directory.CreateDirectory(plugins);
+        var oldFile = Path.Combine(plugins, "Emby.Subremover.dll");
+        File.WriteAllText(oldFile, "the old plugin");
+        var store = new UpdateStateStore(Path.Combine(_dir, "config"), new TestJsonSerializer());
+        var updater = new Updater(new FakeSource { Release = ReleaseOf(BuiltVersion) }, store, Older, oldFile, Path.Combine(_dir, "config", "subremover-update"));
+        var newFile = Path.Combine(plugins, "Emby.SubTools.dll");
+        Assert.Equal(newFile, updater.NewFile);
+
+        Assert.Equal(UpdateOutcome.Installed, await updater.Run(true, false, null, CancellationToken.None));
+
+        // Only the new name is left for Emby to load; the old one is set aside, and a copy kept.
+        Assert.Equal(File.ReadAllBytes(BuiltDll), File.ReadAllBytes(newFile));
+        Assert.False(File.Exists(oldFile));
+        Assert.Equal("the old plugin", File.ReadAllText(updater.PreviousCopy));
+        Assert.Equal(new[] { newFile }, Directory.GetFiles(plugins, "*.dll"));
+
+        // The next check sees the release in place under its new name.
+        var again = new Updater(new FakeSource { Release = ReleaseOf(BuiltVersion) }, store, Older, newFile, Path.Combine(_dir, "config", "subremover-update"));
+        Assert.Equal(UpdateOutcome.WaitingForRestart, await again.Run(true, false, null, CancellationToken.None));
     }
 
     [Fact]
@@ -305,7 +331,7 @@ public class UpdateTests : IDisposable
                  {
                      (new FakeSource { Release = null }, "no SubTools release"),
                      (new FakeSource { Release = pre }, "no SubTools release"),
-                     (new FakeSource { Release = ReleaseOf(BuiltVersion, withAsset: false) }, "has no Emby.Subremover.dll"),
+                     (new FakeSource { Release = ReleaseOf(BuiltVersion, withAsset: false) }, "has no Emby.SubTools.dll"),
                      (new FakeSource { Throw = new HttpRequestException("No such host is known") }, "The update check failed: No such host is known")
                  })
         {

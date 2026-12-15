@@ -165,6 +165,7 @@ namespace Emby.Subremover
             var candidates = new List<string>();
             if (!string.IsNullOrEmpty(location)) candidates.Add(Path.Combine(pluginsPath, Path.GetFileName(location)));
             candidates.Add(Path.Combine(pluginsPath, Updater.AssetName));
+            candidates.Add(Path.Combine(pluginsPath, Updater.LegacyAssetName));
             if (!string.IsNullOrEmpty(location)) candidates.Add(location);
             return candidates.FirstOrDefault(File.Exists) ?? candidates[0];
         }
