@@ -29,7 +29,7 @@ Update SubFinder to **1.1.0** (it stands aside when SubTools 1.3 is there), then
 
 ## The pages
 
-Tabs: **Run · Find subtitles · Remove subtitles · Subtitle files · OCR · Backups · Errors · Logs**, in the order a run does its steps. One list of libraries for every step (Run tab). One Logs tab for both tools.
+Tabs: **Run · Find subtitles · Remove subtitles · Subtitle files · OCR · Backups · Errors · Logs**, in the order a run does its steps. One list of libraries for every step (Run tab). One Logs tab for both tools, with *Keep run logs for (days)* (moved there from the Run tab).
 
 - **Find subtitles**: run it on its own (**▶ Find subtitles now**, **🔍 Find subtitles only** on the Run tab) to use the day's downloads without the other steps; **🔄 Rescan media**; Found and Not found tabs with what the run log said for each video.
 - **Errors**: a table of what happened, with **Show** and **because of** filters, **✕ Clear try count**, and a SKIPPED line that says why the video kept failing. Big clears are one line.

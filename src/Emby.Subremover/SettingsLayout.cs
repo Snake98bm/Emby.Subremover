@@ -112,7 +112,6 @@ namespace Emby.Subremover
                     F(nameof(PluginOptions.UpdateToBeta)),
                     H("Advanced"),
                     F(nameof(PluginOptions.VideosAtOnce)),
-                    F(nameof(PluginOptions.KeepLogDays)),
                     F(nameof(PluginOptions.ShowInSidebar)),
                     F(nameof(PluginOptions.ReprocessAll))
                 }
@@ -211,7 +210,9 @@ namespace Emby.Subremover
             {
                 Id = SettingsTabId.Logs, Name = "Logs", Entries = new[]
                 {
-                    W(LogsWidget)
+                    W(LogsWidget),
+                    H("Keeping logs"),
+                    F(nameof(PluginOptions.KeepLogDays))
                 }
             },
             new TabLayout

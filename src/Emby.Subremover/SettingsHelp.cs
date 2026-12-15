@@ -112,9 +112,6 @@ namespace Emby.Subremover
                 "side, which makes Test mode runs several times faster. Changing a video (rewriting it, OCR) still happens one at a " +
                 "time: it's limited by the speed of your disk or network share, and OCR already uses two CPU cores. Everything " +
                 "SubRemover starts runs at below-normal priority, so playback comes first. Use 1 to check one video at a time."),
-            (SettingsTabId.Run, "Keep run logs for (days)",
-                "Each run writes its own log in Emby's log folder (the Logs tab shows them). When a run starts, logs older than " +
-                "this are deleted. The newest 30 are always kept, however old, and never more than 2000, however young."),
             (SettingsTabId.Run, "Show in the server sidebar menu",
                 "Lists SubRemover in the Server section of the sidebar, next to Dashboard and Libraries. It's always under Plugins too. After changing it, click Save " +
                 "and then hold Ctrl and press F5 (on a Mac: Cmd+Shift+R). That reloads the Emby page fully; a plain F5 can " +
@@ -443,9 +440,12 @@ namespace Emby.Subremover
                 "1 MB (its oldest lines are removed when it grows past that)."),
             (SettingsTabId.Logs, "Which logs",
                 "Each tool keeps its own logs, and you see one tool's at a time. 'Remove and fix subtitles' is the runs of this page " +
-                "(subremover-….txt). 'Find subtitles' is the runs of the Find subtitles tab (subfinder-….txt, kept for the days set " +
-                "there); its subfinder-successes.log and subfinder-failures.log, which run across all runs, are on that tab's " +
-                "Successes and Errors tabs."),
+                "(subremover-….txt). 'Find subtitles' is the runs of the Find subtitles tab (subfinder-….txt); its " +
+                "subfinder-successes.log and subfinder-failures.log, which run across all runs, are on that tab's Found and " +
+                "Not found tabs."),
+            (SettingsTabId.Logs, "Keep run logs for (days)",
+                "Each run writes its own log in Emby's log folder (shown above), for both tools. When a run starts, logs older " +
+                "than this are deleted. The newest 30 are always kept, however old, and never more than 2000, however young."),
         };
 
         /// <summary>The help entries for one tab, in tab order.</summary>
