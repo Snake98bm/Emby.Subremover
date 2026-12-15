@@ -30,7 +30,9 @@ It was inspired by the old *SubKiller* plugin, which no longer works on current 
 
 ## Find subtitles (was SubFinder)
 
-From 1.3.0 SubTools also does what the SubFinder plugin did: for each movie and episode with no text subtitle in the languages you pick, it finds a matching `.srt` within the provider's daily download limit, checks it against the video (language, length, timing) and keeps it next to the video. It is the **Find subtitles** tab of the SubTools page, with its own tabs: Settings, Account, Matching, Order and quota, **Hash-matched** (the downloads by video hash that used to be on the Subtitle files tab), Found and Not found. Its logs are on the one **Logs** tab: pick **Find subtitles** under Tool.
+From 1.3.0 SubTools also does what the SubFinder plugin did: for each movie and episode with no text subtitle in the languages you pick, it finds a matching `.srt` within the provider's daily download limit, checks it against the video (language, length, timing) and keeps it next to the video. It is the **Find subtitles** tab of the SubTools page, with its own tabs: Settings, Accounts, Matching, Order and quota, **Hash-matched** (the downloads by video hash that used to be on the Subtitle files tab), Found and Not found. Its logs are on the one **Logs** tab: pick **Find subtitles** under Tool.
+
+From 1.4.0 it can search four sources, each with its own daily allowance, in the order set on the **Accounts** tab: its own OpenSubtitles account, **SubDL** (subdl.com) and **SubSource** (subsource.net) with your own free API keys, and Emby's subtitle downloaders. SubDL and SubSource are reached through their public APIs (subdl.com/api-doc, subsource.net/api-docs); the code is SubTools' own. Their subtitles come as zips: the `.srt` for the movie or episode is taken out in memory (season packs give the file named for the episode; RAR isn't supported).
 
 **One run, in order (from 1.3.0-beta.3).** There is one run, started and stopped on the **Run** tab or scheduled under Scheduled Tasks → SubTools → *SubTools run*. It does every step that is ticked on the Run tab, in this order:
 

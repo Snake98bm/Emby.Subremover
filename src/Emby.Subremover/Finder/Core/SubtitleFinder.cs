@@ -70,7 +70,7 @@ namespace Emby.Subremover.Finder.Core
     /// <summary>
     /// One run: goes through the videos in order and, for each language a video still needs, asks the sources for
     /// subtitles, downloads the best candidate, checks it, and keeps it or rejects it. The sources are used in the order
-    /// given (SubFinder's own account, then Emby's); when one runs out the next takes over, in the middle of a video if
+    /// given (the order on the Accounts tab); when one runs out the next takes over, in the middle of a video if
     /// need be. Knows nothing of Emby, so it can be tested with made-up sources.
     /// </summary>
     public sealed class SubtitleFinder
@@ -243,6 +243,8 @@ namespace Emby.Subremover.Finder.Core
             foreach (var s in _sources)
             {
                 if (s.Source.Account == Accounts.Own) Totals.OwnUsed = s.Used;
+                else if (s.Source.Account == Accounts.SubDl) Totals.SubDlUsed = s.Used;
+                else if (s.Source.Account == Accounts.SubSource) Totals.SubSourceUsed = s.Used;
                 else Totals.EmbyUsed = s.Used;
             }
             if (Totals.NotThere > 0)
@@ -453,7 +455,8 @@ namespace Emby.Subremover.Finder.Core
                     }
 
                     budget.FailuresInARow = 0;
-                    budget.Left--;
+                    // Emby's downloaders other than OpenSubtitles don't come off Emby's count (OpenSubtitles' 20 a day).
+                    if (candidate.CountsTowardsLimit) budget.Left--;
                     budget.Used++;
                     downloads++;
                     if (file.Quota != null)
@@ -697,7 +700,7 @@ namespace Emby.Subremover.Finder.Core
                     VideoStamp = stamp,
                     LogFile = _logFile,
                     LogLines = DownloadResults.IsSuccess(result) ? (_log as RunLog)?.Captured() : null,
-                    Counted = counted
+                    Counted = counted && c.CountsTowardsLimit
                 });
             }
             catch (Exception ex)
@@ -727,6 +730,8 @@ namespace Emby.Subremover.Finder.Core
             if (t.Skipped > 0) sb.Append($", {t.Skipped} skipped (looked at before; Not found tab)");
             if (t.NotThere > 0) sb.Append($", {t.NotThere} whose file wasn't there");
             sb.Append($". Downloads used: {t.OwnUsed} on SubFinder's own account, {t.EmbyUsed} on Emby's");
+            if (t.SubDlUsed > 0) sb.Append($", {t.SubDlUsed} on SubDL");
+            if (t.SubSourceUsed > 0) sb.Append($", {t.SubSourceUsed} on SubSource");
             if (t.TestMode) sb.Append(" (would be)");
             sb.Append('.');
             if (!string.IsNullOrEmpty(t.Stopped)) sb.Append(" Stopped early: " + t.Stopped + ".");

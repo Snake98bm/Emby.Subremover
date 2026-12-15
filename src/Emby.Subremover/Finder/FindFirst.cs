@@ -58,7 +58,7 @@ namespace Emby.Subremover.Finder
         internal static bool InUse(FinderPluginOptions options, Finder.Core.RunSummary lastRun, bool stepOn, int libraryFolders, DateTime nowUtc)
         {
             if (options.TestMode || libraryFolders == 0 || !options.WantedLanguageList().Any()) return false;
-            if (!options.UseEmbyAccount && !options.OwnAccountReady) return false;
+            if (!options.AnySourceReady) return false;
             if (stepOn || options.AutoStart) return true;
             return lastRun != null && !lastRun.TestMode && lastRun.Problem == null && nowUtc - lastRun.FinishedUtc < InUseFor;
         }

@@ -67,7 +67,7 @@ namespace Emby.Subremover.Finder
         // ---- Account
 
         [DisplayName("Use an OpenSubtitles account of its own")]
-        [Description("Downloads with the account below first, and only uses Emby's account once this one has none left.")]
+        [Description("Talks to OpenSubtitles itself with the account below, which has a daily limit of its own.")]
         public bool UseOwnAccount { get; set; }
 
         [DisplayName("OpenSubtitles API key")]
@@ -94,9 +94,47 @@ namespace Emby.Subremover.Finder
         [MaxValue(10000)]
         public int OwnDailyLimit { get; set; } = 20;
 
-        [DisplayName("Fall back to Emby's subtitle search")]
-        [Description("When the own account has no downloads left (or isn't set up), carry on with Emby's subtitle downloaders and the logins Emby has.")]
+        [DisplayName("Use Emby's subtitle downloaders")]
+        [Description("Emby's subtitle search, with the downloaders installed in Emby and the logins Emby has. Only its OpenSubtitles downloads count against the daily limit on the Order and quota tab.")]
         public bool UseEmbyAccount { get; set; } = true;
+
+        [DisplayName("Order the sources are tried in")]
+        [Description("Each video asks the first source that is on and has downloads left; when it offers nothing usable, or runs out, the next one takes over.")]
+        public string SourceOrder { get; set; } = string.Join(",", Accounts.DefaultOrder);
+
+        [DisplayName("Use SubDL")]
+        [Description("Searches and downloads at subdl.com with your own free API key.")]
+        public bool UseSubDl { get; set; }
+
+        [DisplayName("SubDL API key")]
+        [Description("From subdl.com: sign in, open your account's API page and copy the key. Saved on this server; never shown again or written to a log.")]
+        [VisibleCondition(nameof(UseSubDl), SimpleCondition.IsTrue)]
+        [Secret]
+        public string SubDlApiKey { get; set; } = string.Empty;
+
+        [DisplayName("SubDL downloads a day")]
+        [Description("SubFinder stops using SubDL for the day after this many downloads (counted from midnight UTC). A free key shows 50. 0 = no limit.")]
+        [VisibleCondition(nameof(UseSubDl), SimpleCondition.IsTrue)]
+        [MinValue(0)]
+        [MaxValue(10000)]
+        public int SubDlDailyLimit { get; set; } = 50;
+
+        [DisplayName("Use SubSource")]
+        [Description("Searches and downloads at subsource.net with your own free API key.")]
+        public bool UseSubSource { get; set; }
+
+        [DisplayName("SubSource API key")]
+        [Description("From subsource.net: sign in, open Dashboard, API and copy the key. Saved on this server; never shown again or written to a log.")]
+        [VisibleCondition(nameof(UseSubSource), SimpleCondition.IsTrue)]
+        [Secret]
+        public string SubSourceApiKey { get; set; } = string.Empty;
+
+        [DisplayName("SubSource downloads a day")]
+        [Description("SubFinder stops using SubSource for the day after this many downloads. A free key may make 7,200 requests a day, searches included. 0 = no limit of SubFinder's own.")]
+        [VisibleCondition(nameof(UseSubSource), SimpleCondition.IsTrue)]
+        [MinValue(0)]
+        [MaxValue(10000)]
+        public int SubSourceDailyLimit { get; set; } = 200;
 
         // ---- Matching
 
@@ -224,5 +262,12 @@ namespace Emby.Subremover.Finder
             .Select(l => Languages.Normalize(l.Trim())).Where(l => l != "und").Distinct();
 
         public bool OwnAccountReady => UseOwnAccount && OpenSubtitlesSource.IsSetUp(OwnApiKey, OwnUserName, OwnPassword);
+
+        /// <summary>At least one source can be used: Emby's downloaders, or one of SubTools' own that is set up.</summary>
+        public bool AnySourceReady => UseEmbyAccount || OwnAccountReady || SubDlReady || SubSourceReady;
+
+        public bool SubDlReady => UseSubDl && SubDlSource.IsSetUp(SubDlApiKey);
+
+        public bool SubSourceReady => UseSubSource && SubSourceSource.IsSetUp(SubSourceApiKey);
     }
 }

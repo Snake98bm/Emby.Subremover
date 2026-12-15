@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Linq;
 using System.Reflection;
 using System.Text.RegularExpressions;
+using Emby.Subremover.Finder.Core;
 using MediaBrowser.Model.Attributes;
 
 namespace Emby.Subremover.Finder
@@ -33,6 +34,8 @@ namespace Emby.Subremover.Finder
         // The page's own parts, drawn by settings.js.
         internal const string RunNoteWidget = "runNote";
         internal const string AccountWidget = "account";
+        internal const string SubDlWidget = "subdlKey";
+        internal const string SubSourceWidget = "subsourceKey";
         internal const string QuotaWidget = "quota";
         internal const string SuccessesWidget = "successes";
         internal const string ErrorsWidget = "errors";
@@ -63,16 +66,29 @@ namespace Emby.Subremover.Finder
             },
             new TabLayout
             {
-                Id = SettingsTabId.Account, Name = "Account", Entries = new[]
+                // The id stays "Account" so links and saved tabs keep working; the page says "Accounts".
+                Id = SettingsTabId.Account, Name = "Accounts", Entries = new[]
                 {
-                    H("Its own OpenSubtitles account"),
+                    H("Order"),
+                    F(nameof(FinderPluginOptions.SourceOrder)),
+                    H("OpenSubtitles (its own account)"),
                     F(nameof(FinderPluginOptions.UseOwnAccount)),
                     F(nameof(FinderPluginOptions.OwnApiKey)),
                     F(nameof(FinderPluginOptions.OwnUserName)),
                     F(nameof(FinderPluginOptions.OwnPassword)),
                     F(nameof(FinderPluginOptions.OwnDailyLimit)),
                     W(AccountWidget),
-                    H("Emby's account"),
+                    H("SubDL"),
+                    F(nameof(FinderPluginOptions.UseSubDl)),
+                    F(nameof(FinderPluginOptions.SubDlApiKey)),
+                    F(nameof(FinderPluginOptions.SubDlDailyLimit)),
+                    W(SubDlWidget),
+                    H("SubSource"),
+                    F(nameof(FinderPluginOptions.UseSubSource)),
+                    F(nameof(FinderPluginOptions.SubSourceApiKey)),
+                    F(nameof(FinderPluginOptions.SubSourceDailyLimit)),
+                    W(SubSourceWidget),
+                    H("Emby's subtitle downloaders"),
                     F(nameof(FinderPluginOptions.UseEmbyAccount))
                 }
             },
@@ -174,6 +190,12 @@ namespace Emby.Subremover.Finder
                 dto.Kind = p.GetCustomAttribute<EditMultilSelectAttribute>() != null ? "multiselect" : "select";
                 dto.Source = source;
             }
+            else if (name == nameof(FinderPluginOptions.SourceOrder))
+            {
+                // Drawn as a list with up and down buttons; saved as "own,subdl,subsource,emby".
+                dto.Kind = "order";
+                dto.Options = Accounts.DefaultOrder.Select(a => new FinderOptionDto { Value = a, Name = SourceName(a) }).ToList();
+            }
             else if (IsSecret(p)) dto.Kind = "secret";
             else dto.Kind = "text";
 
@@ -187,6 +209,18 @@ namespace Emby.Subremover.Finder
                 };
             }
             return dto;
+        }
+
+        /// <summary>The name a source has on the Accounts tab.</summary>
+        internal static string SourceName(string account)
+        {
+            switch (account)
+            {
+                case Accounts.Own: return "OpenSubtitles (its own account)";
+                case Accounts.SubDl: return "SubDL";
+                case Accounts.SubSource: return "SubSource";
+                default: return "Emby's subtitle downloaders";
+            }
         }
 
         /// <summary>"NextToOriginal" → "Next to original".</summary>
@@ -244,6 +278,8 @@ namespace Emby.Subremover.Finder
                     // An empty box keeps what's saved; the page can't show it, so it can't send it back either.
                     if (text.Length > 0) p.SetValue(options, text);
                 }
+                else if (pair.Key == nameof(FinderPluginOptions.SourceOrder))
+                    p.SetValue(options, string.Join(",", Accounts.Order(text)));
                 else p.SetValue(options, text.Trim());
             }
             return null;

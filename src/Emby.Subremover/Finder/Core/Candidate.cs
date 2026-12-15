@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 
 namespace Emby.Subremover.Finder.Core
@@ -58,6 +59,12 @@ namespace Emby.Subremover.Finder.Core
         /// <summary>Found by the wider second search (title only, any year): the year check allows two years either way.</summary>
         public bool WiderSearch { get; set; }
 
+        /// <summary>
+        /// Whether a download of it comes off the source's daily count. False for Emby's downloaders other than
+        /// OpenSubtitles: Emby's count is OpenSubtitles' 20 a day.
+        /// </summary>
+        public bool CountsTowardsLimit { get; set; } = true;
+
         /// <summary>Set by <see cref="CandidateRanker"/>.</summary>
         public int Score { get; set; }
 
@@ -71,7 +78,7 @@ namespace Emby.Subremover.Finder.Core
         public static string MatchWord(MatchKind kind) => kind == MatchKind.Hash ? "hash" : kind == MatchKind.Ids ? "ID" : "name";
     }
 
-    /// <summary>The two OpenSubtitles allowances a run can use.</summary>
+    /// <summary>The sources a run can use, each with its own daily allowance.</summary>
     public static class Accounts
     {
         /// <summary>SubFinder's own OpenSubtitles account.</summary>
@@ -80,8 +87,42 @@ namespace Emby.Subremover.Finder.Core
         /// <summary>Emby's subtitle search, with the logins Emby has.</summary>
         public const string Emby = "emby";
 
-        public static string Label(string account) =>
-            string.Equals(account, Own, StringComparison.OrdinalIgnoreCase) ? "SubFinder's own account" : "Emby's account";
+        /// <summary>SubDL, with its own API key.</summary>
+        public const string SubDl = "subdl";
+
+        /// <summary>SubSource, with its own API key.</summary>
+        public const string SubSource = "subsource";
+
+        /// <summary>The order the Accounts tab starts with.</summary>
+        public static readonly string[] DefaultOrder = { Own, SubDl, SubSource, Emby };
+
+        public static string Label(string account)
+        {
+            switch ((account ?? "").ToLowerInvariant())
+            {
+                case Own: return "SubFinder's own account";
+                case SubDl: return "SubDL";
+                case SubSource: return "SubSource";
+                default: return "Emby's account";
+            }
+        }
+
+        /// <summary>
+        /// The saved order ("subdl,own,emby,subsource") made whole: unknown names dropped, each source once, and any
+        /// source missing from it added at the end in the default order.
+        /// </summary>
+        public static List<string> Order(string saved)
+        {
+            var order = new List<string>();
+            foreach (var part in (saved ?? "").Split(','))
+            {
+                var name = part.Trim().ToLowerInvariant();
+                if (DefaultOrder.Contains(name) && !order.Contains(name)) order.Add(name);
+            }
+            foreach (var name in DefaultOrder)
+                if (!order.Contains(name)) order.Add(name);
+            return order;
+        }
     }
 
     /// <summary>One file at OpenSubtitles, by its file id, whichever account offers it.</summary>
@@ -92,6 +133,9 @@ namespace Emby.Subremover.Finder.Core
         {
             if (account == Accounts.Own)
                 return IsNumber(downloadId) ? "os-file:" + downloadId : null;
+            // SubDL and SubSource number their own subtitles; the same file from Emby's downloader isn't recognised.
+            if (account == Accounts.SubDl) return string.IsNullOrEmpty(downloadId) ? null : "subdl:" + downloadId;
+            if (account == Accounts.SubSource) return string.IsNullOrEmpty(subtitleId) ? null : "subsource:" + subtitleId;
             // Emby's OpenSubtitles downloader: "<hash>_en_srt_en_<file id>_False_<sdh>".
             if (provider == null || provider.Replace(" ", "").IndexOf("opensubtitles", StringComparison.OrdinalIgnoreCase) < 0) return null;
             var parts = (subtitleId ?? "").Split('_');

@@ -25,6 +25,10 @@ namespace Emby.Subremover.Finder.Core
             return Math.Max(0, dailyLimit - Math.Max(0, leaveUnused) - Math.Max(0, usedBySubFinder) - Math.Max(0, usedByOtherPlugins));
         }
 
+        /// <summary>SubDL or SubSource: the daily cap set on the Accounts tab, less what SubFinder downloaded since midnight UTC. 0 = no cap.</summary>
+        public static int ForCap(int dailyLimit, int usedSinceReset) =>
+            dailyLimit <= 0 ? NoLimit : Math.Max(0, dailyLimit - Math.Max(0, usedSinceReset));
+
         /// <summary>
         /// SubFinder's own account: what OpenSubtitles says is left; when it didn't say, its daily limit less what the
         /// record shows since the last reset.

@@ -56,6 +56,21 @@ namespace Emby.Subremover.Finder
     {
     }
 
+    [Route("/SubTools/Finder/Source/Test", "POST", Summary = "Tests the SubDL or SubSource API key with one search", IsHidden = true)]
+    [Authenticated(Roles = "Admin")]
+    public class FinderTestKey : IReturn<FinderStatusDto>
+    {
+        /// <summary>"subdl" or "subsource".</summary>
+        public string Source { get; set; }
+    }
+
+    [Route("/SubTools/Finder/Source/Forget", "POST", Summary = "Forgets the saved SubDL or SubSource API key", IsHidden = true)]
+    [Authenticated(Roles = "Admin")]
+    public class FinderForgetKey : IReturn<FinderSaveResultDto>
+    {
+        public string Source { get; set; }
+    }
+
     [Route("/SubTools/Finder/Account/Forget", "POST", Summary = "Forgets the saved API key, username and password", IsHidden = true)]
     [Authenticated(Roles = "Admin")]
     public class FinderForgetSignIn : IReturn<FinderSaveResultDto>
@@ -330,6 +345,19 @@ namespace Emby.Subremover.Finder
         {
             using (var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45)))
                 return await FinderModule.TestSignIn(timeout.Token).ConfigureAwait(false);
+        }
+
+        public async Task<object> Post(FinderTestKey request)
+        {
+            using (var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45)))
+                return await FinderModule.TestKey(request.Source, timeout.Token).ConfigureAwait(false);
+        }
+
+        public object Post(FinderForgetKey request)
+        {
+            var status = FinderModule.ForgetKey(request.Source);
+            var saved = FinderModule.OptionsForEditing();
+            return new FinderSaveResultDto { Ok = status.State == "Succeeded", Message = status.Text, Values = SettingsLayout.Values(saved), SavedSecrets = SettingsLayout.SavedSecrets(saved) };
         }
 
         public object Post(FinderForgetSignIn request)

@@ -271,9 +271,46 @@ define([], function () {
             return h('div', { class: 'sr-field' }, [h('label', { for: 'sr_' + field.Name, text: field.Label }), input, description(field)]);
         }
 
+        // The order the sources are tried in: a list with up and down buttons, saved as "own,subdl,subsource,emby".
+        function orderControl(field) {
+            var list = h('ol', { class: 'sr-order' });
+            var names = {};
+            (field.Options || []).forEach(function (o) { names[o.Value] = o.Name; });
+            function current() {
+                var picked = splitList(values[field.Name]).filter(function (v) { return names[v]; });
+                (field.Options || []).forEach(function (o) { if (picked.indexOf(o.Value) < 0) picked.push(o.Value); });
+                return picked;
+            }
+            function move(from, to) {
+                var order = current();
+                if (to < 0 || to >= order.length) return;
+                var item = order.splice(from, 1)[0];
+                order.splice(to, 0, item);
+                setValue(field.Name, order.join(','));
+                draw();
+            }
+            function draw() {
+                list.innerHTML = '';
+                var order = current();
+                order.forEach(function (v, i) {
+                    list.appendChild(h('li', { class: 'sr-order-item' }, [
+                        h('span', { class: 'sr-order-name', text: names[v] || v }),
+                        h('button', { type: 'button', class: 'sr-btn sr-small', text: '▲', title: 'Try earlier', 'aria-label': 'Move ' + (names[v] || v) + ' up', disabled: i === 0,
+                            onclick: function () { move(i, i - 1); } }),
+                        h('button', { type: 'button', class: 'sr-btn sr-small', text: '▼', title: 'Try later', 'aria-label': 'Move ' + (names[v] || v) + ' down', disabled: i === order.length - 1,
+                            onclick: function () { move(i, i + 1); } })
+                    ]));
+                });
+            }
+            draw();
+            redraw[field.Name] = draw;
+            return h('div', { class: 'sr-field' }, [h('span', { class: 'sr-label', text: field.Label }), list, description(field)]);
+        }
+
         function fieldControl(field) {
             fields[field.Name] = field;
-            var node = field.Kind === 'bool' ? boolControl(field)
+            var node = field.Kind === 'order' ? orderControl(field)
+                : field.Kind === 'bool' ? boolControl(field)
                 : field.Kind === 'multiselect' ? multiSelectControl(field)
                 : field.Kind === 'select' ? selectControl(field)
                 : field.Kind === 'secret' ? secretControl(field)
@@ -412,6 +449,48 @@ define([], function () {
             node.classList.add('sr-indent');
             return node;
         }
+
+        // Test key and Forget for SubDL or SubSource: shows with the source's own settings.
+        function keyWidget(source, label, onField) {
+            var box = h('div', { class: 'sr-status', role: 'status' });
+            var test = h('button', { type: 'button', class: 'sr-btn', text: '🔑 Test key', onclick: function () {
+                save().then(function (ok) {
+                    if (!ok) return;
+                    test.disabled = true;
+                    showStatus(box, { Caption: label, Text: 'Testing…', State: 'InProgress' });
+                    postJson('SubTools/Finder/Source/Test', { Source: source }).then(function (s) {
+                        test.disabled = false;
+                        showStatus(box, s);
+                        refreshStatus();
+                    }, function (err) {
+                        test.disabled = false;
+                        errorText(err).then(function (t) { showStatus(box, { Caption: label, Text: 'Couldn\'t test the key: ' + t, State: 'Failed' }); });
+                    });
+                });
+            } });
+            var forget = h('button', { type: 'button', class: 'sr-btn sr-danger', text: 'Forget the saved key', onclick: function () {
+                if (!window.confirm('Forget the saved ' + label + ' API key?')) return;
+                postJson('SubTools/Finder/Source/Forget', { Source: source }).then(function (r) {
+                    applySaved(r, toolValues());
+                    showStatus(box, { Caption: label, Text: r.Message, State: r.Ok ? 'Succeeded' : 'Failed' });
+                    refreshStatus();
+                }, function (err) {
+                    errorText(err).then(function (t) { showStatus(box, { Caption: label, Text: 'Couldn\'t forget it: ' + t, State: 'Failed' }); });
+                });
+            } });
+            var node = h('div', {}, [
+                h('div', { class: 'sr-buttons' }, [test, forget,
+                    h('span', { class: 'sr-muted', text: 'Test key saves the settings and makes one search. It uses no download.' })]),
+                box
+            ]);
+            fields['__' + source] = { VisibleIf: { Field: onField, Is: 'IsTrue' } };
+            rows['__' + source] = node;
+            node.classList.add('sr-indent');
+            return node;
+        }
+
+        function subdlKeyWidget() { return keyWidget('subdl', 'SubDL', 'UseSubDl'); }
+        function subsourceKeyWidget() { return keyWidget('subsource', 'SubSource', 'UseSubSource'); }
 
         // ---------------------------------------------------------------- Successes tab
 
@@ -785,7 +864,7 @@ define([], function () {
             }, 4000);
         }
 
-        var WIDGETS = { hashSubs: hashWidget, runNote: runNoteWidget, account: accountWidget, quota: quotaWidget, successes: successesWidget, errors: errorsWidget, };
+        var WIDGETS = { hashSubs: hashWidget, runNote: runNoteWidget, account: accountWidget, subdlKey: subdlKeyWidget, subsourceKey: subsourceKeyWidget, quota: quotaWidget, successes: successesWidget, errors: errorsWidget, };
 
         // ---------------------------------------------------------------- draw
 
