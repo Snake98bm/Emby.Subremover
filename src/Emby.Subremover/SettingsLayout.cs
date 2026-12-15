@@ -19,7 +19,8 @@ namespace Emby.Subremover
         Errors,
         Logs,
         HashMatched,
-        Ocr
+        Ocr,
+        Updates
     }
 
     /// <summary>
@@ -105,11 +106,6 @@ namespace Emby.Subremover
                     F(nameof(PluginOptions.ProcessNewVideos)),
                     F(nameof(PluginOptions.ResumeInterruptedRuns)),
                     F(nameof(PluginOptions.ResumeAfterRestart)),
-                    H("Updates"),
-                    W(UpdateWidget),
-                    F(nameof(PluginOptions.AutoUpdate)),
-                    F(nameof(PluginOptions.RestartForUpdate)),
-                    F(nameof(PluginOptions.UpdateToBeta)),
                     H("Advanced"),
                     F(nameof(PluginOptions.VideosAtOnce)),
                     F(nameof(PluginOptions.ShowInSidebar)),
@@ -213,6 +209,17 @@ namespace Emby.Subremover
                     W(LogsWidget),
                     H("Keeping logs"),
                     F(nameof(PluginOptions.KeepLogDays))
+                }
+            },
+            new TabLayout
+            {
+                Id = SettingsTabId.Updates, Name = "Updates", Entries = new[]
+                {
+                    H("Updates"),
+                    W(UpdateWidget),
+                    F(nameof(PluginOptions.AutoUpdate)),
+                    F(nameof(PluginOptions.RestartForUpdate)),
+                    F(nameof(PluginOptions.UpdateToBeta))
                 }
             },
             new TabLayout

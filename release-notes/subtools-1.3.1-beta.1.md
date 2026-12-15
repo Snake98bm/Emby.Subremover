@@ -19,6 +19,12 @@ The summary above the Built-in subtitles list only names what is there, in sente
 
 - Long lists on **Find subtitles** (*Not found* and *Found*) scroll in their own box, a few rows high, like the Backups clean-up list, so the page stays short. The Built-in subtitles list does the same.
 - The log on the **Logs** tab has the same background as the Errors tab's history.
+- The ad text suggestions on **Subtitle files** ("Found in your subtitle files, not on the list yet") have their explanation above the list, and the list scrolls in a box a few rows high.
+- **Save** sits above each tab's Help, right after the last setting, on both pages.
+
+## Updates has its own tab
+
+*Check for updates now*, *Install now*, *Install updates automatically*, *restart Emby to finish an update* and *Update to beta versions* moved from the Run tab to a new **Updates** tab, after Logs. They say SubTools now, and the scheduled task is called **Check for SubTools updates** (same task, same schedule).
 
 ## Install
 

@@ -362,7 +362,7 @@ namespace Emby.Subremover
         public bool ResumeAfterRestart { get; set; } = true;
 
         [DisplayName("Install updates automatically")]
-        [Description("Once a day, checks GitHub for a newer SubRemover release and installs it. It starts working when Emby restarts.")]
+        [Description("Once a day, checks GitHub for a newer SubTools release and installs it. It starts working when Emby restarts.")]
         public bool AutoUpdate { get; set; } = true;
 
         [DisplayName("...restart Emby to finish an update when nothing is playing")]

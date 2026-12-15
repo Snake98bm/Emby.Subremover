@@ -135,6 +135,14 @@ define([], function () {
             el('srTabs').querySelectorAll('.sr-tab').forEach(function (b) { b.setAttribute('aria-selected', b.getAttribute('data-tab') === id ? 'true' : 'false'); });
             view.querySelectorAll('.sr-panel').forEach(function (p) { p.classList.toggle('sr-active', p.getAttribute('data-panel') === id); });
             try { sessionStorage.setItem('subFinderTab', id); } catch (e) { }
+            // Save sits above the tab's Help, not under it, so it is in reach after the last setting.
+            var bar = view.querySelector('.sr-savebar');
+            var panel = view.querySelector('.sr-panel.sr-active');
+            var help = panel && panel.querySelector('.sr-helpbox');
+            if (bar) {
+                if (help) panel.insertBefore(bar, help);
+                else el('srForm').appendChild(bar);
+            }
             if (id === 'Successes') loadSuccesses();
             if (id === 'Errors') loadErrors();
             if (id === 'Order') refreshStatus();
@@ -782,6 +790,9 @@ define([], function () {
             var tabs = el('srTabs');
             var panels = el('srPanels');
             tabs.innerHTML = '';
+            // The Save bar may sit inside a panel (above its Help): put it back before the panels are drawn again.
+            var savebar = view.querySelector('.sr-savebar');
+            if (savebar) el('srForm').appendChild(savebar);
             panels.innerHTML = '';
             fields = {}; rows = {}; redraw = {};
 

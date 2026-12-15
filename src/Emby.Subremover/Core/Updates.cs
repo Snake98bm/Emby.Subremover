@@ -256,7 +256,7 @@ namespace Emby.Subremover.Core
 
                 var release = await _source.Latest(Beta, cancellationToken).ConfigureAwait(false);
                 if (release == null || string.IsNullOrEmpty(release.tag_name) || release.draft || (release.prerelease && !Beta))
-                    return Fail(state, "GitHub has no SubRemover release yet.", log);
+                    return Fail(state, "GitHub has no SubTools release yet.", log);
                 if (!PluginVersion.TryParse(release.tag_name, out var latest))
                     return Fail(state, $"The newest release's name '{release.tag_name}' isn't a version.", log);
 
@@ -267,7 +267,7 @@ namespace Emby.Subremover.Core
 
                 if (!latest.IsNewerThan(_running))
                 {
-                    log?.Invoke($"SubRemover v{_running} is up to date (newest release v{latest})");
+                    log?.Invoke($"SubTools v{_running} is up to date (newest release v{latest})");
                     state.InstalledVersion = null;
                     state.RestartedFor = null;
                     return Done(state, UpdateOutcome.UpToDate);
@@ -281,8 +281,8 @@ namespace Emby.Subremover.Core
                 {
                     if (state.RestartedFor == latest.ToString() && !manual)
                     {
-                        state.Problem = $"Emby was restarted for v{latest}, but SubRemover v{_running} is still running. " +
-                                        $"Check the plugins folder for a second SubRemover DLL; the new one is {_pluginFile}.";
+                        state.Problem = $"Emby was restarted for v{latest}, but SubTools v{_running} is still running. " +
+                                        $"Check the plugins folder for a second SubTools DLL (Emby.Subremover.dll); the new one is {_pluginFile}.";
                         log?.Invoke("SubRemover: " + state.Problem);
                         return Done(state, UpdateOutcome.StillOld);
                     }
@@ -292,7 +292,7 @@ namespace Emby.Subremover.Core
 
                 if (!install)
                 {
-                    log?.Invoke($"SubRemover v{latest} is available (running v{_running}); installing updates is off");
+                    log?.Invoke($"SubTools v{latest} is available (running v{_running}); installing updates is off");
                     return Done(state, UpdateOutcome.Available);
                 }
 
@@ -459,7 +459,7 @@ namespace Emby.Subremover.Core
             AssemblyName name;
             try { name = System.Reflection.AssemblyName.GetAssemblyName(file); }
             catch (Exception) { return "it isn't a .NET DLL"; }
-            if (!string.Equals(name.Name, Updater.AssemblyName, StringComparison.Ordinal)) return $"it is {name.Name}, not SubRemover";
+            if (!string.Equals(name.Name, Updater.AssemblyName, StringComparison.Ordinal)) return $"it is {name.Name}, not SubTools";
             if (name.Version == null || !PluginVersion.From(name.Version).SameNumbers(expected))
                 return $"it is version {name.Version}, not {expected}";
             return null;
@@ -473,7 +473,7 @@ namespace Emby.Subremover.Core
         /// <param name="previousCopy">Where a copy of the replaced DLL is kept.</param>
         internal static void Swap(string newFile, string target, string previousCopy)
         {
-            if (!File.Exists(target)) throw new FileNotFoundException("SubRemover's DLL isn't where Emby loaded it from", target);
+            if (!File.Exists(target)) throw new FileNotFoundException("SubTools' DLL isn't where Emby loaded it from", target);
 
             Directory.CreateDirectory(Path.GetDirectoryName(previousCopy));
             File.Copy(target, previousCopy, true);

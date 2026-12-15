@@ -136,6 +136,14 @@ define([], function () {
             view.querySelectorAll('.sr-tab').forEach(function (b) { b.setAttribute('aria-selected', b.getAttribute('data-tab') === id ? 'true' : 'false'); });
             view.querySelectorAll('.sr-panel').forEach(function (p) { p.classList.toggle('sr-active', p.getAttribute('data-panel') === id); });
             try { sessionStorage.setItem('subRemoverTab', id); } catch (e) { }
+            // Save sits above the tab's Help, not under it, so it is in reach after the last setting.
+            var bar = view.querySelector('.sr-savebar');
+            var panel = view.querySelector('.sr-panel.sr-active');
+            var help = panel && panel.querySelector('.sr-helpbox');
+            if (bar) {
+                if (help) panel.insertBefore(bar, help);
+                else if (el('srForm')) el('srForm').appendChild(bar);
+            }
             if (id === 'Logs') loadLog(null);
             if (id === 'Backups') loadReasons();
             if (id === 'Errors') loadErrors();
@@ -492,11 +500,12 @@ define([], function () {
                 if (redraw.SubtitleAdText) redraw.SubtitleAdText();
                 showAds(r);
             } });
-            list.appendChild(h('div', { class: 'sr-card' }, [
-                h('div', { class: 'sr-help', text: 'Found in your subtitle files, not on the list yet. Tick the ones that are ads, add them, then click Save.' }),
-                table,
-                h('div', { class: 'sr-buttons' }, [add])
-            ]));
+            // The explanation above the list, the list in a box a few rows high (like the clean-up list), the button under it.
+            var scroller = h('div', { class: 'sr-scroll' }, [table]);
+            list.appendChild(h('div', { class: 'sr-help', text: 'Found in your subtitle files, not on the list yet. Tick the ones that are ads, add them, then click Save.' }));
+            list.appendChild(scroller);
+            list.appendChild(h('div', { class: 'sr-buttons' }, [add]));
+            fitRows(scroller, table, 5);
         }
 
         var adTimer;
@@ -1380,6 +1389,9 @@ define([], function () {
             var tabs = el('srTabs');
             var panels = el('srPanels');
             tabs.innerHTML = '';
+            // The Save bar may sit inside a panel (above its Help): put it back before the panels are drawn again.
+            var bar = view.querySelector('.sr-savebar');
+            if (bar && el('srForm')) el('srForm').appendChild(bar);
             panels.innerHTML = '';
             fields = {}; rows = {}; redraw = {}; modeRedraw = [];
 
