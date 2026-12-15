@@ -56,7 +56,7 @@ There is no setting that changes a video in place. To keep hardlinks, leave the 
 
 ## Install
 
-1. Download `Emby.Subremover.dll` from the [Releases](../../releases) page, or build it yourself (below).
+1. Download `Emby.SubTools.dll` from the [Releases](../../releases) page, or build it yourself (below; the build makes `Emby.Subremover.dll`, the same file under its old name). Releases still carry a copy named `Emby.Subremover.dll` for older versions' updaters. **Upgrading by hand from SubRemover or SubTools 1.3.1-beta.1 or older:** delete `Emby.Subremover.dll` from the plugins folder, so Emby doesn't load the plugin twice. An update from inside the plugin does that for you.
 2. Stop Emby Server and copy the DLL into Emby's `plugins` folder. The default locations are:
 
    | System | Plugins folder |
@@ -70,7 +70,7 @@ There is no setting that changes a video in place. To keep hardlinks, leave the 
    **Docker:** on the host, that's the `plugins` folder inside the folder you mapped to `/config`, e.g. `/docker/emby/config/plugins`. Stop the container first (`docker stop emby`), and give the DLL the same owner as the other files in that folder (your PUID/PGID). Or copy it straight into the container, using your container's name:
 
    ```bash
-   docker cp Emby.Subremover.dll emby:/config/plugins/
+   docker cp Emby.SubTools.dll emby:/config/plugins/
    ```
 3. Start Emby (Docker: `docker start emby`) and press **Ctrl+F5** in your browser so the menus reload.
 4. Go to **Settings → Plugins → SubRemover** (or **SubRemover** in the **Server** section of the sidebar). On the **Run** tab pick your libraries and leave both **Test modes** on; on the **Remove subtitles** tab pick your languages, or click **Quick setup: English + no language**. Click **Save**.

@@ -204,7 +204,17 @@ namespace Emby.Subremover.Core
     /// </summary>
     internal sealed class Updater
     {
-        internal const string AssetName = "Emby.Subremover.dll";
+        /// <summary>The DLL's file name since 1.3.1-beta.2, in releases and in Emby's plugins folder.</summary>
+        internal const string AssetName = "Emby.SubTools.dll";
+
+        /// <summary>
+        /// Its name before (SubRemover). Releases still carry a copy under this name, because the updater of an older
+        /// version only looks for that; an update moves the plugin over to <see cref="AssetName"/> and takes the old file
+        /// out of the plugins folder, so Emby never loads both.
+        /// </summary>
+        internal const string LegacyAssetName = "Emby.Subremover.dll";
+
+        /// <summary>The assembly inside keeps its name, so older updaters accept the file and Emby sees the same plugin.</summary>
         internal const string AssemblyName = "Emby.Subremover";
         internal const string Caption = "Updates";
         private const long MaxDownloadBytes = 100L * 1024 * 1024;
@@ -238,6 +248,14 @@ namespace Emby.Subremover.Core
         /// <summary>The copy of the DLL an update replaced, to put back by hand if the new one doesn't work.</summary>
         internal string PreviousCopy => Path.Combine(_workFolder, "previous", AssetName);
 
+        /// <summary>
+        /// Where the update goes: <see cref="AssetName"/> next to the running DLL. The same file as the running one,
+        /// except on the first update after the rename, when the running one still has the old name.
+        /// </summary>
+        internal string NewFile => string.Equals(Path.GetFileName(_pluginFile), LegacyAssetName, StringComparison.OrdinalIgnoreCase)
+            ? Path.Combine(Path.GetDirectoryName(_pluginFile) ?? "", AssetName)
+            : _pluginFile;
+
         /// <summary>The release found and, for <see cref="UpdateOutcome.Installed"/> and <see cref="UpdateOutcome.WaitingForRestart"/>, put in place.</summary>
         internal PluginVersion Latest { get; private set; }
 
@@ -253,6 +271,7 @@ namespace Emby.Subremover.Core
             try
             {
                 UpdateInstaller.CleanUp(_pluginFile);
+                UpdateInstaller.CleanUp(NewFile);
 
                 var release = await _source.Latest(Beta, cancellationToken).ConfigureAwait(false);
                 if (release == null || string.IsNullOrEmpty(release.tag_name) || release.draft || (release.prerelease && !Beta))
@@ -273,16 +292,18 @@ namespace Emby.Subremover.Core
                     return Done(state, UpdateOutcome.UpToDate);
                 }
 
-                var asset = release.assets?.FirstOrDefault(a => string.Equals(a.name, AssetName, StringComparison.OrdinalIgnoreCase));
+                // The new name first; a release from before the rename only has the old one.
+                var asset = release.assets?.FirstOrDefault(a => string.Equals(a.name, AssetName, StringComparison.OrdinalIgnoreCase))
+                            ?? release.assets?.FirstOrDefault(a => string.Equals(a.name, LegacyAssetName, StringComparison.OrdinalIgnoreCase));
 
                 // Already put in place by an earlier check: the plugin file is the release's own file (same size and SHA-256).
                 // Version numbers alone aren't enough: a local build "1.0.7-alpha.3" has the numbers of release 1.0.7.
-                if (asset != null && asset.size > 0 && UpdateInstaller.Verify(_pluginFile, latest, asset.size, asset.digest) == null)
+                if (asset != null && asset.size > 0 && UpdateInstaller.Verify(NewFile, latest, asset.size, asset.digest) == null)
                 {
                     if (state.RestartedFor == latest.ToString() && !manual)
                     {
                         state.Problem = $"Emby was restarted for v{latest}, but SubTools v{_running} is still running. " +
-                                        $"Check the plugins folder for a second SubTools DLL (Emby.Subremover.dll); the new one is {_pluginFile}.";
+                                        $"Check the plugins folder for a second SubTools DLL ({LegacyAssetName} or {AssetName}); the new one is {NewFile}.";
                         log?.Invoke("SubRemover: " + state.Problem);
                         return Done(state, UpdateOutcome.StillOld);
                     }
@@ -324,7 +345,7 @@ namespace Emby.Subremover.Core
                     if (problem != null) return Fail(state, $"The download of v{latest} was not installed: {problem}.", log);
 
                     cancellationToken.ThrowIfCancellationRequested();
-                    UpdateInstaller.Swap(download, _pluginFile, PreviousCopy);
+                    UpdateInstaller.Swap(download, _pluginFile, PreviousCopy, NewFile);
                 }
                 finally
                 {
@@ -333,7 +354,7 @@ namespace Emby.Subremover.Core
 
                 state.InstalledVersion = latest.ToString();
                 state.InstalledUtc = _utcNow();
-                log?.Invoke($"SubRemover: installed v{latest} in {_pluginFile} (v{_running} copied to {PreviousCopy}); it starts working when Emby restarts");
+                log?.Invoke($"SubRemover: installed v{latest} in {NewFile} (v{_running} copied to {PreviousCopy}); it starts working when Emby restarts");
                 return Done(state, UpdateOutcome.Installed);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -471,9 +492,38 @@ namespace Emby.Subremover.Core
         /// failure leaves the old one in place.
         /// </summary>
         /// <param name="previousCopy">Where a copy of the replaced DLL is kept.</param>
-        internal static void Swap(string newFile, string target, string previousCopy)
+        /// <param name="renameTo">Where the new DLL goes when it has a new file name (Emby.Subremover.dll becomes
+        /// Emby.SubTools.dll): the old file is then moved out of the way (to "x.dll.old"), so Emby loads only the new one.</param>
+        internal static void Swap(string newFile, string target, string previousCopy, string renameTo = null)
         {
             if (!File.Exists(target)) throw new FileNotFoundException("SubTools' DLL isn't where Emby loaded it from", target);
+            if (renameTo != null && !string.Equals(renameTo, target, StringComparison.OrdinalIgnoreCase))
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(previousCopy));
+                File.Copy(target, previousCopy, true);
+                // The new file in under its new name first; only then the old one out, so a failure leaves a working one.
+                var stagedNew = renameTo + ".new";
+                File.Copy(newFile, stagedNew, true);
+                try
+                {
+                    var oldName = FreeOldName(renameTo);
+                    if (File.Exists(renameTo)) File.Move(renameTo, oldName);
+                    File.Move(stagedNew, renameTo);
+                    try { File.Move(target, FreeOldName(target)); }
+                    catch (Exception)
+                    {
+                        // The old one can't go: take the new one back out rather than have Emby load the plugin twice.
+                        File.Move(renameTo, FreeOldName(renameTo));
+                        throw;
+                    }
+                }
+                finally
+                {
+                    try { if (File.Exists(stagedNew)) File.Delete(stagedNew); } catch (Exception) { }
+                }
+                foreach (var name in OldNames(target)) { try { File.Delete(name); } catch (Exception) { } }
+                return;
+            }
 
             Directory.CreateDirectory(Path.GetDirectoryName(previousCopy));
             File.Copy(target, previousCopy, true);

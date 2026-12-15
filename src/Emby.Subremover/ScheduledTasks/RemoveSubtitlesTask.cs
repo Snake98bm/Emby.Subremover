@@ -94,6 +94,9 @@ namespace Emby.Subremover.ScheduledTasks
 
         public async Task Execute(CancellationToken cancellationToken, IProgress<double> progress)
         {
+            // Two copies of SubTools in the plugins folder would both change the same files: nothing runs (banner on the page).
+            var blocked = Plugin.BlockedBecause();
+            if (blocked != null) throw new InvalidOperationException(blocked);
             // Set when NewVideoWatcher started this run: check only the videos Emby just added.
             var newVideos = Plugin.Instance.NewVideos.Take();
             // Set by "Retry now" on the Errors tab: the videos above are ones being retried, not new ones.
