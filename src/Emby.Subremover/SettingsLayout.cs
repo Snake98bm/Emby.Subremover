@@ -92,9 +92,10 @@ namespace Emby.Subremover
                     S(Steps[2]),
                     S(Steps[3]),
                     S(Steps[4]),
-                    // Two Test modes, in the steps' order: each says in its name which steps it covers.
+                    // Three Test modes, in the steps' order: each says in its name which steps it covers.
                     H(TestModeHeading),
                     F(nameof(PluginOptions.FindTestMode)),
+                    F(nameof(PluginOptions.RemoveTracksTestMode)),
                     F(nameof(PluginOptions.DryRun)),
                     F(nameof(PluginOptions.SubtitleFilesInTestMode)),
                     H("Settings for every run"),

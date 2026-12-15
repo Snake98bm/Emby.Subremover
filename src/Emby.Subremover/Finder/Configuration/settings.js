@@ -812,11 +812,10 @@ define([], function () {
             var row = el('srToolTabs');
             row.innerHTML = '';
             var here = h('span', { class: 'sr-tab', role: 'tab', 'aria-selected': 'true', text: 'Find subtitles' });
-            // The same place as on SubTools' page: after OCR, or after Subtitle files if there's no OCR tab.
-            var before = toolTabs.some(function (t) { return t.Id === 'Ocr'; }) ? 'Ocr' : 'SubtitleFiles';
+            // The same place as on SubTools' page: right after Run, before Remove subtitles (step 1 of a run comes first).
             toolTabs.forEach(function (t) {
                 row.appendChild(toolTabLink(t.Id, { class: 'sr-tab', role: 'tab', 'aria-selected': 'false', text: t.Name }));
-                if (t.Id === before) row.appendChild(here);
+                if (t.Id === 'Run') row.appendChild(here);
             });
             if (!here.parentNode) row.appendChild(here);
         }

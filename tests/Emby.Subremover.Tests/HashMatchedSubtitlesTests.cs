@@ -112,7 +112,7 @@ public class HashMatchedDefaultTests
         var older = new PluginOptions { DownloadHashMatchedSubtitles = false, OptionsVersion = 1 };
         OptionsStore.Upgrade(older);
         Assert.True(older.DownloadHashMatchedSubtitles);
-        Assert.Equal(2, older.OptionsVersion);
+        Assert.True(older.OptionsVersion >= 2);
 
         var chosen = new PluginOptions { DownloadHashMatchedSubtitles = false, OptionsVersion = 2 };
         OptionsStore.Upgrade(chosen);

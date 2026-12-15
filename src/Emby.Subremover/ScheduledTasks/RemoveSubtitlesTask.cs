@@ -138,7 +138,7 @@ namespace Emby.Subremover.ScheduledTasks
             runLog.Summary("SubRemover {0} starting{1}{2}. Details: {3}", version,
                 newVideos == null ? "" : retry ? " to retry videos from the Errors tab" : " for new videos added to the library",
                 StepModes.AllTest(options) ? " in TEST MODE (no files will be changed)" : "", runLog.FileName);
-            // Two Test modes, each for its own steps: the log says at the top which steps this run only tests.
+            // Three Test modes, each for its own steps: the log says at the top which steps this run only tests.
             runLog.Summary("{0}", StepModes.Describe(options));
             // One pre-built string: values such as paths may contain braces.
             _log.Info("SubRemover settings for this run:\n    " + string.Join("\n    ", options.DescribeSettings(LibraryNames())));
@@ -159,7 +159,7 @@ namespace Emby.Subremover.ScheduledTasks
                 var failedState = _store.Load();
                 failedState.LastRun = new RunSummary
                 {
-                    FinishedUtc = DateTime.UtcNow, DryRun = options.DryRun, Problem = problem, LogFile = runLog.FileName,
+                    FinishedUtc = DateTime.UtcNow, DryRun = options.VideoStepsTestOnly, Problem = problem, LogFile = runLog.FileName,
                     Find = found
                 };
                 _store.Save(failedState);
@@ -188,7 +188,7 @@ namespace Emby.Subremover.ScheduledTasks
             try { CleanOldBackups(options, state); }
             catch (Exception ex) { _log.ErrorException("SubRemover: cleaning up old backups failed", ex); }
 
-            if (recheckAll && !options.DryRun)
+            if (recheckAll && !options.VideoStepsTestOnly)
             {
                 _log.Info("SubRemover: 'Re-check every video' is on - clearing the processed and restored lists");
                 state.ForgetEverything();
@@ -198,15 +198,15 @@ namespace Emby.Subremover.ScheduledTasks
             }
 
             var signature = MediaProcessor.SettingsFrom(options).Signature();
-            if (!options.DryRun && state.ApplySettingsSignature(signature))
+            if (!options.VideoStepsTestOnly && state.ApplySettingsSignature(signature))
             {
                 _log.Info("SubRemover: settings changed since the last run - checking every video again (restored videos stay untouched)");
             }
-            if (!options.DryRun) _store.Save(state);
+            if (!options.VideoStepsTestOnly) _store.Save(state);
 
             // Test mode checks the videos a real run would check now, without forgetting anything.
-            var history = options.DryRun ? state.PreviewFor(signature, recheckAll) : state;
-            if (options.DryRun && recheckAll) _log.Info("SubRemover: 'Re-check every video' is on - test mode includes videos already done or restored");
+            var history = options.VideoStepsTestOnly ? state.PreviewFor(signature, recheckAll) : state;
+            if (options.VideoStepsTestOnly && recheckAll) _log.Info("SubRemover: 'Re-check every video' is on - test mode includes videos already done or restored");
 
             var items = FindVideos(options, newVideos);
             // Every video, before an interrupted run's checked ones are left out below.
@@ -219,7 +219,7 @@ namespace Emby.Subremover.ScheduledTasks
                     newVideos.Count, newVideos.Count == 1 ? "" : "s", items.Count);
             }
             _log.Info("SubRemover: {0} video files to check", items.Count);
-            FollowMovedVideos(history, items, options.DryRun);
+            FollowMovedVideos(history, items, options.VideoStepsTestOnly);
 
             var counts = Enum.GetValues(typeof(Outcome)).Cast<Outcome>().ToDictionary(o => o, o => 0);
             var limit = LimitFor(options, newVideosOnly: newVideos != null);
@@ -230,9 +230,9 @@ namespace Emby.Subremover.ScheduledTasks
             var total = items.Count;
             if (newVideos == null && options.ResumeInterruptedRuns)
             {
-                var key = RunCheckpoint.KeyFor(signature, options.DryRun, options.Libraries, options.OnlyPathContains);
+                var key = RunCheckpoint.KeyFor(signature, options.VideoStepsTestOnly, options.Libraries, options.OnlyPathContains);
                 checkpoint = _checkpoints.Load();
-                if (checkpoint != null && (checkpoint.Key != key || checkpoint.DryRun != options.DryRun || recheckAll))
+                if (checkpoint != null && (checkpoint.Key != key || checkpoint.DryRun != options.VideoStepsTestOnly || recheckAll))
                 {
                     _log.Info(recheckAll
                         ? "SubRemover: an earlier run was interrupted, but 'Re-check every video' is on, so this run starts over"
@@ -252,7 +252,7 @@ namespace Emby.Subremover.ScheduledTasks
                 }
                 else
                 {
-                    checkpoint = new RunCheckpoint { Key = key, DryRun = options.DryRun, StartedUtc = DateTime.UtcNow, LogFile = runLog.FileName };
+                    checkpoint = new RunCheckpoint { Key = key, DryRun = options.VideoStepsTestOnly, StartedUtc = DateTime.UtcNow, LogFile = runLog.FileName };
                 }
             }
 
@@ -265,7 +265,7 @@ namespace Emby.Subremover.ScheduledTasks
             var failuresThisRun = new List<(string Path, FileStamp Stamp, string Reason)>();
             void NoteOutcome(string path, Outcome outcome, string reason)
             {
-                if (options.DryRun) return;
+                if (options.VideoStepsTestOnly) return;
                 if (outcome == Outcome.Failed)
                 {
                     FileStamp stamp = null;
@@ -370,8 +370,8 @@ namespace Emby.Subremover.ScheduledTasks
                         }
                         var failReason = processor.TakeProblem(item.Path);
                         NoteOutcome(item.Path, outcome, failReason ?? unexpected);
-                        if (outcome == Outcome.SkippedAfterFailures && !options.DryRun)
-                            _failureLog.Write($"SKIPPED  {item.Path}: failed too many runs in a row. Log: {runLog.FileName}");
+                        if (outcome == Outcome.SkippedAfterFailures && !options.VideoStepsTestOnly)
+                            _failureLog.Write($"SKIPPED  {item.Path}: {SkipReason(state, item.Path)}. Log: {runLog.FileName}");
                         counts[outcome]++;
                         checkedVideos.Add(item.Path);
                         checkpoint?.Checked.Add(item.Path);
@@ -407,7 +407,7 @@ namespace Emby.Subremover.ScheduledTasks
             CountFailures();
 
             // A whole run knows every video there is: the records of those that left the library go.
-            if (newVideos == null && !options.DryRun)
+            if (newVideos == null && !options.VideoStepsTestOnly)
             {
                 try
                 {
@@ -433,7 +433,7 @@ namespace Emby.Subremover.ScheduledTasks
             state.LastRun = new RunSummary
             {
                 FinishedUtc = DateTime.UtcNow,
-                DryRun = options.DryRun,
+                DryRun = options.VideoStepsTestOnly,
                 Changed = counts[Outcome.Changed],
                 WouldChange = counts[Outcome.WouldChange],
                 NothingToDo = counts[Outcome.NothingToDo],
@@ -453,7 +453,7 @@ namespace Emby.Subremover.ScheduledTasks
             if (counts[Outcome.NoSpace] > 0)
                 runLog.Summary("SubRemover: {0} video{1} left unchanged because there wasn't enough free disk space to rewrite {2}. Free some space; the next run tries again.",
                     counts[Outcome.NoSpace], counts[Outcome.NoSpace] == 1 ? " was" : "s were", counts[Outcome.NoSpace] == 1 ? "it" : "them");
-            _log.Info(processor.Totals.Describe(options.DryRun));
+            _log.Info(processor.Totals.Describe(options.VideoStepsTestOnly));
         }
 
         /// <summary>
@@ -485,7 +485,7 @@ namespace Emby.Subremover.ScheduledTasks
             Step = "finding subtitles";
             try
             {
-                // Step 1 goes by its own Test mode (Run tab), whatever the Test mode of steps 2 to 5 says.
+                // Step 1 goes by its own Test mode (Run tab), whatever the other Test modes say.
                 var (summary, skipped) = await finder.RunAsStep(newVideos, ct, progress).ConfigureAwait(false);
                 if (summary == null)
                 {
@@ -695,9 +695,24 @@ namespace Emby.Subremover.ScheduledTasks
             }
         }
 
+        /// <summary>
+        /// Why a video is skipped, for the Errors tab's history: how many runs it failed and the last one's reason and
+        /// log, so the line says what went wrong without looking it up.
+        /// </summary>
+        internal static string SkipReason(SubremoverState state, string path)
+        {
+            FailedVideo failed;
+            lock (state) state.Failures.TryGetValue(path, out failed);
+            var last = failed?.Attempts?.OrderBy(a => a.Utc).LastOrDefault();
+            var runs = failed != null ? $"failed {failed.Count} run{(failed.Count == 1 ? "" : "s")} in a row" : "failed too many runs in a row";
+            if (last == null || string.IsNullOrWhiteSpace(last.Reason)) return runs;
+            return $"{runs}, last on {last.Utc.ToLocalTime():d MMM HH:mm}: {last.Reason.Trim()}" +
+                   (string.IsNullOrEmpty(last.LogFile) ? "" : $" (that run's log: {last.LogFile})");
+        }
+
         private void CleanOldBackups(PluginOptions options, SubremoverState state)
         {
-            if (options.DryRun)
+            if (options.VideoStepsTestOnly)
             {
                 foreach (var entry in OldBackups(options, state, DateTime.UtcNow))
                     _log.Info("SubRemover [TEST MODE]: would delete old backup {0}", entry.BackupPath);

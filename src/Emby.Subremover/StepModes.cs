@@ -15,9 +15,10 @@ namespace Emby.Subremover
     }
 
     /// <summary>
-    /// Which steps of a run only test. There are two Test modes, and neither affects the other's steps: "Test mode for
-    /// step 1" covers finding subtitles, "Test mode for steps 2 to 5" covers what changes videos and subtitle files, and
-    /// its exception lets the two subtitle file steps (4 and 5) work for real. The Run tab shows the same per step
+    /// Which steps of a run only test. There are three Test modes, and none affects another's steps: "Test mode for
+    /// step 1" covers finding subtitles, "Test mode for step 2" covers rewriting videos (and extracting their text tracks),
+    /// "Test mode for steps 3 to 5" covers OCR and subtitle files, and its exception lets the two subtitle file steps
+    /// (4 and 5) work for real. The Run tab shows the same per step
     /// (stepMode in settings.js).
     /// </summary>
     internal static class StepModes
@@ -39,9 +40,9 @@ namespace Emby.Subremover
                 case nameof(PluginOptions.RunFindSubtitles):
                     return !options.RunFindSubtitles ? StepMode.Off : options.FindTestMode ? StepMode.Test : StepMode.Real;
                 case nameof(PluginOptions.RunRemoveTracks):
-                    return !options.RunRemoveTracks ? StepMode.Off : options.DryRun ? StepMode.Test : StepMode.Real;
+                    return !options.RunRemoveTracks ? StepMode.Off : options.TracksTestOnly ? StepMode.Test : StepMode.Real;
                 case nameof(PluginOptions.OcrPictureSubtitles):
-                    return !options.OcrPictureSubtitles ? StepMode.Off : options.DryRun ? StepMode.Test : StepMode.Real;
+                    return !options.OcrPictureSubtitles ? StepMode.Off : options.OcrTestOnly ? StepMode.Test : StepMode.Real;
                 case nameof(PluginOptions.RemoveSubtitleAds):
                     return !options.RemoveSubtitleAds ? StepMode.Off : options.ChangesSubtitleFiles ? StepMode.Real : StepMode.Test;
                 case nameof(PluginOptions.FixSubtitleTiming):

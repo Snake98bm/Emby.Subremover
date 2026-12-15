@@ -77,7 +77,7 @@ public class OneListTests
         Assert.Contains("no account", FinderModule.StepNote(new FinderPluginOptions { WantedLanguages = "eng", UseEmbyAccount = false, UseOwnAccount = false, TestMode = false }));
     }
 
-    // ---- two Test modes on the Run tab, each for its own steps
+    // ---- three Test modes on the Run tab, each for its own steps
 
     [Fact]
     public void Find_subtitles_test_mode_is_a_run_tab_setting_carried_over_once()
@@ -103,29 +103,33 @@ public class OneListTests
         var run = Emby.Subremover.SettingsLayout.Tabs.Single(t => t.Id == Emby.Subremover.SettingsTabId.Run).Entries.ToList();
         var heading = run.IndexOf((Emby.Subremover.SettingsLayout.Heading, Emby.Subremover.SettingsLayout.TestModeHeading));
         Assert.True(heading > 0);
-        Assert.Equal(new[] { nameof(PluginOptions.FindTestMode), nameof(PluginOptions.DryRun), nameof(PluginOptions.SubtitleFilesInTestMode) },
-            run.Skip(heading + 1).Take(3).Select(e => e.Item2));
+        Assert.Equal(new[] { nameof(PluginOptions.FindTestMode), nameof(PluginOptions.RemoveTracksTestMode), nameof(PluginOptions.DryRun), nameof(PluginOptions.SubtitleFilesInTestMode) },
+            run.Skip(heading + 1).Take(4).Select(e => e.Item2));
     }
 
     [Fact]
     public void Each_test_mode_covers_only_its_own_steps()
     {
         StepMode[] Modes(PluginOptions o) => Emby.Subremover.SettingsLayout.Steps.Select(s => StepModes.For(o, s)).ToArray();
-        PluginOptions All(bool find, bool rest, bool files = false) => new PluginOptions
+        PluginOptions All(bool find, bool rest, bool files = false, bool? tracks = null) => new PluginOptions
         {
             RunFindSubtitles = true, RunRemoveTracks = true, OcrPictureSubtitles = true, RemoveSubtitleAds = true, FixSubtitleTiming = true,
-            FindTestMode = find, DryRun = rest, SubtitleFilesInTestMode = files
+            FindTestMode = find, RemoveTracksTestMode = tracks ?? rest, DryRun = rest, SubtitleFilesInTestMode = files
         };
         const StepMode T = StepMode.Test, R = StepMode.Real, Off = StepMode.Off;
 
         Assert.Equal(new[] { T, T, T, T, T }, Modes(All(true, true)));
         Assert.Equal(new[] { R, R, R, R, R }, Modes(All(false, false)));
-        // Neither touches the other's steps.
+        // None touches another's steps.
         Assert.Equal(new[] { R, T, T, T, T }, Modes(All(false, true)));
         Assert.Equal(new[] { T, R, R, R, R }, Modes(All(true, false)));
-        // The exception: the two subtitle file steps work for real, videos still only test.
+        // Step 2 on its own: videos only tested, OCR and subtitle files for real; and the other way round.
+        Assert.Equal(new[] { R, T, R, R, R }, Modes(All(false, false, tracks: true)));
+        Assert.Equal(new[] { R, R, T, T, T }, Modes(All(false, true, tracks: false)));
+        // The exception: the two subtitle file steps work for real, OCR still only tests.
         Assert.Equal(new[] { T, T, T, R, R }, Modes(All(true, true, files: true)));
-        // It means nothing while the Test mode for steps 2 to 5 is off.
+        Assert.Equal(new[] { T, R, T, R, R }, Modes(All(true, true, files: true, tracks: false)));
+        // It means nothing while the Test mode for steps 3 to 5 is off.
         Assert.Equal(new[] { T, R, R, R, R }, Modes(All(true, false, files: true)));
 
         var some = All(false, true);
@@ -137,12 +141,88 @@ public class OneListTests
         Assert.True(StepModes.AllTest(All(true, true)));
         Assert.False(StepModes.AllTest(All(true, true, files: true)));
 
-        // The names of the two boxes say which steps they cover, by the steps' numbers on the Run tab.
+        // The names of the boxes say which steps they cover, by the steps' numbers on the Run tab.
         Assert.Equal(0, System.Array.IndexOf(Emby.Subremover.SettingsLayout.Steps, nameof(PluginOptions.RunFindSubtitles)));
         Assert.StartsWith("Test mode for step 1 ", Emby.Subremover.SettingsLayout.Describe(nameof(PluginOptions.FindTestMode)).Label);
-        Assert.StartsWith("Test mode for steps 2 to 5 ", Emby.Subremover.SettingsLayout.Describe(nameof(PluginOptions.DryRun)).Label);
+        Assert.StartsWith("Test mode for step 2 ", Emby.Subremover.SettingsLayout.Describe(nameof(PluginOptions.RemoveTracksTestMode)).Label);
+        Assert.StartsWith("Test mode for steps 3 to 5 ", Emby.Subremover.SettingsLayout.Describe(nameof(PluginOptions.DryRun)).Label);
         Assert.Equal(5, Emby.Subremover.SettingsLayout.Steps.Length);
         Assert.Equal(new[] { nameof(PluginOptions.RemoveSubtitleAds), nameof(PluginOptions.FixSubtitleTiming) }, Emby.Subremover.SettingsLayout.Steps.Skip(3));
+    }
+
+    [Theory]
+    // step 2 on, its Test mode, Test mode 3-5 -> nothing done, partly, removes, extracts, OCRs
+    [InlineData(true, true, true, true, false, false, false, false)]
+    [InlineData(true, false, false, false, false, true, true, true)]
+    [InlineData(true, true, false, false, true, false, false, true)]
+    [InlineData(true, false, true, false, true, true, true, false)]
+    // Step 2 off: extracting goes with steps 3 to 5, and step 2's own Test mode means nothing.
+    [InlineData(false, true, true, true, false, false, false, false)]
+    [InlineData(false, true, false, false, false, false, true, true)]
+    [InlineData(false, false, true, true, false, false, false, false)]
+    public void Each_video_test_mode_leaves_out_only_its_own_part(bool step2, bool tracksTest, bool rest, bool allTest, bool partly,
+        bool removes, bool extracts, bool ocrs)
+    {
+        var o = new PluginOptions
+        {
+            RunRemoveTracks = step2, RemoveTracksTestMode = tracksTest, DryRun = rest,
+            ExtractTextSubtitles = true, RemoveExtractedFromVideo = true, OcrPictureSubtitles = true, OcrLastResort = true
+        };
+        Assert.Equal(allTest, o.VideoStepsTestOnly);
+        Assert.Equal(partly, o.VideoStepsPartlyTest);
+        if (allTest) return;   // a test-only run plans everything, and only logs it
+        var s = MediaProcessor.SettingsFrom(o);
+        Assert.Equal(removes, !s.LeaveVideoAlone);
+        Assert.Equal(extracts, s.ExtractTextSubtitles);
+        Assert.Equal(removes && extracts, s.RemoveExtractedFromVideo);
+        Assert.Equal(ocrs, s.OcrPictureSubtitles);
+        // What it would really do with every Test mode off.
+        var full = MediaProcessor.FullSettingsFrom(o);
+        Assert.Equal(step2, !full.LeaveVideoAlone);
+        Assert.True(full.ExtractTextSubtitles && full.OcrPictureSubtitles);
+        // Turning a Test mode off later changes the signature, so every video is checked again.
+        if (partly) Assert.NotEqual(full.Signature(), s.Signature());
+    }
+
+    [Fact]
+    public void Step_2_test_mode_starts_as_the_old_steps_2_to_5_one()
+    {
+        var real = new PluginOptions { DryRun = false, RemoveTracksTestMode = true, OptionsVersion = 2 };
+        OptionsStore.Upgrade(real);
+        Assert.False(real.RemoveTracksTestMode);
+        Assert.Equal(3, real.OptionsVersion);
+
+        var test = new PluginOptions { DryRun = true, RemoveTracksTestMode = false, OptionsVersion = 2 };
+        OptionsStore.Upgrade(test);
+        Assert.True(test.RemoveTracksTestMode);
+
+        // Once only: a later choice on the Run tab stays.
+        var chosen = new PluginOptions { DryRun = false, RemoveTracksTestMode = true, OptionsVersion = 3 };
+        OptionsStore.Upgrade(chosen);
+        Assert.True(chosen.RemoveTracksTestMode);
+        Assert.True(new PluginOptions().RemoveTracksTestMode);
+    }
+
+    [Fact]
+    public void A_skipped_video_says_why_it_failed()
+    {
+        var state = new SubremoverState();
+        const string path = @"\\nas\Movies\Alien (1979)\Alien (1979).mkv";
+        var when = new System.DateTime(2026, 12, 14, 11, 5, 0, System.DateTimeKind.Utc);
+        state.Failures[path] = new FailedVideo
+        {
+            Count = 3,
+            Attempts =
+            {
+                new FailedAttempt { Utc = when.AddDays(-1), Reason = "older reason", LogFile = "old.txt" },
+                new FailedAttempt { Utc = when, Reason = "the new file is shorter than the original ", LogFile = "subremover-20261214-030000.txt" }
+            }
+        };
+        var said = Emby.Subremover.ScheduledTasks.RemoveSubtitlesTask.SkipReason(state, path);
+        Assert.StartsWith("failed 3 runs in a row, last on ", said);
+        Assert.EndsWith(": the new file is shorter than the original (that run's log: subremover-20261214-030000.txt)", said);
+        // Nothing noted: still a plain line.
+        Assert.Equal("failed too many runs in a row", Emby.Subremover.ScheduledTasks.RemoveSubtitlesTask.SkipReason(state, "other.mkv"));
     }
 
     // ---- records of videos that left the library

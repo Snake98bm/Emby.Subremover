@@ -92,6 +92,13 @@ namespace Emby.Subremover
                 options.DownloadHashMatchedSubtitles = true;
                 options.OptionsVersion = 2;
             }
+            if (options.OptionsVersion < 3)
+            {
+                // 1.3.0-beta.10: step 2 has a Test mode of its own. Until now "Test mode for steps 2 to 5" covered it too,
+                // so it starts as that one was.
+                options.RemoveTracksTestMode = options.DryRun;
+                options.OptionsVersion = 3;
+            }
         }
 
         private PluginOptions Clone(PluginOptions options)

@@ -166,15 +166,21 @@ define([], function () {
             modeRedraw.forEach(function (fn) { fn(); });
         }
 
-        // What a step does as the boxes stand now: 'off', 'test' or 'real'. There are two Test modes and neither touches
-        // the other's steps: one for step 1, one for steps 2 to 5, whose exception lets steps 4 and 5 work for real.
-        // StepModes.cs says the same at the top of the run's log.
+        // What a step does as the boxes stand now: 'off', 'test' or 'real'. There are three Test modes and none touches
+        // another's steps: one for step 1, one for step 2, one for steps 3 to 5, whose exception lets steps 4 and 5 work for
+        // real. StepModes.cs says the same at the top of the run's log.
         function stepMode(name) {
             if (values[name] !== 'true') return 'off';
             if (name === 'RunFindSubtitles') return values.FindTestMode === 'true' ? 'test' : 'real';
+            if (name === 'RunRemoveTracks') return values.RemoveTracksTestMode === 'true' ? 'test' : 'real';
             var test = values.DryRun === 'true';
             if (name === 'RemoveSubtitleAds' || name === 'FixSubtitleTiming') test = test && values.SubtitleFilesInTestMode !== 'true';
             return test ? 'test' : 'real';
+        }
+
+        // Which Test mode box decides a step.
+        function testModeFor(name) {
+            return name === 'RunFindSubtitles' ? 'Test mode for step 1' : name === 'RunRemoveTracks' ? 'Test mode for step 2' : 'Test mode for steps 3 to 5';
         }
 
         // The tag after a step's name: TEST ONLY, FOR REAL or OFF, and which Test mode box decides it.
@@ -186,14 +192,16 @@ define([], function () {
                 var mode = stepMode(name);
                 tag.className = 'sr-mode sr-mode-' + mode;
                 tag.textContent = mode === 'test' ? 'TEST ONLY' : mode === 'real' ? 'FOR REAL' : 'OFF';
-                var which = first ? 'Test mode for step 1' : 'Test mode for steps 2 to 5';
+                var which = testModeFor(name);
+                var excepted = (name === 'RemoveSubtitleAds' || name === 'FixSubtitleTiming') && values.DryRun === 'true';
                 if (mode === 'off') note.textContent = 'skipped';
                 else if (mode === 'test') {
                     note.textContent = (first ? 'downloads nothing' : 'changes nothing') + ', the log says what it would do (' + which + ' is on)';
-                    if (name === 'RunRemoveTracks' && values.SubtitleFilesInTestMode === 'true' && values.DownloadHashMatchedSubtitles === 'true')
+                    if (name === 'RunRemoveTracks' && values.DownloadHashMatchedSubtitles === 'true'
+                        && (values.DryRun !== 'true' || values.SubtitleFilesInTestMode === 'true'))
                         note.textContent += '; hash-matched subtitles still download';
                 } else {
-                    note.textContent = STEP_REAL[name] + (!first && values.DryRun === 'true' ? ' (the subtitle files exception is on)' : ' (' + which + ' is off)');
+                    note.textContent = STEP_REAL[name] + (excepted ? ' (the subtitle files exception is on)' : ' (' + which + ' is off)');
                 }
             }
             modeRedraw.push(update);
@@ -1355,12 +1363,12 @@ define([], function () {
                 }
                 panels.appendChild(panel);
             });
-            // Finding subtitles has its own page (it has its own settings and tabs); its tab here, after the subtitle-file tabs,
-            // opens that page.
+            // Finding subtitles has its own page (it has its own settings and tabs); its tab here opens that page. It sits
+            // right after Run, before Remove subtitles: step 1 of a run comes first.
             var find = h('a', { class: 'sr-tab', role: 'tab', 'data-tab': 'Find', href: FINDER_PAGE,
                 'aria-selected': 'false', text: 'Find subtitles', onclick: leaveFor(FINDER_PAGE) });
-            var after = tabs.querySelector('[data-tab="Ocr"]') || tabs.querySelector('[data-tab="SubtitleFiles"]');
-            tabs.insertBefore(find, after ? after.nextSibling : null);
+            var after = tabs.querySelector('[data-tab="Run"]');
+            tabs.insertBefore(find, after ? after.nextSibling : tabs.firstChild);
             applyConditions();
 
             var start = 'Run';
