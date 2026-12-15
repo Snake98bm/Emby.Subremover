@@ -23,7 +23,7 @@ namespace Emby.Subremover.Finder
                 "the buttons for each account. Its log is on the Logs tab under \"Find subtitles\"."),
             (SettingsTabId.Settings, "Which videos",
                 "Find subtitles looks in the libraries ticked on the Run tab (\"Libraries to process\"), narrowed by \"Only process " +
-                "paths containing\" there. Every step of a run uses that one list. Its logs are kept as long as the Run tab's " +
+                "paths containing\" there. Every step of a run uses that one list. Its logs are kept as long as the Logs tab's " +
                 "\"Keep run logs for (days)\" says. Its Test mode is on the Run tab too: \"Test mode for step 1 (Find subtitles)\"."),
             (SettingsTabId.Settings, "Start by itself when no SubTools run found subtitles that day",
                 "Finding subtitles is the first step of SubTools' run (Run tab), so a SubTools run that is scheduled every day does " +

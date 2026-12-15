@@ -9,6 +9,20 @@ namespace Emby.Subremover.Core
         /// <summary>The fewest lines of one kind, written in the same second with the same words, that become one line.</summary>
         public const int FoldFrom = 6;
 
+        /// <summary>
+        /// The history lines for one action on many videos at once (a clear, a retry): one line per video for a few, one line
+        /// for <see cref="FoldFrom"/> or more ("FORGOTTEN 2992 videos (all at once): ..."), so a big clear can't make the log
+        /// trim away everything older.
+        /// </summary>
+        /// <param name="kind">The line's kind with its padding, like "FORGOTTEN " or "RETRY    ".</param>
+        public static IEnumerable<string> LinesFor(string kind, IReadOnlyCollection<string> paths, string said)
+        {
+            if (paths.Count >= FoldFrom) return new[] { $"{kind}{paths.Count} videos (all at once): {said}" };
+            var lines = new List<string>(paths.Count);
+            foreach (var p in paths) lines.Add($"{kind}{p}: {said}");
+            return lines;
+        }
+
         private static readonly System.Text.RegularExpressions.Regex LineParts =
             new System.Text.RegularExpressions.Regex(@"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\s+([A-Z]+)\s+(.*)$");
 

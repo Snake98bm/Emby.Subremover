@@ -43,20 +43,28 @@ namespace Emby.Subremover
                 "Covers step 1 only, wherever it runs: in a SubTools run and when Find subtitles starts by itself. When on, it searches " +
                 "as usual and writes to its log (Logs tab, Tool: Find subtitles) which subtitle it would download for each video, and " +
                 "why that one. Searching is free, so nothing comes off the daily limit and nothing is saved or recorded. Leave it on " +
-                "for your first run and turn it off when the log looks right. It doesn't affect steps 2 to 5, and their Test mode " +
-                "doesn't affect step 1: with this one off and the other on, a run downloads subtitles for real and only tests the " +
+                "for your first run and turn it off when the log looks right. It doesn't affect steps 2 to 5, and their Test modes " +
+                "don't affect step 1: with this one off and the others on, a run downloads subtitles for real and only tests the " +
                 "other steps. While it is on, no OCR waits for Find subtitles."),
-            (SettingsTabId.Run, "Test mode for steps 2 to 5 (remove tracks, OCR, ads, timing)",
-                "When on, no video or subtitle file is changed: steps 2 to 5 only write to the run's log what they WOULD do. Leave it " +
-                "on for your first run and turn it off when the log looks right. Test mode checks the same videos a real run would. " +
-                "It doesn't affect step 1, which has its own Test mode above. Each step's line under \"What a run does\" says " +
-                "whether that step only tests or changes files as things are set now, and the run's log says the same at its top."),
-            (SettingsTabId.Run, "...except subtitle files: steps 4 and 5 work for real, and hash-matched subtitles still download",
-                "Lets the Test mode for steps 2 to 5 cover only the videos (steps 2 and 3). Videos are still never changed, but the " +
-                "scheduled Download hash-matched subtitles task downloads perfect matches (up to the daily limit); a test run " +
-                "downloads them too for each video it would change, first, while the video is still the original; and runs and the " +
-                "scheduled tasks take ads out of .srt files and fix their timing, when Remove ads from subtitle files (step 4) and " +
-                "Fix subtitle file timing (step 5) are on. Each changed .srt file is backed up first, so it's on the restore list."),
+            (SettingsTabId.Run, "Test mode for step 2 (remove tracks from videos)",
+                "When on, no video is rewritten: step 2 only writes to the run's log which tracks it WOULD remove (and which text " +
+                "tracks it would extract to files). Leave it on for your first run and turn it off when the log looks right. It " +
+                "doesn't affect the other steps: with it on and the Test mode for steps 3 to 5 off, a run makes OCR files, takes " +
+                "ads out and fixes timing for real while every video stays as it is. With step 2 itself off, extracting text " +
+                "tracks goes with the Test mode for steps 3 to 5. Test mode checks the same videos a real run would. When you turn " +
+                "it off, the next run checks every video again, so what it only logged is now done."),
+            (SettingsTabId.Run, "Test mode for steps 3 to 5 (OCR, ads, timing)",
+                "When on, no OCR file is made and no subtitle file is changed: steps 3 to 5 only write to the run's log what they " +
+                "WOULD do. Leave it on for your first run and turn it off when the log looks right. It doesn't affect steps 1 and 2, " +
+                "which have their own Test modes above: with it on and the Test mode for step 2 off, videos are rewritten for real " +
+                "and OCR only tests. Each step's line under \"What a run does\" says whether that step only tests or changes files " +
+                "as things are set now, and the run's log says the same at its top."),
+            (SettingsTabId.Run, "...except steps 4 and 5 (ads, timing): they work for real, and hash-matched subtitles still download",
+                "Lets the Test mode for steps 3 to 5 cover only OCR (step 3). OCR still only tests, but the scheduled Download " +
+                "hash-matched subtitles task downloads perfect matches (up to the daily limit); a run downloads them too for each " +
+                "video it would change, first, while the video is still the original; and runs and the scheduled tasks take ads " +
+                "out of .srt files and fix their timing, when Remove ads from subtitle files (step 4) and Fix subtitle file timing " +
+                "(step 5) are on. Each changed .srt file is backed up first, so it's on the restore list."),
             (SettingsTabId.Run, "Libraries to process",
                 "Only videos in the ticked libraries are checked."),
             (SettingsTabId.Run, "Max videos to change per run",
@@ -104,9 +112,6 @@ namespace Emby.Subremover
                 "side, which makes Test mode runs several times faster. Changing a video (rewriting it, OCR) still happens one at a " +
                 "time: it's limited by the speed of your disk or network share, and OCR already uses two CPU cores. Everything " +
                 "SubRemover starts runs at below-normal priority, so playback comes first. Use 1 to check one video at a time."),
-            (SettingsTabId.Run, "Keep run logs for (days)",
-                "Each run writes its own log in Emby's log folder (the Logs tab shows them). When a run starts, logs older than " +
-                "this are deleted. The newest 30 are always kept, however old, and never more than 2000, however young."),
             (SettingsTabId.Run, "Show in the server sidebar menu",
                 "Lists SubRemover in the Server section of the sidebar, next to Dashboard and Libraries. It's always under Plugins too. After changing it, click Save " +
                 "and then hold Ctrl and press F5 (on a Mac: Cmd+Shift+R). That reloads the Emby page fully; a plain F5 can " +
@@ -210,7 +215,7 @@ namespace Emby.Subremover
                 "original hash. Neither changes a video. A download run stops at the daily limit or when the downloader refuses " +
                 "and carries on where it stopped next time. Count and Download both save where they got to: one that was stopped or " +
                 "cut off by an Emby restart carries on next time, with its totals so far; tick Start over to begin again. Also under " +
-                "Scheduled Tasks → SubTools, where it follows the Test mode for steps 2 to 5 (Run tab)."),
+                "Scheduled Tasks → SubTools, where it follows the Test mode for steps 3 to 5 (Run tab)."),
             (SettingsTabId.HashMatched, "...at most this many downloads a day",
                 "Caps the hash-matched subtitles downloaded each day, by SubRemover and AudioRemover together, counted by the UTC day " +
                 "the way OpenSubtitles counts. It leaves the rest of the downloader's allowance (20 a day on a free OpenSubtitles " +
@@ -247,7 +252,7 @@ namespace Emby.Subremover
                 "Neither changes a video, and neither runs next to a run or a restore. Both also look for ads the list misses: a " +
                 "web or e-mail address, or a credit-like line at the start or end, in at least two different films or shows. One " +
                 "show's own plug for its website isn't suggested. Tick the suggestions you want, click Add to the list, then " +
-                "Save. Also under Scheduled Tasks → SubTools, where it follows the Test mode for steps 2 to 5 (Run tab)."),
+                "Save. Also under Scheduled Tasks → SubTools, where it follows the Test mode for steps 3 to 5 (Run tab)."),
             (SettingsTabId.SubtitleFiles, "Fix subtitle file timing",
                 "During runs, measures the .srt files of the videos the run checked against the speech in the video (the centre channel " +
                 "of 5.1 and 7.1 audio, where films put the dialogue) and finds how far each file is off. A file that is off by the " +
@@ -306,7 +311,7 @@ namespace Emby.Subremover
                 "everything. Both save where they got to: a run that's stopped, cut off by an Emby restart, " +
                 "or paused by 'Videos per timing run' carries on from there next time, with its totals. Tick Start over to begin " +
                 "again and measure every file. Neither changes a video, and neither runs next to a run, a restore or the ads task. " +
-                "Also under Scheduled Tasks → SubTools, where it follows the Test mode for steps 2 to 5 (Run tab)."),
+                "Also under Scheduled Tasks → SubTools, where it follows the Test mode for steps 3 to 5 (Run tab)."),
             (SettingsTabId.SubtitleFiles, "...check the subtitles built into videos too",
                 "The text subtitle tracks inside a video can be out of sync too (the release they came from was cut or timed " +
                 "differently). With this on, Scan run and Fix timing now (and runs with 'Fix subtitle file timing') also write " +
@@ -435,9 +440,12 @@ namespace Emby.Subremover
                 "1 MB (its oldest lines are removed when it grows past that)."),
             (SettingsTabId.Logs, "Which logs",
                 "Each tool keeps its own logs, and you see one tool's at a time. 'Remove and fix subtitles' is the runs of this page " +
-                "(subremover-….txt). 'Find subtitles' is the runs of the Find subtitles tab (subfinder-….txt, kept for the days set " +
-                "there); its subfinder-successes.log and subfinder-failures.log, which run across all runs, are on that tab's " +
-                "Successes and Errors tabs."),
+                "(subremover-….txt). 'Find subtitles' is the runs of the Find subtitles tab (subfinder-….txt); its " +
+                "subfinder-successes.log and subfinder-failures.log, which run across all runs, are on that tab's Found and " +
+                "Not found tabs."),
+            (SettingsTabId.Logs, "Keep run logs for (days)",
+                "Each run writes its own log in Emby's log folder (shown above), for both tools. When a run starts, logs older " +
+                "than this are deleted. The newest 30 are always kept, however old, and never more than 2000, however young."),
         };
 
         /// <summary>The help entries for one tab, in tab order.</summary>

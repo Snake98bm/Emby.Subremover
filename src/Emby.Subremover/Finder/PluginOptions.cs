@@ -58,7 +58,7 @@ namespace Emby.Subremover.Finder
         [MaxValue(100000)]
         public int SearchesPerRun { get; set; } = 200;
 
-        /// <summary>SubTools' own "Keep run logs for (days)" (Run tab), as <see cref="Libraries"/>.</summary>
+        /// <summary>SubTools' own "Keep run logs for (days)" (Logs tab), as <see cref="Libraries"/>.</summary>
         public int KeepLogDays { get; set; } = 30;
 
         /// <summary>From SubFinder's own page; unused now that finding subtitles is a tab of SubTools (kept so SubFinder.json still reads).</summary>

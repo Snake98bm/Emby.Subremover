@@ -78,7 +78,34 @@ namespace Emby.Subremover
             _log = log;
         }
 
-        public static PlannerSettings SettingsFrom(PluginOptions o) => o.RunRemoveTracks ? SettingsWithRemoving(o) : WithoutRemoving(SettingsWithRemoving(o));
+        /// <summary>
+        /// What a run really does to videos. With one Test mode of steps 2 and 3 on and the other off, the testing step's
+        /// part is left out here (and only logged, from <see cref="FullSettingsFrom"/>). These settings also make the
+        /// signature, so turning such a Test mode off later checks every video again.
+        /// </summary>
+        public static PlannerSettings SettingsFrom(PluginOptions o)
+        {
+            var s = FullSettingsFrom(o);
+            if (!o.VideoStepsPartlyTest) return s;
+            if (o.TracksTestOnly) s = WithoutRemoving(s);
+            if (o.ExtractTestOnly)
+            {
+                s.ExtractTextSubtitles = false;
+                s.RemoveExtractedFromVideo = false;
+                s.GuessForFilesOnly = false;
+            }
+            if (o.OcrTestOnly)
+            {
+                s.OcrPictureSubtitles = false;
+                s.OcrLastResort = false;
+                s.OcrReplaceExisting = false;
+                s.OcrRedoOlder = "";
+            }
+            return s;
+        }
+
+        /// <summary>Everything steps 2 and 3 would do with every Test mode off: what a test-only part is planned from.</summary>
+        public static PlannerSettings FullSettingsFrom(PluginOptions o) => o.RunRemoveTracks ? SettingsWithRemoving(o) : WithoutRemoving(SettingsWithRemoving(o));
 
         // "Remove unwanted subtitle tracks from videos" is off: nothing that rewrites a video stays on. Languages are
         // still guessed, but only to name extracted files.
@@ -166,21 +193,24 @@ namespace Emby.Subremover
             var before = await Probe(path, ct).ConfigureAwait(false);
             if (before == null) return Checked.Finished(Outcome.Failed);
 
-            // A guess only for file names is no use when nothing is extracted, and reading the video costs time.
+            // What the run does, and (with one Test mode of steps 2 and 3 on) everything it would do, to log the rest.
             var settings = SettingsFrom(options);
+            var full = options.VideoStepsPartlyTest ? FullSettingsFrom(options) : settings;
+            // A guess only for file names is no use when nothing is extracted, and reading the video costs time. Guessed
+            // as for every step, so the part that only tests is logged as it would really be done.
             var rules = new GuessRules
             {
-                GuessUntagged = options.GuessLanguages && (!settings.GuessForFilesOnly || options.ExtractTextSubtitles),
-                UntaggedFilesOnly = settings.GuessForFilesOnly,
-                FixWrongTags = settings.FixWrongTags,
-                RemoveUnknownWrongTags = settings.RemoveUnknownWrongTags,
-                CheckEveryTextSubtitle = settings.CheckEveryTextSubtitle
+                GuessUntagged = options.GuessLanguages && (!full.GuessForFilesOnly || options.ExtractTextSubtitles),
+                UntaggedFilesOnly = full.GuessForFilesOnly,
+                FixWrongTags = full.FixWrongTags,
+                RemoveUnknownWrongTags = full.RemoveUnknownWrongTags,
+                CheckEveryTextSubtitle = full.CheckEveryTextSubtitle
             };
             // Counted into the run's totals when the video takes its turn (Change), not now: videos are checked ahead,
             // and one that the run never reaches (limit, stop) must not be counted.
             var guessed = new RunTotals();
             if (rules.GuessUntagged || rules.FixWrongTags)
-                await GuessLanguages(path, before, settings, rules, guessed, ct).ConfigureAwait(false);
+                await GuessLanguages(path, before, full, rules, guessed, ct).ConfigureAwait(false);
 
             var redoOlder = options.OcrExistingFile == ExistingOcrFile.RedoIfMadeByAnOlderOcr && _searchOcr != null;
             var searchRecords = redoOlder ? _searchOcr.Load() : new System.Collections.Generic.List<SearchOcrRecord>();
@@ -188,7 +218,7 @@ namespace Emby.Subremover
             bool OcrFileIsCurrent(string f) =>
                 state.OcrFileIsCurrent(f, options.OcrModel)
                 || searchRecords.Any(r => string.Equals(r.FilePath, f, StringComparison.OrdinalIgnoreCase) && OcrVersion.IsCurrent(r, options.OcrModel));
-            SubtitlePlan MakePlan()
+            SubtitlePlan MakePlan(PlannerSettings settings)
             {
                 SubtitlePlan made;
                 // Outside the lock: it lists the video's folder.
@@ -204,31 +234,37 @@ namespace Emby.Subremover
                 }
 
                 // Files Emby saved from the subtitle search, made by an older OCR: redone in place, like our own OCR files.
-                if (redoOlder)
+                if (redoOlder && settings.OcrPictureSubtitles)
                     made.Ocr.AddRange(SearchOcrRedo.Jobs(path, before, searchRecords, options.OcrModel)
                         .Where(j => !made.Ocr.Any(o => string.Equals(o.OutputPath, j.OutputPath, StringComparison.OrdinalIgnoreCase))));
                 return made;
             }
-            var plan = MakePlan();
+            var plan = MakePlan(settings);
+            // Everything, with the part a Test mode leaves out: only logged.
+            var whole = options.VideoStepsPartlyTest ? MakePlan(full) : plan;
 
             // The video is about to be rewritten: the last chance for a perfect (hash) match. A download is planned with.
-            if (plan.NeedsRemux && options.DownloadHashMatchedSubtitles && _hashSubtitles != null && IsOriginal(path, state)
+            if (whole.NeedsRemux && options.DownloadHashMatchedSubtitles && _hashSubtitles != null && IsOriginal(path, state)
                 && !_hashSubtitles.AlreadyChecked(path))
             {
                 var languages = HashMatchedSubtitles.LanguagesToSearch(settings.KeepLanguages,
                     before.streams.Where(s => s.IsSubtitle && SubtitlePlanner.IsTextCodec(s.codec_name)).Select(s => s.Language),
                     ExistingSubtitles.Find(path, new string[0]).Keys);
-                // Test mode (steps 2 to 5) only logs it, unless its subtitle files exception is on: then the subtitles
+                // Test mode for steps 3 to 5 only logs it, unless its subtitle files exception is on: then the subtitles
                 // come down now, while the video is still the original, so a later real run can't miss them.
                 var mode = options.ChangesSubtitleFiles ? HashMode.Download : HashMode.LogOnly;
                 var lookup = await _hashSubtitles.Lookup(item, languages, mode, ct, options.HashDownloadsPerDay).ConfigureAwait(false);
                 if (lookup.Check == HashCheck.TryLater) return new Checked { Outcome = Outcome.NothingToDo, Guessed = guessed };
-                if (lookup.Downloaded.Count > 0) plan = MakePlan();
+                if (lookup.Downloaded.Count > 0)
+                {
+                    plan = MakePlan(settings);
+                    whole = options.VideoStepsPartlyTest ? MakePlan(full) : plan;
+                }
             }
 
             // Noted now, also for a video that is changed below: its OCR still follows once Find subtitles found nothing.
-            // A video that waited before keeps the time it began to wait.
-            var waiting = plan.OcrWaitingLanguages();
+            // A video that waited before keeps the time it began to wait. OCR that only tests waits the same way.
+            var waiting = whole.OcrWaitingLanguages();
             lock (state)
             {
                 if (waiting.Count == 0) state.OcrWaiting.Remove(path);
@@ -241,11 +277,16 @@ namespace Emby.Subremover
                     };
             }
 
+            // One pre-built string: paths may contain braces.
+            var tested = options.VideoStepsPartlyTest ? DescribeTestedPart(path, whole, options) : null;
             if (!plan.HasWork)
             {
-                if (plan.OcrHeld.Count > 0) _log.Info("SubRemover: {0}", DescribeHeld(path, plan));
-                else _log.Debug("SubRemover: nothing to do for {0}", path);
-                if (!options.DryRun)
+                if (whole.OcrHeld.Count > 0) _log.Info("SubRemover: {0}", DescribeHeld(path, whole));
+                if (tested != null) _log.Info(tested);
+                else if (whole.OcrHeld.Count == 0) _log.Debug("SubRemover: nothing to do for {0}", path);
+                // Marked done also when a part only tested: the settings signature changes when that Test mode goes off,
+                // and every video is checked again then.
+                if (!options.VideoStepsTestOnly)
                 {
                     lock (state)
                     {
@@ -253,11 +294,12 @@ namespace Emby.Subremover
                         store.Save(state);
                     }
                 }
-                return new Checked { Outcome = Outcome.NothingToDo, Guessed = guessed };
+                return new Checked { Outcome = tested != null ? Outcome.WouldChange : Outcome.NothingToDo, Guessed = guessed };
             }
 
-            LogPlan(path, plan, options.DryRun);
-            if (options.DryRun) return new Checked { Outcome = Outcome.WouldChange, Plan = plan, Guessed = guessed };
+            LogPlan(path, plan, options.VideoStepsTestOnly);
+            if (tested != null) _log.Info(tested);
+            if (options.VideoStepsTestOnly) return new Checked { Outcome = Outcome.WouldChange, Plan = plan, Guessed = guessed };
             return new Checked { Item = item, Path = path, Before = before, Plan = plan, Guessed = guessed };
         }
 
@@ -295,6 +337,30 @@ namespace Emby.Subremover
             _log.Info(result == OcrWait.Found
                 ? $"SubRemover: {path}: a text subtitle file is there now ({languages}), so no OCR is needed"
                 : $"SubRemover: {path}: Find subtitles has no subtitle for it ({languages}), so OCR takes over");
+        }
+
+        /// <summary>
+        /// With one Test mode of steps 2 and 3 on: what its step would have done to this video and didn't, as one log
+        /// line. Null when it would have done nothing.
+        /// </summary>
+        internal static string DescribeTestedPart(string path, SubtitlePlan whole, PluginOptions options)
+        {
+            string Streams(IEnumerable<ProbeStream> s) => string.Join(", ", s.Select(x => x.Describe()));
+            string Files<T>(IEnumerable<T> jobs, Func<T, ProbeStream> stream, Func<T, string> output) =>
+                string.Join(", ", jobs.Select(j => stream(j).Describe() + " -> " + Path.GetFileName(output(j))));
+            var lines = new List<string>();
+            if (options.TracksTestOnly)
+            {
+                if (whole.Remove.Count > 0) lines.Add("remove:  " + Streams(whole.Remove));
+                else if (whole.NeedsRemux) lines.Add("rewrite: default track or language tags would change");
+            }
+            if (options.ExtractTestOnly && whole.Extract.Count > 0) lines.Add("extract: " + Files(whole.Extract, j => j.Stream, j => j.OutputPath));
+            if (options.OcrTestOnly && whole.Ocr.Count > 0) lines.Add("ocr:     " + Files(whole.Ocr, j => j.Stream, j => j.OutputPath));
+            if (lines.Count == 0) return null;
+            var which = new List<string>();
+            if (options.TracksTestOnly || (options.ExtractTestOnly && options.RunRemoveTracks)) which.Add("step 2");
+            if (options.OcrTestOnly || (options.ExtractTestOnly && !options.RunRemoveTracks)) which.Add("steps 3 to 5");
+            return $"SubRemover [TEST MODE for {string.Join(" and ", which)} - not done] {path}" + string.Concat(lines.Select(l => "\n    " + l));
         }
 
         internal static string DescribeHeld(string path, SubtitlePlan plan)

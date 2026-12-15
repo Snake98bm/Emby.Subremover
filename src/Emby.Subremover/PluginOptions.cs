@@ -36,25 +36,49 @@ namespace Emby.Subremover
 
         internal const string PageDescription =
             "Removes unwanted subtitle tracks from your videos, cleans up and times subtitle files, and finds subtitles for videos " +
-            "that have none. Leave both Test modes on for your first run and check its log on the Logs tab. Each tab explains its " +
+            "that have none. Leave every Test mode on for your first run and check its log on the Logs tab. Each tab explains its " +
             "settings at the bottom.";
 
         [DisplayName("Test mode for step 1 (Find subtitles)")]
         [Description("Nothing is downloaded: step 1 only writes to its log which subtitle it WOULD download for each video. Searching is free, so nothing comes off the daily limit. Affects step 1 only, in a run and when Find subtitles starts by itself.")]
         public bool FindTestMode { get; set; } = true;
 
-        [DisplayName("Test mode for steps 2 to 5 (remove tracks, OCR, ads, timing)")]
-        [Description("No video or subtitle file is changed: the log shows what would happen. Affects steps 2 to 5 only, not step 1.")]
+        [DisplayName("Test mode for step 2 (remove tracks from videos)")]
+        [Description("No video is rewritten and no text track is extracted to a file: the log shows which tracks would go. Affects step 2 only (with step 2 off, extracting goes with steps 3 to 5).")]
+        public bool RemoveTracksTestMode { get; set; } = true;
+
+        [DisplayName("Test mode for steps 3 to 5 (OCR, ads, timing)")]
+        [Description("No OCR file is made and no subtitle file is changed: the log shows what would happen. Affects steps 3 to 5 only.")]
         public bool DryRun { get; set; } = true;
 
-        [DisplayName("...except subtitle files: steps 4 and 5 work for real, and hash-matched subtitles still download")]
-        [Description("Videos stay unchanged (steps 2 and 3 only test), but runs and scheduled tasks download perfect hash matches, take ads out of .srt files and fix their timing (when those are on). Changed files are backed up first.")]
+        [DisplayName("...except steps 4 and 5 (ads, timing): they work for real, and hash-matched subtitles still download")]
+        [Description("OCR only tests, but runs and scheduled tasks download perfect hash matches, take ads out of .srt files and fix their timing (when those are on). Changed files are backed up first.")]
         [VisibleCondition(nameof(DryRun), SimpleCondition.IsTrue)]
         public bool SubtitleFilesInTestMode { get; set; }
 
-        /// <summary>Whether runs may download hash-matched subtitles and change .srt files: Test mode off, or on with
-        /// <see cref="SubtitleFilesInTestMode"/>.</summary>
+        /// <summary>Whether runs may download hash-matched subtitles and change .srt files: Test mode for steps 3 to 5
+        /// off, or on with <see cref="SubtitleFilesInTestMode"/>.</summary>
         internal bool ChangesSubtitleFiles => !DryRun || SubtitleFilesInTestMode;
+
+        /// <summary>Step 2 only tests: no video is rewritten.</summary>
+        internal bool TracksTestOnly => RunRemoveTracks && RemoveTracksTestMode;
+
+        /// <summary>Step 3 (OCR) only tests.</summary>
+        internal bool OcrTestOnly => DryRun;
+
+        /// <summary>Extracting text tracks to files goes with step 2 while step 2 is on (it is how a track leaves the
+        /// video), else with steps 3 to 5 (it only makes files).</summary>
+        internal bool ExtractTestOnly => RunRemoveTracks ? RemoveTracksTestMode : DryRun;
+
+        /// <summary>
+        /// Nothing at all is done to videos or their files by steps 2 and 3: every Test mode that covers them is on. Such
+        /// a run keeps nothing it learned (as test mode always did). With only one of them on, the run is a real one that
+        /// leaves the testing step's part out (<see cref="MediaProcessor.SettingsFrom"/>).
+        /// </summary>
+        internal bool VideoStepsTestOnly => ExtractTestOnly && OcrTestOnly && (TracksTestOnly || !RunRemoveTracks);
+
+        /// <summary>One Test mode of steps 2 and 3 is on and the other off: the run does one and only logs the other.</summary>
+        internal bool VideoStepsPartlyTest => !VideoStepsTestOnly && (TracksTestOnly || OcrTestOnly || ExtractTestOnly);
 
         [DisplayName("Find subtitles for videos that have none")]
         [Description("Downloads a matching, checked subtitle, within the daily download limit. Set up on the Find subtitles tab.")]

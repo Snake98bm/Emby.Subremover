@@ -92,9 +92,10 @@ namespace Emby.Subremover
                     S(Steps[2]),
                     S(Steps[3]),
                     S(Steps[4]),
-                    // Two Test modes, in the steps' order: each says in its name which steps it covers.
+                    // Three Test modes, in the steps' order: each says in its name which steps it covers.
                     H(TestModeHeading),
                     F(nameof(PluginOptions.FindTestMode)),
+                    F(nameof(PluginOptions.RemoveTracksTestMode)),
                     F(nameof(PluginOptions.DryRun)),
                     F(nameof(PluginOptions.SubtitleFilesInTestMode)),
                     H("Settings for every run"),
@@ -111,7 +112,6 @@ namespace Emby.Subremover
                     F(nameof(PluginOptions.UpdateToBeta)),
                     H("Advanced"),
                     F(nameof(PluginOptions.VideosAtOnce)),
-                    F(nameof(PluginOptions.KeepLogDays)),
                     F(nameof(PluginOptions.ShowInSidebar)),
                     F(nameof(PluginOptions.ReprocessAll))
                 }
@@ -210,7 +210,9 @@ namespace Emby.Subremover
             {
                 Id = SettingsTabId.Logs, Name = "Logs", Entries = new[]
                 {
-                    W(LogsWidget)
+                    W(LogsWidget),
+                    H("Keeping logs"),
+                    F(nameof(PluginOptions.KeepLogDays))
                 }
             },
             new TabLayout

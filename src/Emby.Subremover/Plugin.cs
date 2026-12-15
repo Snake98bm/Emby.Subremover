@@ -259,7 +259,9 @@ namespace Emby.Subremover
             }
 
             var log = FailureLog;
-            foreach (var p in chosen) log.Write((runNow ? "RETRY    " : "FORGOTTEN ") + p + (runNow ? ": retry started from the Errors tab" : ": failures forgotten; the next run tries it again"));
+            foreach (var line in HistoryFold.LinesFor(runNow ? "RETRY    " : "FORGOTTEN ", chosen,
+                         runNow ? "retry started from the Errors tab" : "failures forgotten; the next run tries it again"))
+                log.Write(line);
 
             var what = chosen.Count == 1 ? "1 video" : chosen.Count + " videos";
             if (!runNow)
