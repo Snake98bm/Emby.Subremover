@@ -81,6 +81,9 @@ namespace Emby.Subremover.ScheduledTasks
         /// <summary>How much of the progress bar the first step, Find subtitles, gets.</summary>
         internal const double FindShare = 10;
 
+        /// <summary>How often steps 4 and 5 save what they did, so a run cut off by a restart carries on from there.</summary>
+        internal static readonly TimeSpan SaveEvery = TimeSpan.FromSeconds(30);
+
         // The key is the old one, so a schedule set before 1.3 stays.
         public string Name => "SubTools run";
         public string Key => "SubremoverRemoveSubtitles";
@@ -146,13 +149,46 @@ namespace Emby.Subremover.ScheduledTasks
             // One pre-built string: values such as paths may contain braces.
             _log.Info("SubRemover settings for this run:\n    " + string.Join("\n    ", options.DescribeSettings(LibraryNames())));
 
+            // "Continue an interrupted run where it stopped": at the step and video where it stopped. Runs for new videos do
+            // their own short list. Loaded before step 1, so a run that got past it doesn't do it again.
+            var signature = MediaProcessor.SettingsFrom(options).Signature();
+            RunCheckpoint checkpoint = null;
+            var continuing = false;
+            if (newVideos == null && options.ResumeInterruptedRuns)
+            {
+                var key = RunCheckpoint.KeyFor(signature, options.VideoStepsTestOnly, options.Libraries, options.OnlyPathContains);
+                checkpoint = _checkpoints.Load();
+                if (checkpoint != null && (checkpoint.Key != key || checkpoint.DryRun != options.VideoStepsTestOnly || recheckAll))
+                {
+                    _log.Info(recheckAll
+                        ? "SubRemover: an earlier run was interrupted, but 'Re-check every video' is on, so this run starts over"
+                        : "SubRemover: an earlier run was interrupted, but the settings have changed since, so this run starts over");
+                    checkpoint = null;
+                }
+                continuing = checkpoint != null;
+                if (checkpoint == null)
+                    checkpoint = new RunCheckpoint { Key = key, DryRun = options.VideoStepsTestOnly, StartedUtc = DateTime.UtcNow, LogFile = runLog.FileName };
+            }
+
             // The first step: find subtitles, before anything is removed or read by OCR. Not for a retry from the Errors
             // tab, which is about rewriting those videos.
             string found = null;
             if (options.RunFindSubtitles && !retry)
             {
-                found = await FindSubtitlesFirst(options, newVideos, cancellationToken, new ScaledProgress(progress, 0, FindShare)).ConfigureAwait(false);
-                if (found != null) progress = new ScaledProgress(progress, FindShare, 100);
+                if (continuing && checkpoint.SkipsFind(DateTime.UtcNow))
+                {
+                    _log.Info($"SubRemover: step 1, Find subtitles, finished in the run interrupted at {checkpoint.StartedUtc.ToLocalTime():d MMM HH:mm}; not done again");
+                }
+                else
+                {
+                    found = await FindSubtitlesFirst(options, newVideos, cancellationToken, new ScaledProgress(progress, 0, FindShare)).ConfigureAwait(false);
+                    if (found != null) progress = new ScaledProgress(progress, FindShare, 100);
+                    if (checkpoint != null)
+                    {
+                        checkpoint.FindDone = true;
+                        try { _checkpoints.Save(checkpoint); } catch (Exception ex) { _log.Debug($"SubRemover: couldn't note the run's progress: {ex.Message}"); }
+                    }
+                }
             }
 
             var problem = Validate(options);
@@ -166,6 +202,8 @@ namespace Emby.Subremover.ScheduledTasks
                     Find = found
                 };
                 _store.Save(failedState);
+                // Its own new checkpoint only: an interrupted run's keeps its place for when the problem is fixed.
+                if (checkpoint != null && !continuing) _checkpoints.Delete();
                 return;
             }
             // "OCR is the last resort": what Find subtitles looks for and gave up on, as it stands after its step.
@@ -200,7 +238,6 @@ namespace Emby.Subremover.ScheduledTasks
                 Plugin.Instance.Save(options);
             }
 
-            var signature = MediaProcessor.SettingsFrom(options).Signature();
             if (!options.VideoStepsTestOnly && state.ApplySettingsSignature(signature))
             {
                 _log.Info("SubRemover: settings changed since the last run - checking every video again (restored videos stay untouched)");
@@ -228,34 +265,25 @@ namespace Emby.Subremover.ScheduledTasks
             var limit = LimitFor(options, newVideosOnly: newVideos != null);
             var changes = 0;
 
-            // "Continue an interrupted run where it stopped". Runs for new videos do their own short list.
-            RunCheckpoint checkpoint = null;
             var total = items.Count;
-            if (newVideos == null && options.ResumeInterruptedRuns)
+            if (continuing)
             {
-                var key = RunCheckpoint.KeyFor(signature, options.VideoStepsTestOnly, options.Libraries, options.OnlyPathContains);
-                checkpoint = _checkpoints.Load();
-                if (checkpoint != null && (checkpoint.Key != key || checkpoint.DryRun != options.VideoStepsTestOnly || recheckAll))
+                var done = new HashSet<string>(checkpoint.Checked, StringComparer.OrdinalIgnoreCase);
+                foreach (var kv in checkpoint.Counts)
+                    if (Enum.TryParse(kv.Key, out Outcome o)) counts[o] = kv.Value;
+                changes = counts[Outcome.Changed] + counts[Outcome.WouldChange];
+                processor.Totals.CopyFrom(checkpoint.Totals);
+                if (checkpoint.VideosDone)
                 {
-                    _log.Info(recheckAll
-                        ? "SubRemover: an earlier run was interrupted, but 'Re-check every video' is on, so this run starts over"
-                        : "SubRemover: an earlier run was interrupted, but the settings have changed since, so this run starts over");
-                    checkpoint = null;
-                }
-                if (checkpoint != null)
-                {
-                    var done = new HashSet<string>(checkpoint.Checked, StringComparer.OrdinalIgnoreCase);
-                    items = items.Where(i => !done.Contains(i.Path)).ToList();
-                    foreach (var kv in checkpoint.Counts)
-                        if (Enum.TryParse(kv.Key, out Outcome o)) counts[o] = kv.Value;
-                    changes = counts[Outcome.Changed] + counts[Outcome.WouldChange];
-                    processor.Totals.CopyFrom(checkpoint.Totals);
-                    _log.Info($"SubRemover: continuing the run interrupted at {checkpoint.StartedUtc.ToLocalTime():d MMM HH:mm}: {done.Count} of {total} videos " +
-                              $"were already checked then (their details are in {checkpoint.LogFile}); {items.Count} to go. The totals below include them.");
+                    items = new List<BaseItem>();
+                    _log.Info($"SubRemover: continuing the run interrupted at {checkpoint.StartedUtc.ToLocalTime():d MMM HH:mm}: steps 2 and 3 had " +
+                              $"finished then ({done.Count} videos, details in {checkpoint.LogFile}); going on with the subtitle files of those videos.");
                 }
                 else
                 {
-                    checkpoint = new RunCheckpoint { Key = key, DryRun = options.VideoStepsTestOnly, StartedUtc = DateTime.UtcNow, LogFile = runLog.FileName };
+                    items = items.Where(i => !done.Contains(i.Path)).ToList();
+                    _log.Info($"SubRemover: continuing the run interrupted at {checkpoint.StartedUtc.ToLocalTime():d MMM HH:mm}: {done.Count} of {total} videos " +
+                              $"were already checked then (their details are in {checkpoint.LogFile}); {items.Count} to go. The totals below include them.");
                 }
             }
 
@@ -404,9 +432,14 @@ namespace Emby.Subremover.ScheduledTasks
                     }
                 }
             }
-            // Finished (or stopped at the limit): nothing to continue. Only this run's own checkpoint: a run for new videos
-            // never loaded it, so an interrupted full run keeps its place.
-            if (checkpoint != null) _checkpoints.Delete();
+            // Steps 2 and 3 are through (or stopped at the limit): a run cut off from here on goes straight on with steps 4
+            // and 5. The checkpoint goes once those are done too. A run for new videos never loaded it, so an interrupted
+            // full run keeps its place.
+            if (checkpoint != null)
+            {
+                checkpoint.VideosDone = true;
+                SaveCheckpoint();
+            }
             CountFailures();
 
             // A whole run knows every video there is: the records of those that left the library go.
@@ -427,10 +460,15 @@ namespace Emby.Subremover.ScheduledTasks
                 catch (Exception ex) { _log.Debug($"SubRemover: couldn't clear the records of videos that are gone: {ex.Message}"); }
             }
 
+            // Steps 4 and 5 go through every video this run checked, also those checked before it was interrupted. Both skip
+            // the files they already did (they save as they go), so a continued run carries on where they stopped.
+            var subtitleVideos = checkpoint != null ? checkpoint.Checked.ToList() : checkedVideos;
             if (options.RemoveSubtitleAds || options.FixSubtitleTiming) Step = "cleaning up subtitle files";
-            if (options.RemoveSubtitleAds) RemoveSubtitleAds(options, state, checkedVideos, cancellationToken);
-            if (options.FixSubtitleTiming) await FixSubtitleTiming(options, state, checkedVideos, cancellationToken).ConfigureAwait(false);
+            if (options.RemoveSubtitleAds) RemoveSubtitleAds(options, state, subtitleVideos, cancellationToken);
+            if (options.FixSubtitleTiming) await FixSubtitleTiming(options, state, subtitleVideos, cancellationToken).ConfigureAwait(false);
 
+            // The whole run is done: nothing to continue.
+            if (checkpoint != null) _checkpoints.Delete();
             CleanOldBackups(options, state);
 
             state.LastRun = new RunSummary
@@ -624,6 +662,7 @@ namespace Emby.Subremover.ScheduledTasks
             var files = new SubtitleAdFiles(rules, testOnly, options.BackupMode, options.BackupFolder, _log);
             files.Begin(state);
             var looked = 0;
+            var lastSaved = DateTime.UtcNow;
             try
             {
                 foreach (var video in videos)
@@ -636,6 +675,12 @@ namespace Emby.Subremover.ScheduledTasks
                     {
                         looked++;
                         files.Clean(srt, video, state);
+                    }
+                    // Saved as it goes: a run cut off by a restart carries on with the files not done yet.
+                    if (!testOnly && DateTime.UtcNow - lastSaved > SaveEvery)
+                    {
+                        lock (state) _store.Save(state);
+                        lastSaved = DateTime.UtcNow;
                     }
                 }
                 if (looked > 0 || files.Failed > 0)
@@ -669,32 +714,62 @@ namespace Emby.Subremover.ScheduledTasks
             files.BuiltIn = builtIn;
             files.NewFileWritten = _refresh;
             files.Begin(state);
+            var lastSaved = DateTime.UtcNow;
+            var saveLock = new object();
+            void SaveAsItGoes(bool always)
+            {
+                lock (saveLock)
+                {
+                    if (!always && DateTime.UtcNow - lastSaved < SaveEvery) return;
+                    // What was measured, moved or deleted, and the built-in record: a continued run skips those videos.
+                    if (!testOnly) lock (state) _store.Save(state);
+                    builtIn?.Save();
+                    lastSaved = DateTime.UtcNow;
+                }
+            }
             try
             {
-                foreach (var video in videos)
+                // Reading a video's audio is the slow part: "Videos measured at once" of them side by side, at low
+                // priority, as Check timing now does.
+                using (var slots = new SemaphoreSlim(Math.Max(1, Math.Min(8, options.TimingVideosAtOnce))))
                 {
-                    ct.ThrowIfCancellationRequested();
-                    try
+                    var running = new List<Task>();
+                    foreach (var video in videos)
                     {
-                        await files.Check(video, state, true, ct).ConfigureAwait(false);
+                        // Stopped: start nothing more; the videos being measured stop too (below).
+                        try { await slots.WaitAsync(ct).ConfigureAwait(false); }
+                        catch (OperationCanceledException) { break; }
+                        running.RemoveAll(t => t.IsCompleted);
+                        running.Add(Task.Run(async () =>
+                        {
+                            try
+                            {
+                                await files.Check(video, state, true, ct).ConfigureAwait(false);
+                            }
+                            catch (OperationCanceledException)
+                            {
+                            }
+                            catch (Exception ex)
+                            {
+                                _log.Error($"SubRemover: couldn't check the subtitle timing of {video}: {ex.Message}");
+                            }
+                            finally
+                            {
+                                SaveAsItGoes(false);
+                                slots.Release();
+                            }
+                        }));
                     }
-                    catch (OperationCanceledException)
-                    {
-                        throw;
-                    }
-                    catch (Exception ex)
-                    {
-                        _log.Error($"SubRemover: couldn't check the subtitle timing of {video}: {ex.Message}");
-                    }
+                    await Task.WhenAll(running).ConfigureAwait(false);
                 }
+                ct.ThrowIfCancellationRequested();
                 if (files.FilesChecked > 0 || files.Failed > 0 || files.BuiltInVideos > 0)
                     _log.Info("SubRemover: subtitle file timing" + (testOnly ? " (test mode)" : "") + ": " + files.Describe());
             }
             finally
             {
                 // Also when stopped: the files already moved or deleted must be on the restore list.
-                if (!testOnly) _store.Save(state);
-                builtIn?.Save();
+                SaveAsItGoes(true);
             }
         }
 

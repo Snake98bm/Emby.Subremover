@@ -292,7 +292,7 @@ namespace Emby.Subremover
         public int TimingVideosPerRun { get; set; }
 
         [DisplayName("Videos measured at once")]
-        [Description("How many videos' audio is read side by side when checking timing. More is faster but busier.")]
+        [Description("How many videos' audio is read side by side when checking timing, in runs (step 5) and with the buttons. More is faster but busier.")]
         [MinValue(1)]
         [MaxValue(8)]
         public int TimingVideosAtOnce { get; set; } = 4;
@@ -353,7 +353,7 @@ namespace Emby.Subremover
         public int VideosAtOnce { get; set; } = 4;
 
         [DisplayName("Continue an interrupted run where it stopped")]
-        [Description("A run that was stopped, or cut off by an Emby restart, skips the videos it already checked.")]
+        [Description("A run that was stopped, or cut off by an Emby restart or an update, carries on at the step and video where it stopped: every step saves as it goes. Find subtitles (step 1) is only done again when the run is continued the next day.")]
         public bool ResumeInterruptedRuns { get; set; } = true;
 
         [DisplayName("...start it again when Emby starts")]

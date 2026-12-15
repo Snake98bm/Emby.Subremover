@@ -148,6 +148,7 @@ namespace Emby.Subremover.Finder.Core
             var givenUp = new List<VideoRef>();
             var total = videos.Count;
             var position = 0;
+            var lastSaved = DateTime.UtcNow;
             await Pass(videos, false).ConfigureAwait(false);
             if (_settings.RetryErrorsWhenDone && !_settings.TestMode && Totals.Stopped == null && givenUp.Count > 0)
             {
@@ -230,7 +231,13 @@ namespace Emby.Subremover.Finder.Core
                     Totals.Stopped = _endRun;
                     break;
                 }
-                if (position % 10 == 0) SaveState?.Invoke();
+                // Saved as it goes (every 10 videos, and at least every 30 seconds): what was downloaded and tried
+                // survives a restart, so the next run doesn't spend downloads on it again.
+                if (position % 10 == 0 || DateTime.UtcNow - lastSaved > TimeSpan.FromSeconds(30))
+                {
+                    SaveState?.Invoke();
+                    lastSaved = DateTime.UtcNow;
+                }
             }
             }
             foreach (var s in _sources)
