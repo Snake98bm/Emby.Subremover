@@ -66,7 +66,10 @@ namespace Emby.Subremover.Core
         /// Runs ffmpeg with its output going to stdout as raw bytes (e.g. "-f s16le pipe:1"), which <paramref name="read"/>
         /// reads to the end. The exit code and error text come back as usual; StdOut stays empty.
         /// </summary>
-        public async Task<(ProcessResult Result, T Value)> RunFfmpegBinary<T>(IList<string> args, Func<Stream, T> read, CancellationToken ct)
+        /// <param name="stallAfter">When given: ffmpeg is stopped once nothing came out for this long (a share that stopped
+        /// answering, a file that hangs ffmpeg), and the result says so, instead of waiting for ever.</param>
+        public async Task<(ProcessResult Result, T Value)> RunFfmpegBinary<T>(IList<string> args, Func<Stream, T> read, CancellationToken ct,
+            TimeSpan? stallAfter = null)
         {
             var psi = new ProcessStartInfo(_ffmpegPath(), FfmpegArgs.ToCommandLine(args))
             {
@@ -91,12 +94,32 @@ namespace Emby.Subremover.Core
                 try { proc.PriorityClass = ProcessPriorityClass.BelowNormal; } catch (Exception) { }
                 proc.BeginErrorReadLine();
                 T value;
+                var output = new WatchedStream(proc.StandardOutput.BaseStream);
+                var stalled = false;
+                Timer watch = null;
+                if (stallAfter.HasValue)
+                {
+                    var every = TimeSpan.FromSeconds(Math.Max(1, Math.Min(30, stallAfter.Value.TotalSeconds / 4)));
+                    watch = new Timer(_ =>
+                    {
+                        if (DateTime.UtcNow - output.LastOutputUtc < stallAfter.Value) return;
+                        stalled = true;
+                        try { if (!proc.HasExited) proc.Kill(); } catch { }
+                    }, null, every, every);
+                }
+                using (watch)
                 using (ct.Register(() => { try { if (!proc.HasExited) proc.Kill(); } catch { } }))
                 {
-                    value = await Task.Run(() => read(proc.StandardOutput.BaseStream), ct).ConfigureAwait(false);
+                    value = await Task.Run(() => read(output), ct).ConfigureAwait(false);
                     proc.WaitForExit();
                 }
                 ct.ThrowIfCancellationRequested();
+                if (stalled)
+                    return (new ProcessResult
+                    {
+                        ExitCode = -1, StdOut = string.Empty,
+                        StdErr = $"nothing came out for {stallAfter.Value.TotalMinutes:0} minutes, so it was stopped (the share or the file may be stuck). " + stderr.ToString().Trim()
+                    }, default(T));
                 return (new ProcessResult { ExitCode = proc.ExitCode, StdOut = string.Empty, StdErr = stderr.ToString().Trim() }, value);
             }
         }
@@ -151,5 +174,33 @@ namespace Emby.Subremover.Core
                 return new ProcessResult { ExitCode = proc.ExitCode, StdOut = stdout.ToString(), StdErr = stderr.ToString().Trim() };
             }
         }
+    }
+
+    /// <summary>A stream that notes when data last came out of it, for <see cref="FfmpegRunner.RunFfmpegBinary{T}"/>'s stall check.</summary>
+    internal sealed class WatchedStream : Stream
+    {
+        private readonly Stream _inner;
+        private long _lastTicks = DateTime.UtcNow.Ticks;
+
+        public WatchedStream(Stream inner) { _inner = inner; }
+
+        public DateTime LastOutputUtc => new DateTime(Interlocked.Read(ref _lastTicks), DateTimeKind.Utc);
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            var n = _inner.Read(buffer, offset, count);
+            if (n > 0) Interlocked.Exchange(ref _lastTicks, DateTime.UtcNow.Ticks);
+            return n;
+        }
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 }

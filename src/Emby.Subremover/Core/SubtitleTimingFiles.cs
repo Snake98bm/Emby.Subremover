@@ -333,6 +333,9 @@ namespace Emby.Subremover.Core
 
             SpeechTrack speech = null;
             string audioLanguage = null;
+            string extractDir = null;
+            List<KeyValuePair<int, string>> extracted = null;
+            var readTime = TimeSpan.Zero;
             if (planned != null)
             {
                 audioLanguage = planned.AudioLanguage;
@@ -351,11 +354,38 @@ namespace Emby.Subremover.Core
             else
             {
                 Interlocked.Increment(ref VideosChecked);
-                (speech, audioLanguage) = await ReadSpeech(videoPath, ct).ConfigureAwait(false);
+                // The built-in text tracks are written out in the same read of the video as the audio: one pass over a
+                // file that may be tens of GB on a share, not two.
+                if (textTracks.Count > 0)
+                {
+                    extractDir = Path.Combine(Path.GetTempPath(), "subremover-builtin-" + Guid.NewGuid().ToString("N"));
+                    try
+                    {
+                        Directory.CreateDirectory(extractDir);
+                        extracted = textTracks.Select(t => new KeyValuePair<int, string>(t.Index,
+                            Path.Combine(extractDir, "track" + t.Index.ToString(CultureInfo.InvariantCulture) + ".srt"))).ToList();
+                    }
+                    catch (Exception ex)
+                    {
+                        _log.Debug($"SubRemover: couldn't make a temporary folder for the built-in subtitles of {videoPath}: {ex.Message}");
+                        extracted = null;
+                    }
+                }
+                var reading = System.Diagnostics.Stopwatch.StartNew();
+                (speech, audioLanguage) = await ReadSpeech(videoPath, ct, extracted).ConfigureAwait(false);
+                if (speech == null && extracted != null && !LastReadStalled(videoPath))
+                {
+                    // Writing the subtitles out may be what failed: the audio alone, and the tracks on their own later.
+                    _log.Debug($"SubRemover: reading {videoPath} with its built-in subtitles failed; reading the audio alone");
+                    extracted = null;
+                    (speech, audioLanguage) = await ReadSpeech(videoPath, ct).ConfigureAwait(false);
+                }
+                readTime = reading.Elapsed;
                 if (speech == null)
                 {
                     Interlocked.Increment(ref Failed);
                     if (_countOnly) Plan?.Remove(videoPath);
+                    DeleteFolder(extractDir);
                     return;
                 }
 
@@ -367,9 +397,17 @@ namespace Emby.Subremover.Core
                     sub.Result = SubtitleSync.Measure(speech, SrtTimes.Read(file.Text));
                 }
             }
-            var builtIn = textTracks.Count > 0 && speech != null
-                ? await MeasureBuiltIn(videoPath, textTracks, speech, ct).ConfigureAwait(false)
-                : new Dictionary<int, BuiltInMeasure>();
+            Dictionary<int, BuiltInMeasure> builtIn;
+            try
+            {
+                builtIn = textTracks.Count > 0 && speech != null
+                    ? await MeasureBuiltIn(videoPath, textTracks, speech, ct, extracted).ConfigureAwait(false)
+                    : new Dictionary<int, BuiltInMeasure>();
+            }
+            finally
+            {
+                DeleteFolder(extractDir);
+            }
             Decide(subs.Select(s => s.Sub).ToList(), _deleteOffDuplicates, _deleteOtherVersions, _wayOff, audioLanguage, UntaggedAudioIsEnglish);
 
             // "Movie.mkv" and "Movie.mp4" in one folder share their .srt files, and may be different cuts: what's right
@@ -443,10 +481,11 @@ namespace Emby.Subremover.Core
 
             var anything = subs.Any(s => s.Sub.Action != TimingAction.Keep) ||
                            (checkBuiltIn && BuiltIn.Get(videoPath)?.Tracks.Any(t => t.Status != BuiltInStatus.Good && t.Status != BuiltInStatus.Picture && t.Status != BuiltInStatus.TooFew) == true);
-            var source = speech != null ? $"{speech.Seconds / 60:0} min of audio"
+            var source = speech != null ? $"{speech.Seconds / 60:0} min of audio, read in {Took(readTime)}"
                 : $"from the scan run of {planned.ScannedUtc.ToLocalTime():d MMM HH:mm}, not measured again";
             var text = $"SubRemover: subtitle timing of {videoPath} ({source}):" + string.Concat(lines.Select(l => "\n    " + l));
-            if (anything) _log.Info(text);
+            // A slow read is worth seeing too: it says where a long run's time went.
+            if (anything || readTime >= SlowRead) _log.Info(text);
             else _log.Debug(text);
         }
 
@@ -639,15 +678,22 @@ namespace Emby.Subremover.Core
         /// The video's text subtitle tracks, written out to a temporary folder in one read of the video (the video isn't
         /// changed) and measured against its speech.
         /// </summary>
-        private async Task<Dictionary<int, BuiltInMeasure>> MeasureBuiltIn(string videoPath, List<BuiltInTrack> textTracks, SpeechTrack speech, CancellationToken ct)
+        /// <param name="extracted">The tracks already written out with the audio (see <see cref="ReadSpeech"/>); null: written out here.</param>
+        private async Task<Dictionary<int, BuiltInMeasure>> MeasureBuiltIn(string videoPath, List<BuiltInTrack> textTracks, SpeechTrack speech, CancellationToken ct,
+            List<KeyValuePair<int, string>> extracted = null)
         {
             var found = new Dictionary<int, BuiltInMeasure>();
-            var dir = Path.Combine(Path.GetTempPath(), "subremover-builtin-" + Guid.NewGuid().ToString("N"));
+            var dir = extracted == null ? Path.Combine(Path.GetTempPath(), "subremover-builtin-" + Guid.NewGuid().ToString("N")) : null;
             try
             {
-                Directory.CreateDirectory(dir);
-                var outputs = textTracks.Select(t => new KeyValuePair<int, string>(t.Index, Path.Combine(dir, "track" + t.Index.ToString(CultureInfo.InvariantCulture) + ".srt"))).ToList();
-                var run = await _runner.RunFfmpeg(FfmpegArgs.ExtractToSrt(videoPath, outputs), ct).ConfigureAwait(false);
+                var outputs = extracted;
+                var run = new ProcessResult();
+                if (outputs == null)
+                {
+                    Directory.CreateDirectory(dir);
+                    outputs = textTracks.Select(t => new KeyValuePair<int, string>(t.Index, Path.Combine(dir, "track" + t.Index.ToString(CultureInfo.InvariantCulture) + ".srt"))).ToList();
+                    run = await _runner.RunFfmpeg(FfmpegArgs.ExtractToSrt(videoPath, outputs), ct).ConfigureAwait(false);
+                }
                 foreach (var o in outputs)
                 {
                     if (!File.Exists(o.Value))
@@ -672,7 +718,7 @@ namespace Emby.Subremover.Core
             }
             finally
             {
-                try { if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch (Exception) { }
+                DeleteFolder(dir);
             }
             return found;
         }
@@ -889,7 +935,8 @@ namespace Emby.Subremover.Core
         /// The dialogue of the video's main audio track as a <see cref="SpeechTrack"/>: the centre channel of 5.1 and 7.1
         /// audio (where films put the dialogue), else everything mixed to mono; 200 Hz - 3.5 kHz, 8 kHz.
         /// </summary>
-        private async Task<(SpeechTrack Speech, string Language)> ReadSpeech(string videoPath, CancellationToken ct)
+        /// <param name="alsoWrite">Built-in text tracks to write out as .srt in the same read of the video (track index, file).</param>
+        private async Task<(SpeechTrack Speech, string Language)> ReadSpeech(string videoPath, CancellationToken ct, IList<KeyValuePair<int, string>> alsoWrite = null)
         {
             var probe = await _runner.RunFfprobe(new List<string>
             {
@@ -924,13 +971,38 @@ namespace Emby.Subremover.Core
                 "-vn", "-sn", "-dn", "-af", filter, "-ac", "1", "-ar", SpeechTrack.SampleRate.ToString(CultureInfo.InvariantCulture),
                 "-f", "s16le", "pipe:1"
             };
-            var (result, track) = await _runner.RunFfmpegBinary(args, SpeechTrack.FromPcm, ct).ConfigureAwait(false);
-            if (!result.Success || track.Level.Length == 0)
+            if (alsoWrite != null)
+                foreach (var o in alsoWrite)
+                    args.AddRange(new[] { "-map", "0:" + o.Key.ToString(CultureInfo.InvariantCulture), "-c:s", "srt", "-f", "srt", o.Value });
+            var (result, track) = await _runner.RunFfmpegBinary(args, SpeechTrack.FromPcm, ct, StallAfter).ConfigureAwait(false);
+            if (!result.Success || track == null || track.Level.Length == 0)
             {
+                if (result.ExitCode == -1 && track == null) lock (_stalled) _stalled.Add(videoPath);
                 _log.Error($"SubRemover: couldn't read the audio of {videoPath} (exit {result.ExitCode}): {result.StdErr}");
                 return (null, null);
             }
             return (track, Languages.Normalize(audio.Language));
+        }
+
+        /// <summary>A video's audio read is stopped once ffmpeg gave nothing for this long: a stuck share doesn't hold the run for hours.</summary>
+        public static readonly TimeSpan StallAfter = TimeSpan.FromMinutes(10);
+
+        /// <summary>A read that took this long is logged even when nothing changed.</summary>
+        public static readonly TimeSpan SlowRead = TimeSpan.FromMinutes(10);
+
+        // Videos whose read was stopped for giving nothing: not read a second time in this run.
+        private readonly HashSet<string> _stalled = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        private bool LastReadStalled(string videoPath)
+        {
+            lock (_stalled) return _stalled.Contains(videoPath);
+        }
+
+        private static string Took(TimeSpan t) => t.TotalMinutes >= 1 ? $"{t.TotalMinutes:0} min" : $"{Math.Max(1, t.TotalSeconds):0} s";
+
+        private static void DeleteFolder(string dir)
+        {
+            try { if (dir != null && Directory.Exists(dir)) Directory.Delete(dir, true); } catch (Exception) { }
         }
 
         /// <summary>"3 subtitle files moved, 1 deleted..." for the logs and the settings page.</summary>

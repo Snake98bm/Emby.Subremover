@@ -157,4 +157,45 @@ public class WrongTagsAndResumeTests
             Directory.Delete(dir, true);
         }
     }
+
+    [Fact]
+    public void A_checkpoint_says_which_steps_were_done_so_a_continued_run_goes_on_at_that_step()
+    {
+        var dir = Directory.CreateTempSubdirectory("subremover-checkpoint-").FullName;
+        try
+        {
+            var store = new CheckpointStore(dir, new TestJsonSerializer());
+            var started = DateTime.UtcNow.AddHours(-3);
+            store.Save(new RunCheckpoint { Key = "k", StartedUtc = started, FindDone = true, VideosDone = true, Checked = { Video } });
+
+            var loaded = store.Load()!;
+            Assert.True(loaded.FindDone);
+            Assert.True(loaded.VideosDone);
+            // Continued the same day: step 1 isn't done again.
+            Assert.True(loaded.SkipsFind(DateTime.UtcNow));
+            // Continued the next day: step 1 runs again (a new day's downloads, maybe new videos).
+            Assert.False(loaded.SkipsFind(started + RunCheckpoint.FindAgainAfter + TimeSpan.FromMinutes(1)));
+            // Step 1 didn't finish: it runs again.
+            Assert.False(new RunCheckpoint { StartedUtc = DateTime.UtcNow }.SkipsFind(DateTime.UtcNow));
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
+    public async Task An_audio_read_that_gives_nothing_is_stopped_rather_than_waited_on_for_ever()
+    {
+        if (OperatingSystem.IsWindows()) Assert.Skip("uses /bin/sleep as a stand-in for a stuck ffmpeg");
+        // "sleep 60" writes nothing, like ffmpeg reading from a share that stopped answering.
+        var runner = new FfmpegRunner(() => "/bin/sleep", () => "/bin/false");
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var (result, value) = await runner.RunFfmpegBinary(new List<string> { "60" }, s => { s.CopyTo(Stream.Null); return "read"; },
+            TestContext.Current.CancellationToken, TimeSpan.FromSeconds(2));
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(30), $"took {watch.Elapsed}");
+        Assert.False(result.Success);
+        Assert.Null(value);
+        Assert.Contains("nothing came out", result.StdErr);
+    }
 }

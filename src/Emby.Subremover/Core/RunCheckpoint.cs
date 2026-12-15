@@ -25,6 +25,21 @@ namespace Emby.Subremover.Core
 
         public RunTotals Totals { get; set; } = new RunTotals();
 
+        /// <summary>Step 1 (Find subtitles) finished in this run: a continued run doesn't do it again.</summary>
+        public bool FindDone { get; set; }
+
+        /// <summary>Steps 2 and 3 went through every video: a continued run goes straight on with steps 4 and 5.</summary>
+        public bool VideosDone { get; set; }
+
+        /// <summary>
+        /// A run continued after this long does step 1 again: Find subtitles has a new day's downloads by then, and new
+        /// videos may have come in.
+        /// </summary>
+        public static readonly TimeSpan FindAgainAfter = TimeSpan.FromHours(20);
+
+        /// <summary>Whether a continued run can leave step 1 out.</summary>
+        public bool SkipsFind(DateTime nowUtc) => FindDone && nowUtc - StartedUtc < FindAgainAfter;
+
         /// <summary>The run's settings, Test mode and library and path choices: what decides which videos and what's done to them.</summary>
         public static string KeyFor(string settingsSignature, bool dryRun, string libraries, string onlyPathContains) =>
             string.Join("||", settingsSignature, dryRun, libraries ?? "", onlyPathContains ?? "");
