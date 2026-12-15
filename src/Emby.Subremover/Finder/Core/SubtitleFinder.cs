@@ -20,6 +20,9 @@ namespace Emby.Subremover.Finder.Core
         /// <summary>A run stops after asking the sources about this many videos (0 = no limit): searches are free but not endless.</summary>
         public int SearchesPerRun { get; set; } = 200;
 
+        /// <summary>A run stops after this many downloads from all sources together (0 = no limit): each one is checked against the speech.</summary>
+        public int DownloadsPerRun { get; set; }
+
         public int MaxFailedRuns { get; set; } = 2;
 
         /// <summary>
@@ -170,6 +173,11 @@ namespace Emby.Subremover.Finder.Core
                     Totals.Stopped = WhyStopped();
                     break;
                 }
+                if (RunLimitReached)
+                {
+                    Totals.Stopped = $"it downloaded {DownloadsThisRun} subtitles, the most for one run; the next run carries on with what's left of the day's downloads";
+                    break;
+                }
                 if (_settings.SearchesPerRun > 0 && Totals.Searched >= _settings.SearchesPerRun)
                 {
                     Totals.Stopped = $"it asked about {Totals.Searched} videos, the most for one run; the next run carries on";
@@ -253,6 +261,12 @@ namespace Emby.Subremover.Finder.Core
             progress?.Report(100);
         }
 
+        /// <summary>Downloads made in this run, from every source.</summary>
+        private int DownloadsThisRun => _sources.Sum(s => s.Used);
+
+        /// <summary>"Downloads per run" reached: no more downloads in this run.</summary>
+        private bool RunLimitReached => _settings.DownloadsPerRun > 0 && DownloadsThisRun >= _settings.DownloadsPerRun;
+
         private string WhyStopped()
         {
             if (_sources.Count == 0) return "there is no subtitle source to use";
@@ -307,7 +321,7 @@ namespace Emby.Subremover.Finder.Core
             foreach (var budget in _sources)
             {
                 if (!budget.Usable) continue;
-                if (downloads >= _perVideo) break;
+                if (downloads >= _perVideo || RunLimitReached) break;
 
                 // A source that hands the file over leaves the saving to SubFinder (Emby's own search saves where Emby
                 // is set to, which SubFinder can't know beforehand).

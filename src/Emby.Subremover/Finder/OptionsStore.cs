@@ -40,6 +40,7 @@ namespace Emby.Subremover.Finder
                         {
                             _options = (FinderPluginOptions)new FinderPluginOptions().DeserializeFromJsonStream(stream, _json);
                         }
+                        FinderPluginOptions.Upgrade(_options);
                     }
                 }
                 catch (Exception ex)

@@ -333,6 +333,7 @@ namespace Emby.Subremover.Finder.ScheduledTasks
                 DownloadsPerVideo = options.DownloadsPerVideo,
                 // A retry from the Errors tab does the ticked videos, however many.
                 SearchesPerRun = retry != null ? 0 : options.SearchesPerRun,
+                DownloadsPerRun = retry != null ? 0 : options.DownloadsPerRun,
                 MaxFailedRuns = retry != null ? 0 : options.MaxFailedRuns,
                 RetryNothingDays = options.RetryNothingDays,
                 // A retry from the Errors tab already does the ticked videos.

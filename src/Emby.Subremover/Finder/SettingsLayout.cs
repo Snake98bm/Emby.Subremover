@@ -61,7 +61,8 @@ namespace Emby.Subremover.Finder
                     W(RunNoteWidget),
                     F(nameof(FinderPluginOptions.AutoStart)),
                     H("Advanced"),
-                    F(nameof(FinderPluginOptions.SearchesPerRun))
+                    F(nameof(FinderPluginOptions.SearchesPerRun)),
+                    F(nameof(FinderPluginOptions.DownloadsPerRun))
                 }
             },
             new TabLayout
