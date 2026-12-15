@@ -496,3 +496,53 @@ public class UpdateTests : IDisposable
             ScheduledTasks.UpdateTask.NameWith("v1.2.3 installed, waiting to restart Emby - someone is watching"));
     }
 }
+
+public class DuplicatePluginTests : IDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "sr-dup-" + Guid.NewGuid().ToString("N"));
+
+    public DuplicatePluginTests() => Directory.CreateDirectory(_dir);
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_dir, true); } catch (Exception) { }
+    }
+
+    private string File(string name) { var p = Path.Combine(_dir, name); System.IO.File.WriteAllText(p, name); return p; }
+
+    [Fact]
+    public void A_second_copy_blocks_and_says_where_it_is_SubFinder_only_warns()
+    {
+        var running = File("Emby.SubTools.dll");
+        var old = File("Emby.Subremover.dll");
+        var finder = File("Emby.SubFinder.dll");
+        File("Other.Plugin.dll");
+        Directory.CreateDirectory(Path.Combine(_dir, "configurations", "subremover-update", "previous"));
+        System.IO.File.WriteAllText(Path.Combine(_dir, "configurations", "subremover-update", "previous", "Emby.SubTools.dll"), "kept copy");
+        string NameOf(string f) => Path.GetFileName(f) switch
+        {
+            "Emby.SubTools.dll" or "Emby.Subremover.dll" => "Emby.Subremover",
+            "Emby.SubFinder.dll" => "Emby.SubFinder",
+            _ => "Other.Plugin"
+        };
+
+        var found = DuplicatePlugins.Find(_dir, running, NameOf);
+        Assert.True(found.Blocks);
+        Assert.Equal(new[] { old }, found.Copies);
+        Assert.Equal(new[] { finder }, found.SubFinder);
+        var banner = found.Banner();
+        Assert.StartsWith("BLOCKED: ", banner);
+        Assert.Contains(old, banner);
+        Assert.Contains(finder, banner);
+
+        // Only SubFinder: a warning, nothing blocked.
+        System.IO.File.Delete(old);
+        var onlyFinder = DuplicatePlugins.Find(_dir, running, NameOf);
+        Assert.False(onlyFinder.Blocks);
+        Assert.DoesNotContain("BLOCKED", onlyFinder.Banner());
+
+        // Nothing else there: no banner.
+        System.IO.File.Delete(finder);
+        Assert.Null(DuplicatePlugins.Find(_dir, running, NameOf).Banner());
+    }
+}

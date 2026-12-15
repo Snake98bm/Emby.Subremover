@@ -858,6 +858,8 @@ define([], function () {
             Promise.all([mine, tools]).then(function (r) {
                 var p = r[0];
                 toolPage = r[1];
+                // Another SubTools DLL (or the old SubFinder) in the plugins folder: said at the top, with where it is.
+                if (el('srBanner')) el('srBanner').textContent = (toolPage && toolPage.Banner) || '';
                 toolFieldNames = [];
                 if (toolPage && toolPage.Tabs) {
                     drawToolTabs(toolPage.Tabs.filter(function (t) { return !t.OnFinderPage; }).map(function (t) { return { Id: t.Id, Name: t.Name }; }));

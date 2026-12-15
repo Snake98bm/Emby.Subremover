@@ -303,6 +303,12 @@ namespace Emby.Subremover
 
         /// <summary>Why a step of the run (by its setting's name) won't do real work as things stand; shown on its line of the Run tab.</summary>
         public Dictionary<string, string> StepWarnings { get; set; }
+
+        /// <summary>Another SubTools DLL or the old SubFinder in the plugins folder: a banner at the top of both pages.</summary>
+        public string Banner { get; set; }
+
+        /// <summary>The banner means nothing runs until the extra file is gone.</summary>
+        public bool Blocked { get; set; }
     }
 
     public class SaveResultDto
@@ -448,6 +454,8 @@ namespace Emby.Subremover
             return new PageDto
             {
                 Title = "SubTools v" + Plugin.VersionText + (Plugin.IsBeta ? " (beta)" : ""),
+                Banner = Plugin.Instance?.Duplicates().Banner(),
+                Blocked = Plugin.Instance?.Duplicates().Blocks ?? false,
                 Description = PluginOptions.PageDescription,
                 Tabs = SettingsLayout.Page(OcrEngine()),
                 Values = SettingsLayout.Values(options),

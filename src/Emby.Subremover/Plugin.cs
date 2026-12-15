@@ -53,6 +53,33 @@ namespace Emby.Subremover
         /// </summary>
         internal Dictionary<string, BetterWantedVideo> BetterWanted() => _state.Load().BetterWanted;
 
+        private Core.DuplicatePlugins.Found _duplicates;
+        private DateTime _duplicatesCheckedUtc;
+
+        /// <summary>
+        /// Another SubTools (or SubRemover) DLL, or the old SubFinder, in the plugins folder; looked at again at most once
+        /// a minute, so removing the file and restarting Emby clears it.
+        /// </summary>
+        internal Core.DuplicatePlugins.Found Duplicates()
+        {
+            if (_duplicates != null && DateTime.UtcNow - _duplicatesCheckedUtc < TimeSpan.FromMinutes(1)) return _duplicates;
+            try
+            {
+                var plugins = _applicationHost.Resolve<IApplicationPaths>().PluginsPath;
+                _duplicates = Core.DuplicatePlugins.Find(plugins, PluginFile(), Core.DuplicatePlugins.AssemblyNameOf);
+            }
+            catch (Exception) { _duplicates = new Core.DuplicatePlugins.Found(); }
+            _duplicatesCheckedUtc = DateTime.UtcNow;
+            return _duplicates;
+        }
+
+        /// <summary>Why nothing may run now (two copies of SubTools are loaded), for a task's log; null when all is well.</summary>
+        internal static string BlockedBecause()
+        {
+            var found = Instance?.Duplicates();
+            return found != null && found.Blocks ? found.Banner().Split('\n')[0] : null;
+        }
+
         /// <summary>The subtitle finder that was the SubFinder plugin.</summary>
         internal Finder.FinderModule Finder { get; }
 

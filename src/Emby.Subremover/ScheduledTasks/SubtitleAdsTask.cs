@@ -60,6 +60,9 @@ namespace Emby.Subremover.ScheduledTasks
 
         public async Task Execute(CancellationToken cancellationToken, IProgress<double> progress)
         {
+            // Two copies of SubTools in the plugins folder would both change the same files: nothing runs (banner on the page).
+            var blocked = Plugin.BlockedBecause();
+            if (blocked != null) throw new InvalidOperationException(blocked);
             var options = Plugin.Instance.Options;
             var countOnly = Plugin.Instance.TakeAdRunMode() ?? !options.ChangesSubtitleFiles;
             using (var log = new RunLog(_logDirectory, "subremover", _embyLog))

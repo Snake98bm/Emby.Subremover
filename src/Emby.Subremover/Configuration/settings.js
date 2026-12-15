@@ -1434,6 +1434,8 @@ define([], function () {
             el('srLoadError').textContent = '';
             getJson('SubRemover/Page').then(function (p) {
                 page = p;
+                // Another SubTools DLL (or the old SubFinder) in the plugins folder: said at the top, with where it is.
+                if (el('srBanner')) el('srBanner').textContent = p.Banner || '';
                 values = Object.assign({}, p.Values);
                 loaded = true;
                 dirty = false;

@@ -67,6 +67,9 @@ namespace Emby.Subremover.Finder.ScheduledTasks
 
         public async Task Execute(CancellationToken cancellationToken, IProgress<double> progress)
         {
+            // Two copies of SubTools in the plugins folder would both change the same files: nothing runs (banner on the page).
+            var twoCopies = Emby.Subremover.Plugin.BlockedBecause();
+            if (twoCopies != null) throw new InvalidOperationException(twoCopies);
             var plugin = FinderModule.Instance;
             var blocked = plugin.Blocked();
             if (blocked != null)
