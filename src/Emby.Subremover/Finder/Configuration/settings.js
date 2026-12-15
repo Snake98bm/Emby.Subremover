@@ -267,17 +267,24 @@ define([], function () {
             }
             fill();
             input.addEventListener('input', function () { setValue(field.Name, input.value); });
-            redraw[field.Name] = fill;
-            // The eye shows what was typed or pasted here; the saved key itself never comes back to the page.
-            var eye = h('button', { type: 'button', class: 'sr-btn sr-small sr-eye', text: '👁', title: 'Show what you typed', 'aria-label': 'Show ' + field.Label, 'aria-pressed': 'false' });
-            eye.addEventListener('click', function () {
-                var show = input.type === 'password';
+            // The eye sits inside the box and shows only once something is typed: a saved key never comes back to the page,
+            // so there is nothing to show while the box is empty.
+            var eye = h('button', { type: 'button', class: 'sr-eye', text: '👁', title: 'Show what you typed', 'aria-label': 'Show ' + field.Label, 'aria-pressed': 'false' });
+            function setShown(show) {
                 input.type = show ? 'text' : 'password';
                 eye.setAttribute('aria-pressed', show ? 'true' : 'false');
                 eye.title = show ? 'Hide it again' : 'Show what you typed';
                 eye.setAttribute('aria-label', (show ? 'Hide ' : 'Show ') + field.Label);
-            });
-            return h('div', { class: 'sr-field' }, [h('label', { for: 'sr_' + field.Name, text: field.Label }), h('div', { class: 'sr-row' }, [input, eye]), description(field)]);
+            }
+            function eyeVisible() {
+                eye.hidden = !input.value;
+                if (!input.value) setShown(false);
+            }
+            eye.addEventListener('click', function () { setShown(input.type === 'password'); input.focus(); });
+            input.addEventListener('input', eyeVisible);
+            redraw[field.Name] = function () { fill(); eyeVisible(); };
+            eyeVisible();
+            return h('div', { class: 'sr-field' }, [h('label', { for: 'sr_' + field.Name, text: field.Label }), h('div', { class: 'sr-secret' }, [input, eye]), description(field)]);
         }
 
         // The order the sources are tried in: a list with up and down buttons, saved as "own,subdl,subsource,emby".
