@@ -405,6 +405,13 @@ namespace Emby.Subremover
                 "the file (same name, new size or date) starts its count again. A run where 25 or more videos fail, and at least " +
                 "half of the ones it looked at, is taken as a problem with the share, the disk or ffmpeg, so its failures don't " +
                 "count. Test mode skips the same videos but never adds to the count. 0 never stops trying."),
+            (SettingsTabId.Errors, "Send a notification when a run has errors",
+                "At the end of a run where videos failed, or were left alone because the disk was too full, SubTools sends one " +
+                "message through Emby's own notifications: its title says how many, and it lists the first 10 videos with why " +
+                "they failed. Where it goes is set in Emby, not here: Settings → Notifications → Add, pick email, Pushover, " +
+                "Telegram, the dashboard or another notifier you have, and tick \"SubTools run had errors\" (under Plugins). " +
+                "Nothing is sent until an Emby notification has that event ticked, and nothing in Test mode. The same failures " +
+                "are on this tab whether or not a message was sent."),
             (SettingsTabId.Errors, "Videos that failed",
                 "Every video that failed in a recent run: how many runs in a row, the reason the last time, and each attempt with " +
                 "a link to that run's log. 'Retry now' forgets the failures and starts a run for just the ticked videos (no limit " +
