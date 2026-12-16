@@ -10,6 +10,7 @@ using MediaBrowser.Common.Configuration;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.MediaEncoding;
+using MediaBrowser.Controller.Notifications;
 using MediaBrowser.Controller.Providers;
 using MediaBrowser.Controller.Subtitles;
 using MediaBrowser.Model.IO;
@@ -33,12 +34,14 @@ namespace Emby.Subremover.ScheduledTasks
         private readonly string _configurations;
         private readonly IJsonSerializer _json;
         private readonly Action<string> _refresh;
+        private readonly INotificationManager _notifications;
         private ILogger _log;
 
         public RemoveSubtitlesTask(ILibraryManager libraryManager, ILogManager logManager, IFfmpegManager ffmpegManager,
             ILibraryMonitor libraryMonitor, IProviderManager providerManager, IFileSystem fileSystem,
-            IJsonSerializer json, IApplicationPaths appPaths, ISubtitleManager subtitleManager)
+            IJsonSerializer json, IApplicationPaths appPaths, ISubtitleManager subtitleManager, INotificationManager notifications)
         {
+            _notifications = notifications;
             _libraryManager = libraryManager;
             _embyLog = logManager.GetLogger("SubRemover");
             _log = _embyLog;
@@ -294,6 +297,9 @@ namespace Emby.Subremover.ScheduledTasks
             // This run's failures, counted towards "Stop trying a video after" once the run has finished (or stopped),
             // so a run where nearly everything failed can be told apart from a few bad videos.
             var failuresThisRun = new List<(string Path, FileStamp Stamp, string Reason)>();
+            // Every failure of the run, for the one notification at its end.
+            var failedForNotice = new List<(string Path, string Reason)>();
+            var wholeRunProblem = false;
             void NoteOutcome(string path, Outcome outcome, string reason)
             {
                 if (options.VideoStepsTestOnly) return;
@@ -317,12 +323,14 @@ namespace Emby.Subremover.ScheduledTasks
             void CountFailures()
             {
                 if (failuresThisRun.Count == 0) return;
+                failedForNotice.AddRange(failuresThisRun.Select(f => (f.Path, f.Reason)));
                 var looked = checkedVideos.Count;
                 if (FailedVideos.LooksLikeWholeRunProblem(failuresThisRun.Count, looked))
                 {
                     _log.Warn($"SubRemover: {failuresThisRun.Count} of the {looked} videos this run looked at failed. That looks like a problem " +
                               "with the share, the disk or ffmpeg rather than with the videos, so these failures don't count towards " +
                               "'Stop trying a video after'.");
+                    wholeRunProblem = true;
                     _failureLog.Write($"RUN      {failuresThisRun.Count} of {looked} videos failed in one run; not counted against the videos (share, disk or ffmpeg problem?). Log: {runLog.FileName}");
                     failuresThisRun.Clear();
                     return;
@@ -495,6 +503,11 @@ namespace Emby.Subremover.ScheduledTasks
                 runLog.Summary("SubRemover: {0} video{1} left unchanged because there wasn't enough free disk space to rewrite {2}. Free some space; the next run tries again.",
                     counts[Outcome.NoSpace], counts[Outcome.NoSpace] == 1 ? " was" : "s were", counts[Outcome.NoSpace] == 1 ? "it" : "them");
             _log.Info(processor.Totals.Describe(options.VideoStepsTestOnly));
+            if (options.NotifyOnErrors && !options.VideoStepsTestOnly)
+            {
+                var (title, text) = ErrorNotice.Build(failedForNotice, wholeRunProblem, counts[Outcome.NoSpace], runLog.FileName);
+                ErrorNotice.Send(_notifications, _log, title, text);
+            }
         }
 
         /// <summary>

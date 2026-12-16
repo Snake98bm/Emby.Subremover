@@ -210,6 +210,7 @@ namespace Emby.Subremover
                 Id = SettingsTabId.Errors, Name = "Errors", Entries = new[]
                 {
                     F(nameof(PluginOptions.MaxFailedAttempts)),
+                    F(nameof(PluginOptions.NotifyOnErrors)),
                     W(ErrorsWidget)
                 }
             },

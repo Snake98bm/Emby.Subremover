@@ -338,6 +338,10 @@ namespace Emby.Subremover
         [MaxValue(100)]
         public int MaxFailedAttempts { get; set; } = 2;
 
+        [DisplayName("Send a notification when a run has errors")]
+        [Description("One message per run that had failures or ran out of disk space, through Emby's own notifications: in Emby go to Settings → Notifications, add where it should go (email, Pushover, the dashboard...) and tick the event \"SubTools run had errors\" under Plugins.")]
+        public bool NotifyOnErrors { get; set; } = true;
+
         [DisplayName("Only process paths containing")]
         [Description("Only paths containing this text, for every step of a run. Several: separate with ';'.")]
         public string OnlyPathContains { get; set; } = string.Empty;
