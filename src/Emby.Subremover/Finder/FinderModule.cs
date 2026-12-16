@@ -309,8 +309,8 @@ namespace Emby.Subremover.Finder
                 {
                     var used = record.CountSince(Accounts.Own, dayStart);
                     var q = state.OwnQuota;
-                    if (!options.OwnAccountReady) { lines.Add("Own account: not set up yet (Accounts tab)."); warn = true; }
-                    else if (q == null) lines.Add($"Own account: {used} used today by SubFinder; not asked yet what's left (Test sign-in on the Accounts tab asks).");
+                    if (!options.OwnAccountReady) { lines.Add("Own account: not set up yet (Find subtitles → Accounts tab)."); warn = true; }
+                    else if (q == null) lines.Add($"Own account: {used} used today by SubFinder; not asked yet what's left (Test sign-in on Find subtitles → Accounts asks).");
                     else if (q.Problem != null) { lines.Add($"Own account: couldn't be used at {When(q.CheckedUtc)}: {q.Problem}"); warn = true; }
                     else
                         lines.Add($"Own account: {used} used today by SubFinder; " +
@@ -336,7 +336,7 @@ namespace Emby.Subremover.Finder
                 lines.Add(KeySourceLine("SubSource", options.UseSubSource, options.SubSourceApiKey, options.SubSourceDailyLimit, record.CountSince(Accounts.SubSource, dayStart), ref warn));
 
                 lines.Add(options.DownloadsPerRun > 0
-                    ? $"Each run downloads at most {options.DownloadsPerRun} in all (Downloads per run, Settings tab); what's left waits for the next run."
+                    ? $"Each run downloads at most {options.DownloadsPerRun} in all (Downloads per run: Find subtitles → Settings tab); what's left waits for the next run."
                     : "Each run may use every download left (Downloads per run is 0).");
 
                 if (RunSchedule.StepKeepsGoing(now, state.LastStepUtc))
@@ -359,7 +359,7 @@ namespace Emby.Subremover.Finder
         private static string KeySourceLine(string label, bool on, string key, int dailyLimit, int used, ref bool warn)
         {
             if (!on) return label + ": off.";
-            if (string.IsNullOrWhiteSpace(key)) { warn = true; return label + ": no API key yet (Accounts tab)."; }
+            if (string.IsNullOrWhiteSpace(key)) { warn = true; return label + ": no API key yet (Find subtitles → Accounts tab)."; }
             return $"{label}: {used} used today" + (dailyLimit > 0 ? $" of the {dailyLimit} it may use; {Math.Max(0, dailyLimit - used)} left" : "; no daily cap set") + "; counted from 00:00 UTC.";
         }
 

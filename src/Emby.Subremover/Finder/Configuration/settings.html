@@ -57,7 +57,11 @@
         #subToolsFinderPage .sr-picked { font-size: .9em; margin: .35em 0 0; }
         #subToolsFinderPage .sr-row { display: flex; gap: .6em; }
         #subToolsFinderPage .sr-row > input { flex: 1; }
-        #subToolsFinderPage .sr-eye[aria-pressed="true"] { background: rgba(82,181,75,.25); }
+        #subToolsFinderPage .sr-secret { position: relative; }
+        #subToolsFinderPage .sr-secret > input { width: 100%; box-sizing: border-box; padding-right: 2.6em; }
+        #subToolsFinderPage .sr-eye { position: absolute; right: .35em; top: 50%; transform: translateY(-50%); border: 0; background: transparent; cursor: pointer; font-size: 1.05em; padding: .2em .35em; border-radius: .3em; opacity: .65; }
+        #subToolsFinderPage .sr-eye:hover, #subToolsFinderPage .sr-eye[aria-pressed="true"] { opacity: 1; background: rgba(0,0,0,.08); }
+        #subToolsFinderPage .sr-eye[hidden] { display: none; }
         #subToolsFinderPage table.sr-table { width: 100%; border-collapse: collapse; font-size: .95em; }
         #subToolsFinderPage table.sr-table th, #subToolsFinderPage table.sr-table td { text-align: left; padding: .5em; border-bottom: 1px solid var(--sr-line); vertical-align: top; }
         #subToolsFinderPage table.sr-table th { font-weight: 600; opacity: .8; }
@@ -79,7 +83,7 @@
         #subToolsFinderPage .sr-helpbox { margin-top: 2.4em; border-top: 1px solid var(--sr-line); padding-top: .4em; }
         #subToolsFinderPage .sr-helpbox dt { font-weight: 600; margin-top: 1em; }
         #subToolsFinderPage .sr-helpbox dd { margin: .25em 0 0; opacity: .78; line-height: 1.5; font-size: .93em; }
-        #subToolsFinderPage .sr-savebar { display: flex; gap: .8em; align-items: center; flex-wrap: wrap; padding: 1em 0; margin-top: 2em; border-top: 1px solid var(--sr-line); }
+        #subToolsFinderPage .sr-savebar { display: flex; gap: .8em; align-items: center; flex-wrap: wrap; padding: 1em 0; margin-top: 2em; }
         #subToolsFinderPage .sr-counts { display: flex; flex-wrap: wrap; gap: .8em; margin: 0 0 1.2em; }
         #subToolsFinderPage .sr-counts:empty { display: none; }
         #subToolsFinderPage .sr-count { border: 1px solid var(--sr-line); border-radius: 8px; padding: .6em 1em; min-width: 9em; background: rgba(128,128,128,.05); color: inherit; font: inherit; text-align: left; }
