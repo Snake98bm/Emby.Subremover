@@ -802,16 +802,46 @@ define([], function () {
                 updateButton();
             } });
             function ticked() { return boxes.filter(function (b) { return b.checked; }); }
+            // "Select by reason": ticks only the files with that reason (Past its time, On no list...) and unticks the rest.
+            // The reason is the Why text before its brackets, so "Past its time (made 2026-12-08)" counts as "Past its time".
+            function reasonOf(why) { var i = (why || '').indexOf(' ('); return i > 0 ? why.slice(0, i) : (why || ''); }
+            var reasonPick = h('select', { title: 'Tick only the files with this reason', style: 'width: auto', onchange: function () {
+                var v = reasonPick.value;
+                if (!v) return;
+                boxes.forEach(function (b) { b.checked = v === '*all' ? true : v === '*none' ? false : b.getAttribute('data-reason') === v; });
+                updateButton();
+            } });
+            var reasonRow = h('div', { class: 'sr-buttons' }, [h('label', { class: 'sr-muted', text: 'Select by reason' }), reasonPick]);
+            function fillReasons() {
+                var counts = {}, order = [];
+                boxes.forEach(function (b) {
+                    var r = b.getAttribute('data-reason');
+                    if (!(r in counts)) { counts[r] = 0; order.push(r); }
+                    counts[r]++;
+                });
+                reasonPick.textContent = '';
+                reasonPick.appendChild(h('option', { value: '', text: 'Choose…' }));
+                reasonPick.appendChild(h('option', { value: '*all', text: 'All (' + boxes.length + ')' }));
+                order.forEach(function (r) { reasonPick.appendChild(h('option', { value: r, text: r + ' (' + counts[r] + ')' })); });
+                reasonPick.appendChild(h('option', { value: '*none', text: 'None' }));
+                // Only worth showing when the list holds more than one reason.
+                reasonRow.style.display = order.length > 1 ? '' : 'none';
+            }
             function updateButton() {
                 var n = ticked().length;
                 confirmBtn.disabled = n === 0;
                 confirmBtn.textContent = n === 0 ? '🗑 Delete selected' : n === 1 ? '🗑 Delete this file' : n === boxes.length ? '🗑 Delete all ' + n + ' files' : '🗑 Delete ' + n + ' files';
                 all.checked = n > 0 && n === boxes.length;
                 all.indeterminate = n > 0 && n < boxes.length;
+                // The pick still shows what is ticked only while the ticks match it; a hand change clears it.
+                var v = reasonPick.value;
+                if (v && !boxes.every(function (b) { return b.checked === (v === '*all' ? true : v === '*none' ? false : b.getAttribute('data-reason') === v); }))
+                    reasonPick.value = '';
             }
             function listFiles(list) {
                 files.textContent = '';
                 boxes = [];
+                reasonRow.style.display = 'none';
                 if (!list || !list.length) return;
                 var rows = list.map(function (f) {
                     var box = null;
@@ -819,6 +849,7 @@ define([], function () {
                         box = h('input', { type: 'checkbox', title: 'Delete this file', onchange: updateButton });
                         box.checked = true;
                         box.setAttribute('data-path', f.Path);
+                        box.setAttribute('data-reason', reasonOf(f.Why));
                         boxes.push(box);
                     }
                     return h('tr', { class: f.Delete ? '' : 'sr-muted' }, [
@@ -831,6 +862,9 @@ define([], function () {
                 ]);
                 // More than 10 rows: the table scrolls in a box 10 rows high, so the buttons stay in reach.
                 var scroller = h('div', { class: 'sr-scroll' }, [table]);
+                fillReasons();
+                reasonPick.value = '';
+                files.appendChild(reasonRow);
                 files.appendChild(scroller);
                 if (rows.length > 10) {
                     var tenth = rows[9];
@@ -893,7 +927,7 @@ define([], function () {
             return h('div', {}, [
                 h('div', { class: 'sr-buttons' }, [
                     findBtn, confirmBtn,
-                    h('span', { class: 'sr-muted', text: 'Counts and lists the backups that are past their time, and backup files left behind in the libraries. Untick any you want to keep; nothing is deleted until you confirm. Backups past their time are still deleted by the next run.' })
+                    h('span', { class: 'sr-muted', text: 'Counts and lists the backups that are past their time, and backup files left behind in the libraries. Untick any you want to keep, or use Select by reason to tick only one kind; nothing is deleted until you confirm. Backups past their time are still deleted by the next run.' })
                 ]),
                 status,
                 files
