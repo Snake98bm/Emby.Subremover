@@ -68,6 +68,9 @@ namespace Emby.Subremover.Finder.Core
         internal int SearchFailuresInARow;
 
         public bool Usable => Finished == null && Left > 0;
+
+        /// <summary>Can still be searched: it works, even if its downloads for the day (or this run) are used up.</summary>
+        public bool CanSearch => Finished == null || Refused;
     }
 
     /// <summary>
@@ -309,6 +312,7 @@ namespace Emby.Subremover.Finder.Core
             var leftOutNotes = new List<string>();
             var searchedAny = false;
             var searchFailed = false;
+            var notAllSearched = false;     // a source that is on wasn't asked (it stopped working, or the run's downloads ran out)
             string cantSave = null;         // why a file can't be written next to the video, once that is known
             string canSaveAs = null;        // the name a file was last found writable under
             var langName = Languages.NameOf(Languages.Normalize(language));
@@ -320,8 +324,18 @@ namespace Emby.Subremover.Finder.Core
 
             foreach (var budget in _sources)
             {
-                if (!budget.Usable) continue;
-                if (downloads >= _perVideo || RunLimitReached) break;
+                // A source that is only out of downloads is still asked: if it has one, the video waits for its downloads
+                // instead of going on Not found. One that stopped working isn't asked, and then nothing is recorded either.
+                if (!budget.Usable && !budget.CanSearch)
+                {
+                    notAllSearched = true;
+                    continue;
+                }
+                if (downloads >= _perVideo || RunLimitReached)
+                {
+                    notAllSearched = true;
+                    break;
+                }
 
                 // A source that hands the file over leaves the saving to SubFinder (Emby's own search saves where Emby
                 // is set to, which SubFinder can't know beforehand).
@@ -398,6 +412,13 @@ namespace Emby.Subremover.Finder.Core
                                (found.Count > 0 ? $" ({found.Count} offered, none usable)" : ""));
                     continue;
                 }
+                if (!budget.Usable)
+                {
+                    // Offered, but this source has no downloads left: the video waits for them (it isn't put on Not found).
+                    _log.Info($"SubFinder: {Accounts.Label(budget.Source.Account)} offers {ranked.Count} {langName} subtitle{(ranked.Count == 1 ? "" : "s")} for {video.Path} " +
+                              $"but has no downloads left; the video waits for its next downloads");
+                    continue;
+                }
 
                 if (_settings.TestMode)
                 {
@@ -451,6 +472,14 @@ namespace Emby.Subremover.Finder.Core
                         _log.Warn($"SubFinder: {Accounts.Label(budget.Source.Account)} can't be used ({ex.Message}); not used again in this run");
                         FailureLog?.Write($"SOURCE   {Accounts.Label(budget.Source.Account)}: {ex.Message} [{_logFile}]");
                         break;
+                    }
+                    catch (UnusableDownloadException ex)
+                    {
+                        // The file came but holds nothing to use: the next one is tried, and the source isn't blamed for it.
+                        var failure = Why(ex);
+                        _log.Info($"SubFinder: the {candidate.Describe()} for {video.Path} can't be used: {failure}");
+                        Record(video, candidate, DownloadResults.Failed, failure, null, 0, null, stamp, counted: false);
+                        continue;
                     }
                     catch (Exception ex)
                     {
@@ -526,7 +555,7 @@ namespace Emby.Subremover.Finder.Core
                 // Nothing was downloaded for it, because the file couldn't have been written.
                 NotSaved(video, language, langName, stamp, cantSave, spent: false);
             }
-            else if (offered == 0 && searchedAny && !searchFailed)
+            else if (offered == 0 && searchedAny && !searchFailed && !notAllSearched)
             {
                 Totals.NothingFound++;
                 var reason = $"no usable {langName} subtitle is offered" +

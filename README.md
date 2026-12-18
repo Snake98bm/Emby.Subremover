@@ -53,7 +53,7 @@ Before each run, SubTools works out how many downloads it may make from each sou
 | Source | Daily allowance used | Why |
 |---|---|---|
 | Its own OpenSubtitles account | what OpenSubtitles says is left today | the site knows the account type (about 20 a day free, up to 1,000 VIP) and its reset time |
-| SubDL | the number on the Accounts tab (default 100), less today's downloads | free keys download without the key; SubDL limits those to 300 a day per internet address and doesn't report them |
+| SubDL | the number on the Accounts tab (default 50), less today's downloads | downloads carry the key, so they count towards its own limit (50 a day on a free key) |
 | SubSource | the number on the Accounts tab (default 300), less today's downloads; none once fewer than 200 of its 7,200 requests a day are left | SubSource limits requests, not downloads |
 | Emby's downloaders | Emby's daily limit (20) less every OpenSubtitles download made through Emby by SubTools today, less 5 kept for your own searches | Emby can't say what's left |
 
