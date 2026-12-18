@@ -276,7 +276,8 @@ namespace Emby.Subremover.Finder.ScheduledTasks
             AddKeySource(options.UseSubDl, options.SubDlApiKey, Accounts.SubDl, options.SubDlDailyLimit,
                 () => new SubDlSource(options.SubDlApiKey, FinderModule.UserAgent, log), sources, record, dayStart, log);
             AddKeySource(options.UseSubSource, options.SubSourceApiKey, Accounts.SubSource, options.SubSourceDailyLimit,
-                () => new SubSourceSource(options.SubSourceApiKey, FinderModule.UserAgent, log), sources, record, dayStart, log);
+                () => new SubSourceSource(options.SubSourceApiKey, FinderModule.UserAgent, log,
+                    pacer: RequestPacer.For(Accounts.Label(Accounts.SubSource), options.SubSourceRequestsPerMinute, options.SubSourceRequestsPerHour)), sources, record, dayStart, log);
             if (sources.Count == 0)
                 return new RunSummary
                 {

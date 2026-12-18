@@ -32,11 +32,12 @@ namespace Emby.Subremover.Finder.Core
         private readonly Dictionary<string, long?> _titles = new Dictionary<string, long?>(StringComparer.OrdinalIgnoreCase);
 
         public SubSourceSource(string apiKey, string userAgent, ILogger log, HttpMessageHandler handler = null,
-            Func<TimeSpan, CancellationToken, Task> wait = null, Func<DateTime> now = null)
+            Func<TimeSpan, CancellationToken, Task> wait = null, Func<DateTime> now = null, RequestPacer pacer = null)
         {
             _apiKey = (apiKey ?? string.Empty).Trim();
             // 60 a minute: a little over a second apart keeps under it whatever else the run does.
             _web = new WebApi(ProviderName, userAgent, log, TimeSpan.FromMilliseconds(1100), handler, wait, now);
+            _web.Pacer = pacer;
         }
 
         public string Account => Accounts.SubSource;

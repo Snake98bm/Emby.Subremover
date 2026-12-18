@@ -163,6 +163,20 @@ namespace Emby.Subremover.Finder
         [MaxValue(10000)]
         public int SubSourceDailyLimit { get; set; } = 300;
 
+        [DisplayName("SubSource requests a minute")]
+        [Description("SubTools waits rather than go over this many requests (searches, pages and downloads) in any minute. 0 = no limit of SubTools' own. SubSource allows 60; the default 55 leaves a little room.")]
+        [VisibleCondition(nameof(UseSubSource), SimpleCondition.IsTrue)]
+        [MinValue(0)]
+        [MaxValue(10000)]
+        public int SubSourceRequestsPerMinute { get; set; } = 55;
+
+        [DisplayName("SubSource requests an hour")]
+        [Description("Once this many requests were made in the past hour, this source sits out the run until the hour allows more; the other sources carry on, and the videos it missed wait for the next run. 0 = no limit of SubTools' own. SubSource allows 1,800; the default 1,700 leaves a little room.")]
+        [VisibleCondition(nameof(UseSubSource), SimpleCondition.IsTrue)]
+        [MinValue(0)]
+        [MaxValue(100000)]
+        public int SubSourceRequestsPerHour { get; set; } = 1700;
+
         // ---- Matching
 
         [DisplayName("Languages to find")]

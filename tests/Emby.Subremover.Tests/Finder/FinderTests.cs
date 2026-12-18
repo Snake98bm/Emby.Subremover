@@ -568,6 +568,22 @@ public sealed class SubtitleFinderTests : IDisposable
     }
 
     [Fact]
+    public async Task A_source_that_used_its_hour_sits_out_and_the_video_waits()
+    {
+        var alpha = Video("Alpha");
+        var beta = Video("Beta");
+        _emby.Offer(beta.Path, "2", "Beta.2020.1080p.BluRay.x264-GRP", srt: _good);
+        _own.SearchFails = new SourceBusyException("OpenSubtitles", _now.AddMinutes(30), 100);
+        var (finder, budgets) = await Run(new[] { alpha, beta });
+
+        Assert.Single(_own.Searched);                       // asked once, then left out until the hour allows it
+        Assert.Null(budgets[0].Finished);                   // not finished: only paused
+        Assert.False(_state.Failures.ContainsKey(alpha.Path));   // not every source was asked: not Not found
+        Assert.Equal(1, finder.Totals.Kept + finder.Totals.Shifted);   // the other source carried on
+        Assert.Single(_log.Lines, l => l.Contains("requests set for an hour"));
+    }
+
+    [Fact]
     public async Task Unusable_files_dont_count_as_the_source_failing()
     {
         var video = Video("Alpha");

@@ -88,6 +88,8 @@ namespace Emby.Subremover.Finder
                     F(nameof(FinderPluginOptions.UseSubSource)),
                     F(nameof(FinderPluginOptions.SubSourceApiKey)),
                     F(nameof(FinderPluginOptions.SubSourceDailyLimit)),
+                    F(nameof(FinderPluginOptions.SubSourceRequestsPerMinute)),
+                    F(nameof(FinderPluginOptions.SubSourceRequestsPerHour)),
                     W(SubSourceWidget),
                     H("Emby's subtitle downloaders"),
                     F(nameof(FinderPluginOptions.UseEmbyAccount))
