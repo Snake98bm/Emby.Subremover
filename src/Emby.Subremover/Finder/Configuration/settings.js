@@ -115,6 +115,8 @@ define([], function () {
             box.innerHTML = '';
             box.appendChild(countTile('Still need a subtitle', c.StillNeeded, c.StillNeededNote, null));
             box.appendChild(countTile('Found', c.Found, null, 'Successes', '', 'Found'));
+            // Of the found ones, those whose timing was moved to fit the video (also on the Found tab).
+            box.appendChild(countTile('Fixed', c.Fixed, 'timing moved to fit', 'Successes', '', 'Found'));
             box.appendChild(countTile('Not found', c.Errors, null, 'Errors', c.Errors > 0 ? 'err' : '', 'Not found'));
             if (c.Problem) box.appendChild(h('div', { class: 'sr-count-note', text: c.Problem }));
         }

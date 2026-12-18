@@ -484,7 +484,13 @@ namespace Emby.Subremover.Finder
                 }
             }
             catch (Exception ex) { dto.Problem = "The Errors list couldn't be read: " + ex.Message; }
-            try { dto.Found = Successes().Count; }
+            try
+            {
+                var found = Successes();
+                dto.Found = found.Count;
+                // Of those, the ones whose timing was moved to fit the video before they were saved.
+                dto.Fixed = found.Count(e => e.Result == DownloadResults.Shifted);
+            }
             catch (Exception ex) { dto.Problem = (dto.Problem == null ? "" : dto.Problem + " ") + "The list of subtitles found couldn't be read: " + ex.Message; }
 
             // Not counted while a run is going: the number changes with every subtitle it saves. Counted again after.

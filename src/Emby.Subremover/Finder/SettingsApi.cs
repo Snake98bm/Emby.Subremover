@@ -176,6 +176,9 @@ namespace Emby.Subremover.Finder
         /// <summary>Subtitles downloaded and kept (the Successes tab).</summary>
         public int Found { get; set; }
 
+        /// <summary>Of <see cref="Found"/>, the subtitles whose timing was moved to fit the video before they were saved.</summary>
+        public int Fixed { get; set; }
+
         /// <summary>Videos on the Errors tab.</summary>
         public int Errors { get; set; }
         public string Problem { get; set; }
