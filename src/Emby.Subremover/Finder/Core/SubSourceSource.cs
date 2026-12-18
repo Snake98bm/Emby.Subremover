@@ -27,14 +27,16 @@ namespace Emby.Subremover.Finder.Core
 
         private readonly string _apiKey;
         private readonly WebApi _web;
+        private readonly bool _allowRar;
 
         // A title's SubSource number, looked up once per run: every episode of a season asks for the same one.
         private readonly Dictionary<string, long?> _titles = new Dictionary<string, long?>(StringComparer.OrdinalIgnoreCase);
 
         public SubSourceSource(string apiKey, string userAgent, ILogger log, HttpMessageHandler handler = null,
-            Func<TimeSpan, CancellationToken, Task> wait = null, Func<DateTime> now = null, RequestPacer pacer = null)
+            Func<TimeSpan, CancellationToken, Task> wait = null, Func<DateTime> now = null, RequestPacer pacer = null, bool allowRar = true)
         {
             _apiKey = (apiKey ?? string.Empty).Trim();
+            _allowRar = allowRar;
             // 60 a minute: a little over a second apart keeps under it whatever else the run does.
             _web = new WebApi(ProviderName, userAgent, log, TimeSpan.FromMilliseconds(1100), handler, wait, now);
             _web.Pacer = pacer;
@@ -184,7 +186,7 @@ namespace Emby.Subremover.Finder.Core
             if (reply.Status == HttpStatusCode.Unauthorized || reply.Status == HttpStatusCode.Forbidden)
                 throw new SourceUnavailableException($"SubSource turned the API key down ({reply.Describe()})");
             if (!reply.Ok) throw new IOException($"the SubSource download failed ({reply.Describe()})");
-            var bytes = ZipSubtitles.Pick(reply.Bytes, video.Season, video.Episode, video.IsEpisode);
+            var bytes = ZipSubtitles.Pick(reply.Bytes, video.Season, video.Episode, video.IsEpisode, _allowRar);
             return new Downloaded { Bytes = bytes, Quota = DayQuota(reply) };
         }
 

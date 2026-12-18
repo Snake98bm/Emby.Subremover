@@ -274,10 +274,10 @@ namespace Emby.Subremover.Finder.ScheduledTasks
                 sources.Add(new SourceBudget(new EmbySubtitleSource(_subtitles, log, skip), left));
             }
             AddKeySource(options.UseSubDl, options.SubDlApiKey, Accounts.SubDl, options.SubDlDailyLimit,
-                () => new SubDlSource(options.SubDlApiKey, FinderModule.UserAgent, log), sources, record, dayStart, log);
+                () => new SubDlSource(options.SubDlApiKey, FinderModule.UserAgent, log, allowRar: options.AllowRarFiles), sources, record, dayStart, log);
             AddKeySource(options.UseSubSource, options.SubSourceApiKey, Accounts.SubSource, options.SubSourceDailyLimit,
                 () => new SubSourceSource(options.SubSourceApiKey, FinderModule.UserAgent, log,
-                    pacer: RequestPacer.For(Accounts.Label(Accounts.SubSource), options.SubSourceRequestsPerMinute, options.SubSourceRequestsPerHour)), sources, record, dayStart, log);
+                    pacer: RequestPacer.For(Accounts.Label(Accounts.SubSource), options.SubSourceRequestsPerMinute, options.SubSourceRequestsPerHour), allowRar: options.AllowRarFiles), sources, record, dayStart, log);
             if (sources.Count == 0)
                 return new RunSummary
                 {
@@ -294,6 +294,8 @@ namespace Emby.Subremover.Finder.ScheduledTasks
             // ---- the videos, in the chosen order
             var videos = VideoList.Find(_libraryManager, options, retry ?? only, log);
             var paths = videos.Select(v => v.Path).ToList();
+            // A show folder Emby matched to another show: every search would go by the wrong show's ids.
+            if (options.SkipMismatchedShows) videos = SkipMismatchedShows(videos, log);
             // Only with the whole list: with a few videos every other one would look moved or gone.
             if (!options.TestMode && retry == null && only == null)
             {
@@ -451,6 +453,25 @@ namespace Emby.Subremover.Finder.ScheduledTasks
             var left = Budget.ForCap(dailyLimit, used);
             log.Info($"{label}: {used} downloaded since midnight UTC; daily cap {(dailyLimit <= 0 ? "none" : dailyLimit.ToString())}. This run may use {Show(left)}.");
             sources.Add(new SourceBudget(make(), left));
+        }
+
+        /// <summary>The videos without the episodes of shows whose folder names another show; one warning per show.</summary>
+        private List<VideoRef> SkipMismatchedShows(List<VideoRef> videos, RunLog log)
+        {
+            var keep = new List<VideoRef>(videos.Count);
+            foreach (var show in videos.GroupBy(v => v.IsEpisode ? v.SeriesFolder ?? "" : null))
+            {
+                string why = null;
+                if (!string.IsNullOrEmpty(show.Key))
+                {
+                    var first = show.First();
+                    why = ShowMatch.WhyNot(show.Key.TrimEnd('\\', '/').Split('\\', '/').Last(), first.SeriesName, first.SeriesOriginalTitle);
+                }
+                if (why == null) { keep.AddRange(show); continue; }
+                log.Warn($"SubFinder: skipped {show.Count()} episode{(show.Count() == 1 ? "" : "s")} in {show.Key}: {why}");
+                try { FailureLogFile().Write($"SKIPPED  {show.Key}: {show.Count()} episodes: {why} [{log.FileName}]"); } catch (Exception) { }
+            }
+            return keep;
         }
 
         private EventLog FailureLogFile() => new EventLog(_logDirectory, EventLog.FailuresName);

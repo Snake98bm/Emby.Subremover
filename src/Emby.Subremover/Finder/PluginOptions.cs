@@ -129,6 +129,10 @@ namespace Emby.Subremover.Finder
         [Description("Each video asks the first source that is on and has downloads left; when it offers nothing usable, or runs out, the next one takes over.")]
         public string SourceOrder { get; set; } = string.Join(",", Accounts.DefaultOrder);
 
+        [DisplayName("Allow RAR files")]
+        [Description("SubDL and SubSource sometimes hand subtitles over as a RAR archive (often a whole season). On: the .srt is taken out of it in memory, with safety checks: nothing is written to disk or run, archives over 20 MB, split, password-protected or with more than 500 files are refused, hidden names and paths that climb out of their folder are passed over, a file over 5 MB is refused, and what is taken must really be subtitle text (no program, script or archive renamed .srt; the same check every download gets). Off: RAR downloads are passed over.")]
+        public bool AllowRarFiles { get; set; } = true;
+
         [DisplayName("Use SubDL")]
         [Description("Searches and downloads at subdl.com with your own free API key.")]
         public bool UseSubDl { get; set; }
@@ -178,6 +182,10 @@ namespace Emby.Subremover.Finder
         public int SubSourceRequestsPerHour { get; set; } = 1700;
 
         // ---- Matching
+
+        [DisplayName("Skip shows whose folder names another show")]
+        [Description("An episode is skipped, with a warning in the log and on the Errors tab, when the show's folder name doesn't fit the show Emby matched it to (a folder \"The Middle\" that Emby has as Malcolm in the Middle). Every search goes by Emby's match, so a wrong match spends downloads on the wrong show's subtitles. Fix the match in Emby (the show's ... menu, Identify) and the episodes are looked at again.")]
+        public bool SkipMismatchedShows { get; set; } = true;
 
         [DisplayName("Languages to find")]
         [Description("A video gets a subtitle in each ticked language it has no text subtitle in.")]

@@ -593,7 +593,9 @@ public sealed class SubtitleFinderTests : IDisposable
 
         Assert.Null(budgets[0].Finished);                  // three RARs in a row aren't the source failing
         Assert.Equal(1, finder.Totals.Kept + finder.Totals.Shifted);
-        Assert.Equal(3, _record.All().Count(e => e.Result == DownloadResults.Failed && !e.Counted));
+        // The site counted them: they come off the day's allowance and the run's downloads.
+        Assert.Equal(3, _record.All().Count(e => e.Result == DownloadResults.Failed && e.Counted));
+        Assert.Equal(4, budgets[0].Used);
     }
 
     [Fact]

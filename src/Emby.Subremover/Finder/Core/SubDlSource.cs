@@ -25,11 +25,13 @@ namespace Emby.Subremover.Finder.Core
 
         private readonly string _apiKey;
         private readonly WebApi _web;
+        private readonly bool _allowRar;
 
         public SubDlSource(string apiKey, string userAgent, ILogger log, HttpMessageHandler handler = null,
-            Func<TimeSpan, CancellationToken, Task> wait = null, Func<DateTime> now = null)
+            Func<TimeSpan, CancellationToken, Task> wait = null, Func<DateTime> now = null, bool allowRar = true)
         {
             _apiKey = (apiKey ?? string.Empty).Trim();
+            _allowRar = allowRar;
             // SubDL doesn't publish a per-minute limit; a second between requests is polite and fast enough.
             _web = new WebApi(ProviderName, userAgent, log, TimeSpan.FromSeconds(1), handler, wait, now);
         }
@@ -144,7 +146,7 @@ namespace Emby.Subremover.Finder.Core
             if ((int)reply.Status == 429 || reply.Status == HttpStatusCode.Forbidden)
                 throw new QuotaUsedUpException($"SubDL refused the download ({reply.Describe()}); the day's downloads may be used up");
             if (!reply.Ok) throw new IOException($"the SubDL download failed ({reply.Describe()})");
-            var bytes = ZipSubtitles.Pick(reply.Bytes, video.Season, video.Episode, video.IsEpisode);
+            var bytes = ZipSubtitles.Pick(reply.Bytes, video.Season, video.Episode, video.IsEpisode, _allowRar);
             return new Downloaded { Bytes = bytes };
         }
 

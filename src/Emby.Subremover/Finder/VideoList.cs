@@ -78,6 +78,8 @@ namespace Emby.Subremover.Finder
                         video.SeriesImdbId = series.GetProviderId(MetadataProviders.Imdb);
                         video.SeriesTmdbId = series.GetProviderId(MetadataProviders.Tmdb);
                         if (string.IsNullOrEmpty(video.SeriesName)) video.SeriesName = series.Name;
+                        video.SeriesOriginalTitle = series.OriginalTitle;
+                        video.SeriesFolder = series.Path;
                     }
                 }
                 catch (Exception)

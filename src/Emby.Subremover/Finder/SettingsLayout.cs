@@ -92,7 +92,9 @@ namespace Emby.Subremover.Finder
                     F(nameof(FinderPluginOptions.SubSourceRequestsPerHour)),
                     W(SubSourceWidget),
                     H("Emby's subtitle downloaders"),
-                    F(nameof(FinderPluginOptions.UseEmbyAccount))
+                    F(nameof(FinderPluginOptions.UseEmbyAccount)),
+                    H("Archives"),
+                    F(nameof(FinderPluginOptions.AllowRarFiles))
                 }
             },
             new TabLayout
@@ -103,6 +105,7 @@ namespace Emby.Subremover.Finder
                     F(nameof(FinderPluginOptions.WantedLanguages)),
                     F(nameof(FinderPluginOptions.UntaggedCounts)),
                     F(nameof(FinderPluginOptions.PictureSubtitlesCount)),
+                    F(nameof(FinderPluginOptions.SkipMismatchedShows)),
                     H("Which subtitles"),
                     F(nameof(FinderPluginOptions.HashOnly)),
                     F(nameof(FinderPluginOptions.AllowHearingImpaired)),

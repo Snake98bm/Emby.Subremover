@@ -28,6 +28,9 @@ internal sealed class FakeWeb : HttpMessageHandler
 
 public class ZipSubtitlesTests
 {
+    /// <summary>One timed line in front, so the text passes the "is it really a subtitle" check; <see cref="Text"/> takes it off.</summary>
+    internal const string Cue = "1\n00:00:01,000 --> 00:00:02,000\n";
+
     internal static byte[] Zip(params (string Name, string Text)[] files)
     {
         using var memory = new MemoryStream();
@@ -35,12 +38,12 @@ public class ZipSubtitlesTests
             foreach (var (name, text) in files)
             {
                 using var w = new StreamWriter(zip.CreateEntry(name).Open());
-                w.Write(text);
+                w.Write(text.Contains("-->") ? text : Cue + text);
             }
         return memory.ToArray();
     }
 
-    private static string Text(byte[] b) => Encoding.UTF8.GetString(b);
+    internal static string Text(byte[] b) { var t = Encoding.UTF8.GetString(b); return t.StartsWith(Cue) ? t.Substring(Cue.Length) : t; }
 
     [Fact]
     public void A_plain_srt_is_passed_through()
@@ -328,7 +331,7 @@ public class SubSourceSourceTests
         var file = await source.Download(Movie(), new Candidate { DownloadId = "501" }, TestContext.Current.CancellationToken);
         Assert.Equal("https://api.subsource.net/api/v1/subtitles/501/download", web.Requests.Single().Url);
         Assert.Equal("SSKEY", web.Requests.Single().Headers["X-API-Key"]);
-        Assert.Equal("text", Encoding.UTF8.GetString(file.Bytes));
+        Assert.Equal("text", ZipSubtitlesTests.Text(file.Bytes));
 
         var (limited, _) = Make(_ => FakeWeb.Json("{\"message\":\"Too many\"}", 429));
         await Assert.ThrowsAsync<QuotaUsedUpException>(() => limited.Download(Movie(), new Candidate { DownloadId = "501" }, TestContext.Current.CancellationToken));
