@@ -121,20 +121,6 @@ namespace Emby.Subremover.Finder
         [MaxValue(10000)]
         public int OwnDailyLimit { get; set; } = 20;
 
-        [DisplayName("Requests a minute (own account)")]
-        [Description("SubTools waits rather than go over this many requests (searches, pages and downloads) in any minute. 0 = no limit of SubTools' own. OpenSubtitles allows a few a second.")]
-        [VisibleCondition(nameof(UseOwnAccount), SimpleCondition.IsTrue)]
-        [MinValue(0)]
-        [MaxValue(10000)]
-        public int OwnRequestsPerMinute { get; set; } = 0;
-
-        [DisplayName("Requests an hour (own account)")]
-        [Description("Once this many requests were made in the past hour, this source sits out the run until the hour allows more; the other sources carry on, and the videos it missed wait for the next run. 0 = no limit of SubTools' own.")]
-        [VisibleCondition(nameof(UseOwnAccount), SimpleCondition.IsTrue)]
-        [MinValue(0)]
-        [MaxValue(100000)]
-        public int OwnRequestsPerHour { get; set; } = 0;
-
         [DisplayName("Use Emby's subtitle downloaders")]
         [Description("Emby's subtitle search, with the downloaders installed in Emby and the logins Emby has. Only its OpenSubtitles downloads count against the daily limit on the Order and quota tab.")]
         public bool UseEmbyAccount { get; set; } = true;
@@ -159,20 +145,6 @@ namespace Emby.Subremover.Finder
         [MinValue(0)]
         [MaxValue(10000)]
         public int SubDlDailyLimit { get; set; } = 50;
-
-        [DisplayName("SubDL requests a minute")]
-        [Description("SubTools waits rather than go over this many requests (searches, pages and downloads) in any minute. 0 = no limit of SubTools' own.")]
-        [VisibleCondition(nameof(UseSubDl), SimpleCondition.IsTrue)]
-        [MinValue(0)]
-        [MaxValue(10000)]
-        public int SubDlRequestsPerMinute { get; set; } = 0;
-
-        [DisplayName("SubDL requests an hour")]
-        [Description("Once this many requests were made in the past hour, this source sits out the run until the hour allows more; the other sources carry on, and the videos it missed wait for the next run. 0 = no limit of SubTools' own. A free key may make 2,000 requests a day.")]
-        [VisibleCondition(nameof(UseSubDl), SimpleCondition.IsTrue)]
-        [MinValue(0)]
-        [MaxValue(100000)]
-        public int SubDlRequestsPerHour { get; set; } = 0;
 
         [DisplayName("Use SubSource")]
         [Description("Searches and downloads at subsource.net with your own free API key.")]
@@ -278,20 +250,6 @@ namespace Emby.Subremover.Finder
         [MinValue(0)]
         [MaxValue(10000)]
         public int EmbyDailyLimit { get; set; } = 20;
-
-        [DisplayName("Emby's searches and downloads a minute")]
-        [Description("SubTools waits rather than ask Emby's downloaders more than this many times (searches and downloads) in any minute. 0 = no limit of SubTools' own.")]
-        [VisibleCondition(nameof(UseEmbyAccount), SimpleCondition.IsTrue)]
-        [MinValue(0)]
-        [MaxValue(10000)]
-        public int EmbyRequestsPerMinute { get; set; } = 0;
-
-        [DisplayName("Emby's searches and downloads an hour")]
-        [Description("Once Emby's downloaders were asked this many times in the past hour, they sit out the run until the hour allows more; the other sources carry on. 0 = no limit of SubTools' own.")]
-        [VisibleCondition(nameof(UseEmbyAccount), SimpleCondition.IsTrue)]
-        [MinValue(0)]
-        [MaxValue(100000)]
-        public int EmbyRequestsPerHour { get; set; } = 0;
 
         [DisplayName("Downloads to leave unused on Emby's account")]
         [Description("Kept back for subtitles you search for by hand in Emby.")]

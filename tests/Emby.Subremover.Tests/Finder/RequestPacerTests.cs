@@ -34,6 +34,5 @@ public class RequestPacerTests
     {
         var o = new Emby.Subremover.Finder.FinderPluginOptions();
         Assert.Equal((55, 1700), (o.SubSourceRequestsPerMinute, o.SubSourceRequestsPerHour));
-        Assert.Equal((0, 0, 0, 0, 0, 0), (o.OwnRequestsPerMinute, o.OwnRequestsPerHour, o.SubDlRequestsPerMinute, o.SubDlRequestsPerHour, o.EmbyRequestsPerMinute, o.EmbyRequestsPerHour));
     }
 }

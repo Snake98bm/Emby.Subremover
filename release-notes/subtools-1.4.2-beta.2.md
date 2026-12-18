@@ -2,14 +2,14 @@
 
 Includes everything in 1.4.2-beta.1.
 
-## Requests a minute and an hour, per source
+## SubSource: requests a minute and an hour
 
-Each source's card on **Find subtitles → Accounts** now has two more numbers:
+The SubSource card on **Find subtitles → Accounts** has two more numbers, **55 a minute** and **1,700 an hour** to start with (SubSource allows 60 and 1,800). Requests are every search, page and download.
 
-- **Requests a minute**: SubTools waits rather than go over it.
-- **Requests an hour**: once that many were made in the past hour, the source sits out the run until the hour allows more. The other sources carry on, and the videos it missed wait for the next run (they don't go on Not found).
+- A minute's limit: SubTools waits rather than go over it.
+- An hour's limit: once reached, SubSource sits out the run until the hour allows more. The other sources carry on, and the videos it missed wait for the next run (they don't go on Not found). Before, a big run ran into SubSource's hourly limit and lost SubSource for the rest of the run.
 
-Requests are every search, page and download. SubSource starts at **55 a minute and 1,700 an hour** (SubSource allows 60 and 1,800), so a big run no longer runs into SubSource's hourly limit and loses it for the rest of the run. The others start at 0 (no limit of SubTools' own). For Emby's downloaders the numbers count Emby's searches and downloads.
+The other sources have no such boxes: OpenSubtitles only limits a few requests a second (SubTools already slows down when told), SubDL only limits a day, and Emby's downloaders go through Emby.
 
 ## Install
 

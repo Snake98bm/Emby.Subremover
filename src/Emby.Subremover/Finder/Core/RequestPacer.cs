@@ -6,7 +6,9 @@ using System.Threading.Tasks;
 namespace Emby.Subremover.Finder.Core
 {
     /// <summary>
-    /// Keeps one source under the requests a minute and an hour set on its card on the Accounts tab. A short wait (up to
+    /// Keeps a source under the requests a minute and an hour set on its card on the Accounts tab (only SubSource
+    /// publishes such limits: 60 a minute, 1,800 an hour; OpenSubtitles limits a few a second, which a 429 already
+    /// handles, and SubDL only a day). A short wait (up to
     /// <see cref="LongestWait"/>) is waited out; a longer one (the hour's requests are used up) raises
     /// <see cref="SourceBusyException"/>, so the run carries on with the other sources instead of standing still, and
     /// comes back to this one once the hour allows it again.
