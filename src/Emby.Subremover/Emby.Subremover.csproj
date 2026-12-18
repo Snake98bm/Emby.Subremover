@@ -20,6 +20,12 @@
     <PackageReference Include="MediaBrowser.Server.Core" Version="$(EmbySdkVersion)" />
     <!-- Compile-time only; the Emby server already provides it at runtime. -->
     <PackageReference Include="System.Memory" Version="4.6.3" />
+    <!-- RAR subtitle archives (MIT). Merged into this DLL after the build (ILRepack below), so the plugin stays one file. -->
+    <!-- 0.42.1: the newest whose references (System.Text.Encoding.CodePages 8.0...) a .NET 8 Emby has. -->
+    <PackageReference Include="SharpCompress" Version="0.42.1" GeneratePathProperty="true" />
+    <PackageReference Include="Microsoft.Bcl.AsyncInterfaces" Version="8.0.0" GeneratePathProperty="true" />
+    <PackageReference Include="ZstdSharp.Port" Version="0.8.6" GeneratePathProperty="true" />
+    <PackageReference Include="ILRepack.Lib.MSBuild.Task" Version="2.0.48" PrivateAssets="all" />
   </ItemGroup>
 
   <ItemGroup>

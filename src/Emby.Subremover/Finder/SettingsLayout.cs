@@ -92,7 +92,9 @@ namespace Emby.Subremover.Finder
                     F(nameof(FinderPluginOptions.SubSourceRequestsPerHour)),
                     W(SubSourceWidget),
                     H("Emby's subtitle downloaders"),
-                    F(nameof(FinderPluginOptions.UseEmbyAccount))
+                    F(nameof(FinderPluginOptions.UseEmbyAccount)),
+                    H("Archives"),
+                    F(nameof(FinderPluginOptions.AllowRarFiles))
                 }
             },
             new TabLayout

@@ -129,6 +129,10 @@ namespace Emby.Subremover.Finder
         [Description("Each video asks the first source that is on and has downloads left; when it offers nothing usable, or runs out, the next one takes over.")]
         public string SourceOrder { get; set; } = string.Join(",", Accounts.DefaultOrder);
 
+        [DisplayName("Allow RAR files")]
+        [Description("SubDL and SubSource sometimes hand subtitles over as a RAR archive (often a whole season). On: the .srt is taken out of it in memory, with safety checks: nothing is written to disk or run, archives over 20 MB, split, password-protected or with more than 500 files are refused, hidden names and paths that climb out of their folder are passed over, a file over 5 MB is refused, and what is taken must really be subtitle text (no program, script or archive renamed .srt; the same check every download gets). Off: RAR downloads are passed over.")]
+        public bool AllowRarFiles { get; set; } = true;
+
         [DisplayName("Use SubDL")]
         [Description("Searches and downloads at subdl.com with your own free API key.")]
         public bool UseSubDl { get; set; }

@@ -675,7 +675,10 @@ namespace Emby.Subremover.Finder.Core
             var isSrt = file.SavedPath == null || string.Equals(Path.GetExtension(file.SavedPath), ".srt", StringComparison.OrdinalIgnoreCase);
             CheckResult check;
             var sameAsBad = _record.WhyBlockedText(video.Path, hash, video.RuntimeMs);
-            if (sameAsBad != null) check = new CheckResult { Verdict = CheckVerdict.Reject, Reason = sameAsBad };
+            // Every source, plain or out of an archive: it must really be subtitle text, not a program or archive named .srt.
+            var notText = isSrt ? SubtitleContent.WhyNot(bytes) : null;
+            if (notText != null) check = new CheckResult { Verdict = CheckVerdict.Reject, Reason = notText };
+            else if (sameAsBad != null) check = new CheckResult { Verdict = CheckVerdict.Reject, Reason = sameAsBad };
             else if (!isSrt) check = new CheckResult { Verdict = CheckVerdict.Reject, Reason = $"Emby saved it as {Path.GetExtension(file.SavedPath)}, which can't be checked" };
             else check = SubtitleCheck.Judge(srt.Text, language, candidate.Match == MatchKind.Hash, video.RuntimeMs, speech?.Speech, speech?.Problem, _settings.Checks);
 

@@ -274,10 +274,10 @@ namespace Emby.Subremover.Finder.ScheduledTasks
                 sources.Add(new SourceBudget(new EmbySubtitleSource(_subtitles, log, skip), left));
             }
             AddKeySource(options.UseSubDl, options.SubDlApiKey, Accounts.SubDl, options.SubDlDailyLimit,
-                () => new SubDlSource(options.SubDlApiKey, FinderModule.UserAgent, log), sources, record, dayStart, log);
+                () => new SubDlSource(options.SubDlApiKey, FinderModule.UserAgent, log, allowRar: options.AllowRarFiles), sources, record, dayStart, log);
             AddKeySource(options.UseSubSource, options.SubSourceApiKey, Accounts.SubSource, options.SubSourceDailyLimit,
                 () => new SubSourceSource(options.SubSourceApiKey, FinderModule.UserAgent, log,
-                    pacer: RequestPacer.For(Accounts.Label(Accounts.SubSource), options.SubSourceRequestsPerMinute, options.SubSourceRequestsPerHour)), sources, record, dayStart, log);
+                    pacer: RequestPacer.For(Accounts.Label(Accounts.SubSource), options.SubSourceRequestsPerMinute, options.SubSourceRequestsPerHour), allowRar: options.AllowRarFiles), sources, record, dayStart, log);
             if (sources.Count == 0)
                 return new RunSummary
                 {
