@@ -11,6 +11,10 @@ The SubSource card on **Find subtitles → Accounts** has two more numbers, **55
 
 The other sources have no such boxes: OpenSubtitles only limits a few requests a second (SubTools already slows down when told), SubDL only limits a day, and Emby's downloaders go through Emby.
 
+## New installs try SubSource first
+
+On a new install the order on **Find subtitles → Accounts** starts as SubSource, SubDL, OpenSubtitles (its own account), Emby's subtitle downloaders: the sources with the most downloads a day first. An order you already saved stays as it is.
+
 ## Install
 
 Pre-release: servers with *Update to beta versions* on get it at their next update check, or click **Install now** on the Updates tab.

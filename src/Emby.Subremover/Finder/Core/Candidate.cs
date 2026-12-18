@@ -93,8 +93,8 @@ namespace Emby.Subremover.Finder.Core
         /// <summary>SubSource, with its own API key.</summary>
         public const string SubSource = "subsource";
 
-        /// <summary>The order the Accounts tab starts with.</summary>
-        public static readonly string[] DefaultOrder = { Own, SubDl, SubSource, Emby };
+        /// <summary>The order the Accounts tab starts with on a new install (Brad, Dec 18 2026): the sources with the most downloads a day first. A saved order stays.</summary>
+        public static readonly string[] DefaultOrder = { SubSource, SubDl, Own, Emby };
 
         public static string Label(string account)
         {
