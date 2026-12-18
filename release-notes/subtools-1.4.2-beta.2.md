@@ -15,6 +15,10 @@ The other sources have no such boxes: OpenSubtitles only limits a few requests a
 
 On a new install the order on **Find subtitles → Accounts** starts as SubSource, SubDL, OpenSubtitles (its own account), Emby's subtitle downloaders: the sources with the most downloads a day first. An order you already saved stays as it is.
 
+## Each number says its default
+
+On **Find subtitles**, every number box shows what a new install starts with to the right of it, for example *default 20* next to OpenSubtitles' daily limit and *default 50* next to SubDL's.
+
 ## Install
 
 Pre-release: servers with *Update to beta versions* on get it at their next update check, or click **Install now** on the Updates tab.

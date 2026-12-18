@@ -115,7 +115,7 @@ namespace Emby.Subremover.Finder
         public string OwnPassword { get; set; } = string.Empty;
 
         [DisplayName("Daily limit of the own account, when it doesn't say")]
-        [Description("OpenSubtitles normally says how many downloads are left; this is only used when it doesn't. 0 = no limit.")]
+        [Description("A free OpenSubtitles account allows 20 downloads a day (VIP up to 1,000). OpenSubtitles normally says how many are left; this is only used when it doesn't. 0 = no limit.")]
         [VisibleCondition(nameof(UseOwnAccount), SimpleCondition.IsTrue)]
         [MinValue(0)]
         [MaxValue(10000)]

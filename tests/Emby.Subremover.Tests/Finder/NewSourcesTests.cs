@@ -374,6 +374,10 @@ public class SourceOrderTests
         Assert.Equal("subdl,emby,subsource,own", options.SourceOrder);
         Assert.Equal("order", SettingsLayout.Describe("SourceOrder").Kind);
         Assert.Equal(4, SettingsLayout.Describe("SourceOrder").Options.Count);
+        // Each number box says what a new install starts with (the provider's own limit where it has one).
+        Assert.Equal((20, 50, 300, 1700), (SettingsLayout.Describe("OwnDailyLimit").Default, SettingsLayout.Describe("SubDlDailyLimit").Default,
+            SettingsLayout.Describe("SubSourceDailyLimit").Default, SettingsLayout.Describe("SubSourceRequestsPerHour").Default));
+        Assert.Null(SettingsLayout.Describe("UseSubDl").Default);
     }
 
     [Fact]

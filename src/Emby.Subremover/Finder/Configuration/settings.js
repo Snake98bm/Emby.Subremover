@@ -257,7 +257,11 @@ define([], function () {
             input.value = values[field.Name] || '';
             input.addEventListener('input', function () { setValue(field.Name, input.value); });
             redraw[field.Name] = function () { input.value = values[field.Name] || ''; };
-            return h('div', { class: 'sr-field' }, [h('label', { for: 'sr_' + field.Name, text: field.Label }), input, description(field)]);
+            // A number says what a new install starts with, to the right of the box.
+            var box = field.Kind === 'int' && field.Default != null
+                ? h('div', { class: 'sr-with-default' }, [input, h('span', { class: 'sr-muted', text: 'default ' + Number(field.Default).toLocaleString() })])
+                : input;
+            return h('div', { class: 'sr-field' }, [h('label', { for: 'sr_' + field.Name, text: field.Label }), box, description(field)]);
         }
 
         // A password or API key: the saved one is never sent to the page, so the box is empty and only says whether one is saved.
