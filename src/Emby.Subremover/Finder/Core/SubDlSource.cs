@@ -27,11 +27,12 @@ namespace Emby.Subremover.Finder.Core
         private readonly WebApi _web;
 
         public SubDlSource(string apiKey, string userAgent, ILogger log, HttpMessageHandler handler = null,
-            Func<TimeSpan, CancellationToken, Task> wait = null, Func<DateTime> now = null)
+            Func<TimeSpan, CancellationToken, Task> wait = null, Func<DateTime> now = null, RequestPacer pacer = null)
         {
             _apiKey = (apiKey ?? string.Empty).Trim();
             // SubDL doesn't publish a per-minute limit; a second between requests is polite and fast enough.
             _web = new WebApi(ProviderName, userAgent, log, TimeSpan.FromSeconds(1), handler, wait, now);
+            _web.Pacer = pacer;
         }
 
         public string Account => Accounts.SubDl;

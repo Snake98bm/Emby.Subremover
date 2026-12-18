@@ -303,6 +303,9 @@ namespace Emby.Subremover.Finder.Core
         }
 
         /// <param name="askAgain">Whether a request that got no answer in time is sent once more.</param>
+        /// <summary>The requests a minute / an hour set for the own account on the Accounts tab, or null.</summary>
+        public RequestPacer Pacer { get; set; }
+
         private async Task<Reply> Send(HttpMethod method, string path, string body, bool signedIn, CancellationToken ct, bool askAgain = true)
         {
             for (var attempt = 1; ; attempt++)
@@ -338,6 +341,7 @@ namespace Emby.Subremover.Finder.Core
         /// <param name="build">Makes the request; a request can be sent only once, so the second try gets a new one.</param>
         private async Task<HttpResponseMessage> SendOnce(Func<HttpRequestMessage> build, string who, bool askAgain, CancellationToken ct)
         {
+            if (Pacer != null) await Pacer.Take(ct).ConfigureAwait(false);
             for (var attempt = 1; ; attempt++)
             {
                 using (var request = build())

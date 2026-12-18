@@ -44,6 +44,9 @@ namespace Emby.Subremover.Finder.Core
         private readonly Func<DateTime> _now;
         private DateTime _last = DateTime.MinValue;
 
+        /// <summary>The requests a minute / an hour set for this source on the Accounts tab, or null.</summary>
+        public RequestPacer Pacer { get; set; }
+
         /// <param name="spacing">The least time between two requests.</param>
         public WebApi(string who, string userAgent, ILogger log, TimeSpan spacing, HttpMessageHandler handler = null,
             Func<TimeSpan, CancellationToken, Task> wait = null, Func<DateTime> now = null)
@@ -100,6 +103,7 @@ namespace Emby.Subremover.Finder.Core
             // Room between requests, counted from the last one.
             var since = _now() - _last;
             if (_last != DateTime.MinValue && since < _spacing) await _wait(_spacing - since, ct).ConfigureAwait(false);
+            if (Pacer != null) await Pacer.Take(ct).ConfigureAwait(false);
 
             for (var attempt = 1; ; attempt++)
             {

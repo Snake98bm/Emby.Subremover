@@ -239,7 +239,10 @@ namespace Emby.Subremover.Finder.ScheduledTasks
                 else
                 {
                     var own = new OpenSubtitlesSource(options.OwnApiKey, options.OwnUserName, options.OwnPassword, FinderModule.UserAgent, log,
-                        path => shared.OriginalHashOf(path) ?? OpenSubtitlesHash.Compute(path));
+                        path => shared.OriginalHashOf(path) ?? OpenSubtitlesHash.Compute(path))
+                    {
+                        Pacer = RequestPacer.For(Accounts.Label(Accounts.Own), options.OwnRequestsPerMinute, options.OwnRequestsPerHour)
+                    };
                     try
                     {
                         var quota = await own.GetQuota(ct).ConfigureAwait(false);
@@ -271,12 +274,17 @@ namespace Emby.Subremover.Finder.ScheduledTasks
                 var skip = new List<string>();
                 if (options.SubDlReady) skip.Add("subdl");
                 if (options.SubSourceReady) skip.Add("subsource");
-                sources.Add(new SourceBudget(new EmbySubtitleSource(_subtitles, log, skip), left));
+                sources.Add(new SourceBudget(new EmbySubtitleSource(_subtitles, log, skip)
+                {
+                    Pacer = RequestPacer.For(Accounts.Label(Accounts.Emby), options.EmbyRequestsPerMinute, options.EmbyRequestsPerHour)
+                }, left));
             }
             AddKeySource(options.UseSubDl, options.SubDlApiKey, Accounts.SubDl, options.SubDlDailyLimit,
-                () => new SubDlSource(options.SubDlApiKey, FinderModule.UserAgent, log), sources, record, dayStart, log);
+                () => new SubDlSource(options.SubDlApiKey, FinderModule.UserAgent, log,
+                    pacer: RequestPacer.For(Accounts.Label(Accounts.SubDl), options.SubDlRequestsPerMinute, options.SubDlRequestsPerHour)), sources, record, dayStart, log);
             AddKeySource(options.UseSubSource, options.SubSourceApiKey, Accounts.SubSource, options.SubSourceDailyLimit,
-                () => new SubSourceSource(options.SubSourceApiKey, FinderModule.UserAgent, log), sources, record, dayStart, log);
+                () => new SubSourceSource(options.SubSourceApiKey, FinderModule.UserAgent, log,
+                    pacer: RequestPacer.For(Accounts.Label(Accounts.SubSource), options.SubSourceRequestsPerMinute, options.SubSourceRequestsPerHour)), sources, record, dayStart, log);
             if (sources.Count == 0)
                 return new RunSummary
                 {

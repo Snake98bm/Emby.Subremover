@@ -71,6 +71,9 @@ namespace Emby.Subremover.Finder.Core
 
         /// <summary>Can still be searched: it works, even if its downloads for the day (or this run) are used up.</summary>
         public bool CanSearch => Finished == null || Refused;
+
+        /// <summary>Has used the requests set for this hour (Accounts tab): left out until then, not finished.</summary>
+        public DateTime BusyUntilUtc { get; set; }
     }
 
     /// <summary>
@@ -264,6 +267,14 @@ namespace Emby.Subremover.Finder.Core
             progress?.Report(100);
         }
 
+        /// <summary>A source used the requests set for an hour: it sits out until then (said once per pause).</summary>
+        private void Busy(SourceBudget budget, SourceBusyException ex)
+        {
+            if (budget.BusyUntilUtc <= UtcNow())
+                _log.Info($"SubFinder: {ex.Message}; the other sources carry on and the videos it misses wait for the next run");
+            budget.BusyUntilUtc = ex.UntilUtc;
+        }
+
         /// <summary>Downloads made in this run, from every source.</summary>
         private int DownloadsThisRun => _sources.Sum(s => s.Used);
 
@@ -288,6 +299,11 @@ namespace Emby.Subremover.Finder.Core
                 return more.Where(c => seen.Add(c.Provider + "|" + c.DownloadId)).ToList();
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (SourceBusyException ex)
+            {
+                Busy(budget, ex);
+                return new List<Candidate>();
+            }
             catch (Exception ex)
             {
                 _log.Debug($"SubFinder: the wider search of {Accounts.Label(budget.Source.Account)} failed for {video.Path}: {Why(ex)}");
@@ -326,7 +342,7 @@ namespace Emby.Subremover.Finder.Core
             {
                 // A source that is only out of downloads is still asked: if it has one, the video waits for its downloads
                 // instead of going on Not found. One that stopped working isn't asked, and then nothing is recorded either.
-                if (!budget.Usable && !budget.CanSearch)
+                if ((!budget.Usable && !budget.CanSearch) || budget.BusyUntilUtc > UtcNow())
                 {
                     notAllSearched = true;
                     continue;
@@ -361,6 +377,12 @@ namespace Emby.Subremover.Finder.Core
                 }
                 // Stop only when Stop was pressed. A source's own time limit raises the same error and is a failed search.
                 catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+                catch (SourceBusyException ex)
+                {
+                    Busy(budget, ex);
+                    notAllSearched = true;
+                    continue;
+                }
                 catch (Exception ex)
                 {
                     // A search that fails isn't the video's fault: the video waits for the next run. A source that says it
@@ -392,6 +414,7 @@ namespace Emby.Subremover.Finder.Core
                 {
                     // Nothing usable: once more by title only, any year (a film listed under another year or other ids).
                     var wider = await WiderSearch(budget, video, language, found, ct).ConfigureAwait(false);
+                    if (budget.BusyUntilUtc > UtcNow()) notAllSearched = true;
                     if (wider.Count > 0)
                     {
                         found = found.Concat(wider).ToList();
@@ -471,6 +494,12 @@ namespace Emby.Subremover.Finder.Core
                         budget.Finished = "can't be used: " + ex.Message;
                         _log.Warn($"SubFinder: {Accounts.Label(budget.Source.Account)} can't be used ({ex.Message}); not used again in this run");
                         FailureLog?.Write($"SOURCE   {Accounts.Label(budget.Source.Account)}: {ex.Message} [{_logFile}]");
+                        break;
+                    }
+                    catch (SourceBusyException ex)
+                    {
+                        // The hour's requests are used: the video waits (something was on offer, so it isn't Not found).
+                        Busy(budget, ex);
                         break;
                     }
                     catch (UnusableDownloadException ex)

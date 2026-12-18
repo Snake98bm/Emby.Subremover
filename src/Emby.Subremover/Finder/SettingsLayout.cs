@@ -78,19 +78,27 @@ namespace Emby.Subremover.Finder
                     F(nameof(FinderPluginOptions.OwnUserName)),
                     F(nameof(FinderPluginOptions.OwnPassword)),
                     F(nameof(FinderPluginOptions.OwnDailyLimit)),
+                    F(nameof(FinderPluginOptions.OwnRequestsPerMinute)),
+                    F(nameof(FinderPluginOptions.OwnRequestsPerHour)),
                     W(AccountWidget),
                     H("SubDL"),
                     F(nameof(FinderPluginOptions.UseSubDl)),
                     F(nameof(FinderPluginOptions.SubDlApiKey)),
                     F(nameof(FinderPluginOptions.SubDlDailyLimit)),
+                    F(nameof(FinderPluginOptions.SubDlRequestsPerMinute)),
+                    F(nameof(FinderPluginOptions.SubDlRequestsPerHour)),
                     W(SubDlWidget),
                     H("SubSource"),
                     F(nameof(FinderPluginOptions.UseSubSource)),
                     F(nameof(FinderPluginOptions.SubSourceApiKey)),
                     F(nameof(FinderPluginOptions.SubSourceDailyLimit)),
+                    F(nameof(FinderPluginOptions.SubSourceRequestsPerMinute)),
+                    F(nameof(FinderPluginOptions.SubSourceRequestsPerHour)),
                     W(SubSourceWidget),
                     H("Emby's subtitle downloaders"),
-                    F(nameof(FinderPluginOptions.UseEmbyAccount))
+                    F(nameof(FinderPluginOptions.UseEmbyAccount)),
+                    F(nameof(FinderPluginOptions.EmbyRequestsPerMinute)),
+                    F(nameof(FinderPluginOptions.EmbyRequestsPerHour))
                 }
             },
             new TabLayout

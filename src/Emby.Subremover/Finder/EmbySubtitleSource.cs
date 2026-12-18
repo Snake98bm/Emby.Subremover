@@ -59,8 +59,12 @@ namespace Emby.Subremover.Finder
         // Emby's downloaders search by Emby's own item; there is no title-only search to ask for.
         public Task<List<Candidate>> SearchByTitle(VideoRef video, string language, CancellationToken ct) => Task.FromResult(new List<Candidate>());
 
+        /// <summary>The searches and downloads a minute / an hour set for Emby's downloaders on the Accounts tab, or null.</summary>
+        public RequestPacer Pacer { get; set; }
+
         public async Task<List<Candidate>> Search(VideoRef video, string language, CancellationToken ct)
         {
+            if (Pacer != null) await Pacer.Take(ct).ConfigureAwait(false);
             var item = video.Item as BaseItem ?? throw new SourceUnavailableException("Emby's subtitle search needs Emby's own item for the video");
             if (_hasProvider == null) _hasProvider = HasProvider(item);
             if (_hasProvider == false) throw new SourceUnavailableException("no subtitle downloader is set up in Emby (Settings > Plugins)");
@@ -91,6 +95,7 @@ namespace Emby.Subremover.Finder
         public async Task<Downloaded> Download(VideoRef video, Candidate candidate, CancellationToken ct)
         {
             var item = video.Item as BaseItem ?? throw new SourceUnavailableException("Emby's subtitle search needs Emby's own item for the video");
+            if (Pacer != null) await Pacer.Take(ct).ConfigureAwait(false);
             var before = SubtitleFiles(video.Path);
             string saved;
             try
