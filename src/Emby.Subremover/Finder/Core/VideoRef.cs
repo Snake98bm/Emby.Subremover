@@ -13,6 +13,10 @@ namespace Emby.Subremover.Finder.Core
 
         public bool IsEpisode { get; set; }
         public string SeriesName { get; set; }
+        /// <summary>The show's original title in Emby, when it has one.</summary>
+        public string SeriesOriginalTitle { get; set; }
+        /// <summary>The show's folder, as Emby has it.</summary>
+        public string SeriesFolder { get; set; }
         public int? Season { get; set; }
         public int? Episode { get; set; }
 

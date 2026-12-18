@@ -505,9 +505,15 @@ namespace Emby.Subremover.Finder.Core
                     catch (UnusableDownloadException ex)
                     {
                         // The file came but holds nothing to use: the next one is tried, and the source isn't blamed for it.
+                        // The site counted the download all the same, so it comes off the day's allowance here too (SubDL
+                        // refused at 50 when only the 41 usable ones had been counted).
                         var failure = Why(ex);
                         _log.Info($"SubFinder: the {candidate.Describe()} for {video.Path} can't be used: {failure}");
-                        Record(video, candidate, DownloadResults.Failed, failure, null, 0, null, stamp, counted: false);
+                        budget.FailuresInARow = 0;
+                        if (candidate.CountsTowardsLimit) budget.Left--;
+                        budget.Used++;
+                        downloads++;
+                        Record(video, candidate, DownloadResults.Failed, failure, null, 0, null, stamp, counted: true);
                         continue;
                     }
                     catch (Exception ex)

@@ -183,6 +183,10 @@ namespace Emby.Subremover.Finder
 
         // ---- Matching
 
+        [DisplayName("Skip shows whose folder names another show")]
+        [Description("An episode is skipped, with a warning in the log and on the Errors tab, when the show's folder name doesn't fit the show Emby matched it to (a folder \"The Middle\" that Emby has as Malcolm in the Middle). Every search goes by Emby's match, so a wrong match spends downloads on the wrong show's subtitles. Fix the match in Emby (the show's ... menu, Identify) and the episodes are looked at again.")]
+        public bool SkipMismatchedShows { get; set; } = true;
+
         [DisplayName("Languages to find")]
         [Description("A video gets a subtitle in each ticked language it has no text subtitle in.")]
         [EditMultilSelect]

@@ -105,6 +105,7 @@ namespace Emby.Subremover.Finder
                     F(nameof(FinderPluginOptions.WantedLanguages)),
                     F(nameof(FinderPluginOptions.UntaggedCounts)),
                     F(nameof(FinderPluginOptions.PictureSubtitlesCount)),
+                    F(nameof(FinderPluginOptions.SkipMismatchedShows)),
                     H("Which subtitles"),
                     F(nameof(FinderPluginOptions.HashOnly)),
                     F(nameof(FinderPluginOptions.AllowHearingImpaired)),
