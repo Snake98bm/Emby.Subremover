@@ -12,6 +12,15 @@ namespace Emby.Subremover.Finder.Core
     /// nothing in the zip is written anywhere, so a name like "../../x" in it does no harm. Only .srt is taken, because
     /// that is what SubFinder can check and save.
     /// </summary>
+    /// <summary>
+    /// The source answered and the file came, but it holds nothing to use (a RAR archive, a season pack without this
+    /// episode...). That is the subtitle's fault, not the source's: it doesn't count towards "failed downloads in a row".
+    /// </summary>
+    public class UnusableDownloadException : IOException
+    {
+        public UnusableDownloadException(string message) : base(message) { }
+    }
+
     public static class ZipSubtitles
     {
         /// <summary>No subtitle is this big; a bigger zip or file is something else.</summary>
@@ -36,11 +45,11 @@ namespace Emby.Subremover.Finder.Core
         public static byte[] Pick(byte[] download, int? season, int? episode, bool isEpisode)
         {
             if (download == null || download.Length == 0) throw new IOException("the download was empty");
-            if (download.Length > MaxZipBytes) throw new IOException("the download is over 20 MB, so it isn't a subtitle");
-            if (IsRar(download)) throw new IOException("the download is a RAR archive, which isn't supported");
+            if (download.Length > MaxZipBytes) throw new UnusableDownloadException("the download is over 20 MB, so it isn't a subtitle");
+            if (IsRar(download)) throw new UnusableDownloadException("the download is a RAR archive, which isn't supported");
             if (!IsZip(download))
             {
-                if (download.Length > MaxSubtitleBytes) throw new IOException("the file is over 5 MB, so it isn't a subtitle");
+                if (download.Length > MaxSubtitleBytes) throw new UnusableDownloadException("the file is over 5 MB, so it isn't a subtitle");
                 return download;
             }
 
@@ -53,12 +62,12 @@ namespace Emby.Subremover.Finder.Core
                 if (srts.Count == 0)
                 {
                     var other = zip.Entries.Select(e => Path.GetExtension(e.Name)).Where(x => !string.IsNullOrEmpty(x)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-                    throw new IOException("the zip has no .srt subtitle" + (other.Count > 0 ? $" (only {string.Join(", ", other)})" : ""));
+                    throw new UnusableDownloadException("the zip has no .srt subtitle" + (other.Count > 0 ? $" (only {string.Join(", ", other)})" : ""));
                 }
 
                 var chosen = Choose(srts.Select(e => (e.FullName, e.Length)).ToList(), season, episode, isEpisode);
                 if (chosen == null)
-                    throw new IOException(isEpisode
+                    throw new UnusableDownloadException(isEpisode
                         ? $"the zip has {srts.Count} subtitles and none is named for S{season:00}E{episode:00}"
                         : "the zip has no subtitle to use");
                 var entry = srts.First(e => e.FullName == chosen);
@@ -71,7 +80,7 @@ namespace Emby.Subremover.Finder.Core
                     while ((n = stream.Read(buffer, 0, buffer.Length)) > 0)
                     {
                         memory.Write(buffer, 0, n);
-                        if (memory.Length > MaxSubtitleBytes) throw new IOException("the subtitle in the zip is over 5 MB");
+                        if (memory.Length > MaxSubtitleBytes) throw new UnusableDownloadException("the subtitle in the zip is over 5 MB");
                     }
                     return memory.ToArray();
                 }

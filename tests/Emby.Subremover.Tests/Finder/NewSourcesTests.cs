@@ -62,7 +62,7 @@ public class ZipSubtitlesTests
         var zip = Zip(("Show.S02E01.srt", "one"), ("Show.S02E02.720p.srt", "two"), ("Show.2x03.srt", "three"));
         Assert.Equal("two", Text(ZipSubtitles.Pick(zip, 2, 2, true)));
         Assert.Equal("three", Text(ZipSubtitles.Pick(zip, 2, 3, true)));
-        var ex = Assert.Throws<IOException>(() => ZipSubtitles.Pick(zip, 2, 9, true));
+        var ex = Assert.ThrowsAny<IOException>(() => ZipSubtitles.Pick(zip, 2, 9, true));
         Assert.Contains("S02E09", ex.Message);
     }
 
@@ -70,15 +70,15 @@ public class ZipSubtitlesTests
     public void A_single_file_zip_is_taken_for_an_episode_unless_it_names_another_one()
     {
         Assert.Equal("x", Text(ZipSubtitles.Pick(Zip(("Show season 2 episode subtitle.srt", "x")), 2, 4, true)));
-        Assert.Throws<IOException>(() => ZipSubtitles.Pick(Zip(("Show.S02E05.srt", "x")), 2, 4, true));
+        Assert.ThrowsAny<IOException>(() => ZipSubtitles.Pick(Zip(("Show.S02E05.srt", "x")), 2, 4, true));
     }
 
     [Fact]
     public void Rar_and_zips_without_srt_are_refused()
     {
-        Assert.Contains("RAR", Assert.Throws<IOException>(() => ZipSubtitles.Pick(Encoding.ASCII.GetBytes("Rar!\x1a\x07\x00 rest"), null, null, false)).Message);
-        Assert.Contains(".ass", Assert.Throws<IOException>(() => ZipSubtitles.Pick(Zip(("Movie.ass", "a")), null, null, false)).Message);
-        Assert.Throws<IOException>(() => ZipSubtitles.Pick(Array.Empty<byte>(), null, null, false));
+        Assert.Contains("RAR", Assert.ThrowsAny<IOException>(() => ZipSubtitles.Pick(Encoding.ASCII.GetBytes("Rar!\x1a\x07\x00 rest"), null, null, false)).Message);
+        Assert.Contains(".ass", Assert.ThrowsAny<IOException>(() => ZipSubtitles.Pick(Zip(("Movie.ass", "a")), null, null, false)).Message);
+        Assert.ThrowsAny<IOException>(() => ZipSubtitles.Pick(Array.Empty<byte>(), null, null, false));
     }
 
     [Fact]
@@ -176,14 +176,13 @@ public class SubDlSourceTests
     }
 
     [Fact]
-    public async Task Downloads_the_zip_from_dl_subdl_com_without_the_key_and_takes_the_srt_out()
+    public async Task Downloads_the_zip_from_dl_subdl_com_with_the_key_as_SubDL_gives_it_and_takes_the_srt_out()
     {
         var zip = ZipSubtitlesTests.Zip(("Fight.Club.srt", "1\r\n00:00:01,000 --> 00:00:02,000\r\nHi\r\n"));
         var (source, web) = Make(_ => FakeWeb.File(zip));
         var file = await source.Download(Movie(), new Candidate { DownloadId = "/subtitle/111-222.zip" }, TestContext.Current.CancellationToken);
 
-        Assert.Equal("https://dl.subdl.com/subtitle/111-222.zip", web.Requests.Single().Url);
-        Assert.DoesNotContain("KEY", web.Requests.Single().Url);
+        Assert.Equal("https://dl.subdl.com/subtitle/111-222.zip?api_key=KEY", web.Requests.Single().Url);
         Assert.StartsWith("1\r\n00:00:01,000", Encoding.UTF8.GetString(file.Bytes));
     }
 
@@ -203,6 +202,17 @@ public class SubDlSourceTests
     [InlineData("/subtitle/a b.zip", false)]
     public void Only_a_subtitle_path_on_dl_subdl_com_is_fetched(string url, bool ok) =>
         Assert.Equal(ok, SubDlSource.IsDownloadPath(url));
+
+    [Fact]
+    public void SubDLs_new_addresses_with_the_key_are_used_without_it() =>
+        Assert.True(SubDlSource.IsDownloadPath(SubDlSource.PathOnly("/subtitle/3197651-3213944.zip?api_key=SECRET")));
+
+    [Fact]
+    public void A_RAR_or_a_pack_without_the_episode_is_the_subtitles_fault_not_the_sources()
+    {
+        Assert.IsType<UnusableDownloadException>(Assert.ThrowsAny<IOException>(() => ZipSubtitles.Pick(Encoding.ASCII.GetBytes("Rar!\x1a\x07\x00 rest"), null, null, false)));
+        Assert.IsType<IOException>(Assert.ThrowsAny<IOException>(() => ZipSubtitles.Pick(new byte[0], null, null, false)));
+    }
 
     [Fact]
     public void Language_codes_are_SubDLs_two_letter_ones() =>
@@ -372,7 +382,7 @@ public class SourceOrderTests
         var options = new FinderPluginOptions();
         Assert.False(options.UseSubDl);
         Assert.False(options.UseSubSource);
-        Assert.Equal(100, options.SubDlDailyLimit);
+        Assert.Equal(50, options.SubDlDailyLimit);
         Assert.Equal(300, options.SubSourceDailyLimit);
         Assert.Equal("secret", SettingsLayout.Describe("SubDlApiKey").Kind);
         Assert.Equal("secret", SettingsLayout.Describe("SubSourceApiKey").Kind);
@@ -435,13 +445,18 @@ public class DownloadLimitTests
     {
         var old = new FinderPluginOptions { OptionsVersion = 1, SubDlDailyLimit = 50, SubSourceDailyLimit = 200, EmbyLeaveUnused = 0 };
         FinderPluginOptions.Upgrade(old);
-        Assert.Equal((100, 300, 5, 2), (old.SubDlDailyLimit, old.SubSourceDailyLimit, old.EmbyLeaveUnused, old.OptionsVersion));
+        Assert.Equal((50, 300, 5, 3), (old.SubDlDailyLimit, old.SubSourceDailyLimit, old.EmbyLeaveUnused, old.OptionsVersion));
+
+        // 1.4.0-beta.2 to 1.4.1 set SubDL to 100: back to the key's 50 now that downloads carry the key.
+        var v2 = new FinderPluginOptions { OptionsVersion = 2, SubDlDailyLimit = 100 };
+        FinderPluginOptions.Upgrade(v2);
+        Assert.Equal((50, 3), (v2.SubDlDailyLimit, v2.OptionsVersion));
 
         var chosen = new FinderPluginOptions { OptionsVersion = 1, SubDlDailyLimit = 40, SubSourceDailyLimit = 1000, EmbyLeaveUnused = 3 };
         FinderPluginOptions.Upgrade(chosen);
         Assert.Equal((40, 1000, 3), (chosen.SubDlDailyLimit, chosen.SubSourceDailyLimit, chosen.EmbyLeaveUnused));
 
         var fresh = new FinderPluginOptions();
-        Assert.Equal((100, 300, 5, 100), (fresh.SubDlDailyLimit, fresh.SubSourceDailyLimit, fresh.EmbyLeaveUnused, fresh.DownloadsPerRun));
+        Assert.Equal((50, 300, 5, 100), (fresh.SubDlDailyLimit, fresh.SubSourceDailyLimit, fresh.EmbyLeaveUnused, fresh.DownloadsPerRun));
     }
 }

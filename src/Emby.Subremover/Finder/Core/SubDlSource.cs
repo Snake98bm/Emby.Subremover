@@ -106,7 +106,8 @@ namespace Emby.Subremover.Finder.Core
             var found = new List<Candidate>();
             foreach (var s in json["subtitles"].Items)
             {
-                var url = s["url"].Text;
+                // SubDL's addresses now end in "?api_key=<key>": only the path is kept (and logged); the key is added again to download.
+                var url = PathOnly(s["url"].Text);
                 if (!IsDownloadPath(url)) continue;
                 if (video.IsEpisode && !ForEpisode(s, video.Season.Value, video.Episode.Value)) continue;
                 var releases = s["releases"].Items.Select(r => r.Text).Where(r => !string.IsNullOrWhiteSpace(r)).ToList();
@@ -137,7 +138,9 @@ namespace Emby.Subremover.Finder.Core
         public async Task<Downloaded> Download(VideoRef video, Candidate candidate, CancellationToken ct)
         {
             if (!IsDownloadPath(candidate.DownloadId)) throw new InvalidOperationException("Not a SubDL download address: " + candidate.DownloadId);
-            var reply = await _web.Get("https://" + DownloadHost + candidate.DownloadId, null, ct).ConfigureAwait(false);
+            // With the key, as SubDL's own addresses have it now: the download counts towards the key's daily downloads.
+            var address = "https://" + DownloadHost + candidate.DownloadId + (_apiKey.Length > 0 ? "?api_key=" + Uri.EscapeDataString(_apiKey) : "");
+            var reply = await _web.Get(address, null, ct).ConfigureAwait(false);
             if ((int)reply.Status == 429 || reply.Status == HttpStatusCode.Forbidden)
                 throw new QuotaUsedUpException($"SubDL refused the download ({reply.Describe()}); the day's downloads may be used up");
             if (!reply.Ok) throw new IOException($"the SubDL download failed ({reply.Describe()})");
@@ -164,6 +167,14 @@ namespace Emby.Subremover.Finder.Core
         }
 
         // ---------------------------------------------------------------- the details
+
+        /// <summary>The address without what follows "?" (SubDL adds "?api_key=..." since Dec 2026), so the key is never stored or logged.</summary>
+        internal static string PathOnly(string url)
+        {
+            if (string.IsNullOrEmpty(url)) return url;
+            var q = url.IndexOf('?');
+            return q >= 0 ? url.Substring(0, q) : url;
+        }
 
         /// <summary>A path on dl.subdl.com, as the API gives it ("/subtitle/3197651-3213944.zip"): nothing else is fetched.</summary>
         internal static bool IsDownloadPath(string url) =>

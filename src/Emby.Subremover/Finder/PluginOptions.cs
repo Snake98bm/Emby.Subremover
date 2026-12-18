@@ -30,7 +30,8 @@ namespace Emby.Subremover.Finder
         public override string EditorDescription => PageDescription;
 
         /// <summary>2 (1.4.0-beta.2): the download limits' new defaults (SubDL 100, SubSource 300, Emby keeps 5 unused) replace the old ones.</summary>
-        public int OptionsVersion { get; set; } = 2;
+        /// <summary>3 (1.4.2-beta.1): SubDL's downloads now carry the key, so its default goes back to the key's 50.</summary>
+        public int OptionsVersion { get; set; } = 3;
 
         /// <summary>
         /// Settings saved before version 2 that still have the old defaults get the new ones: SubDL 50 → 100 (its free
@@ -39,11 +40,16 @@ namespace Emby.Subremover.Finder
         /// </summary>
         public static void Upgrade(FinderPluginOptions o)
         {
-            if (o == null || o.OptionsVersion >= 2) return;
-            if (o.SubDlDailyLimit == 50) o.SubDlDailyLimit = 100;
-            if (o.SubSourceDailyLimit == 200) o.SubSourceDailyLimit = 300;
-            if (o.EmbyLeaveUnused == 0) o.EmbyLeaveUnused = 5;
-            o.OptionsVersion = 2;
+            if (o == null || o.OptionsVersion >= 3) return;
+            if (o.OptionsVersion < 2)
+            {
+                if (o.SubSourceDailyLimit == 200) o.SubSourceDailyLimit = 300;
+                if (o.EmbyLeaveUnused == 0) o.EmbyLeaveUnused = 5;
+            }
+            // SubDL's download addresses carry the key since Dec 2026, so the key's 50 a day is the limit again (the old
+            // default 100 assumed key-less downloads limited per internet address). A number someone chose stays.
+            if (o.SubDlDailyLimit == 100) o.SubDlDailyLimit = 50;
+            o.OptionsVersion = 3;
         }
 
         // ---- Run
@@ -134,11 +140,11 @@ namespace Emby.Subremover.Finder
         public string SubDlApiKey { get; set; } = string.Empty;
 
         [DisplayName("SubDL downloads a day")]
-        [Description("SubFinder stops using SubDL for the day after this many downloads (counted from midnight UTC). SubDL itself allows 300 a day per internet address; 100 leaves room for anything else in the house. 0 = no limit of SubFinder's own.")]
+        [Description("SubFinder stops using SubDL for the day after this many downloads (counted from midnight UTC). A free SubDL key allows 50 downloads a day. 0 = no limit of SubFinder's own.")]
         [VisibleCondition(nameof(UseSubDl), SimpleCondition.IsTrue)]
         [MinValue(0)]
         [MaxValue(10000)]
-        public int SubDlDailyLimit { get; set; } = 100;
+        public int SubDlDailyLimit { get; set; } = 50;
 
         [DisplayName("Use SubSource")]
         [Description("Searches and downloads at subsource.net with your own free API key.")]

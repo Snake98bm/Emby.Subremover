@@ -55,8 +55,8 @@ namespace Emby.Subremover.Finder
                 "OpenSubtitles (its own account): what OpenSubtitles says is left today. The site knows the account's type (about 20 " +
                 "a day free, up to 1,000 VIP) and its reset time, so nothing needs setting; \"Downloads a day\" is only used when the " +
                 "site doesn't say. " +
-                "SubDL: its daily number below, less what SubFinder downloaded since midnight UTC. Free keys download without the key, " +
-                "so SubDL counts those per internet address (300 a day); the key's own 50 isn't touched. " +
+                "SubDL: its daily number below, less what SubFinder downloaded since midnight UTC. SubDL's download addresses carry the key, " +
+                "so downloads count towards the key's own limit (50 a day on a free key). " +
                 "SubSource: its daily number below, less what SubFinder downloaded since midnight UTC. SubSource limits requests, not " +
                 "downloads (7,200 a day); SubFinder also stops using it once fewer than 200 requests are left. " +
                 "Emby's downloaders: Emby can't say what's left, so its daily limit less every OpenSubtitles download made through " +
@@ -82,9 +82,8 @@ namespace Emby.Subremover.Finder
                 "Saves the settings, signs in and shows how many downloads the account has left today and when they reset. Uses no download."),
             (SettingsTabId.Account, "Use SubDL",
                 "SubDL (subdl.com) is a large subtitle site with a free API. Make a free account there, open its API page and copy " +
-                "the key into the box. A free key may search 2,000 times a day. Free keys download without the key, as SubDL's API " +
-                "page says, and those downloads are limited per internet address (300 a day), not by the key's own 50, and SubDL " +
-                "doesn't report them. So SubFinder counts its own downloads from midnight UTC and stops at the daily number you set. SubDL has no " +
+                "the key into the box. A free key may search 2,000 times a day and download 50 times a day (SubDL's API page shows " +
+                "what's used). SubFinder counts its own downloads from midnight UTC and stops at the daily number you set. SubDL has no " +
                 "hash matches: its subtitles are found by the video's IMDb or TMDb id and chosen by release name, and the timing " +
                 "check makes sure they fit. A zip with a season's episodes gives the file named for the episode."),
             (SettingsTabId.Account, "SubDL API key",
@@ -92,8 +91,7 @@ namespace Emby.Subremover.Finder
                 "empty to keep what's saved; \"Forget the saved key\" clears it."),
             (SettingsTabId.Account, "SubDL downloads a day",
                 "SubFinder stops using SubDL for the day after this many downloads, counted from midnight UTC (4 PM in California). " +
-                "The default 100 is a third of SubDL's 300 a day per internet address, which leaves room for anything else in the house " +
-                "that uses SubDL. 0 means no limit of SubFinder's own; SubDL's refusal then ends its part of the run."),
+                "The default 50 is a free key's own daily downloads; a key with more can be given a higher number. 0 means no limit of SubFinder's own; SubDL's refusal then ends its part of the run."),
             (SettingsTabId.Account, "Use SubSource",
                 "SubSource (subsource.net) is another large subtitle site with a free API. Make a free account there, open " +
                 "Dashboard, API and copy the key into the box. A free key may make 60 requests a minute, 1,800 an hour and 7,200 a " +

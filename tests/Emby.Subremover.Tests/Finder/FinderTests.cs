@@ -546,8 +546,38 @@ public sealed class SubtitleFinderTests : IDisposable
         Assert.Equal(1, finder.Totals.Kept);
         Assert.Contains("sign-in failed", budgets[0].Finished);
         Assert.Single(_own.Searched);                       // not asked again for Beta
-        // Beta had nothing from Emby, and the own account wasn't asked: it's noted as nothing found by the source that answered.
+        // Beta had nothing from Emby, but the own account wasn't asked: so it isn't put on Not found, and waits for the next run.
         Assert.Equal(2, _emby.Searched.Count);
+        Assert.False(_state.Failures.ContainsKey(Video("Beta").Path));
+    }
+
+    [Fact]
+    public async Task A_source_out_of_downloads_is_still_searched_and_a_video_it_has_one_for_waits()
+    {
+        var alpha = Video("Alpha");
+        var beta = Video("Beta");
+        _own.Offer(alpha.Path, "1", "Alpha.2020.1080p.BluRay.x264-GRP", srt: _good);
+        var (finder, _) = await Run(new[] { alpha, beta }, own: 0);
+
+        Assert.Equal(2, _own.Searched.Count);              // asked although its downloads are used up
+        Assert.Empty(_own.Downloads);
+        Assert.False(_state.Failures.ContainsKey(alpha.Path));   // the own account has one: waits for its downloads
+        Assert.True(_state.Failures.ContainsKey(beta.Path));     // nobody has one: Not found, as before
+        Assert.Equal(1, finder.Totals.NothingFound);
+        Assert.Contains(_log.Lines, l => l.Contains("has no downloads left") && l.Contains("Alpha"));
+    }
+
+    [Fact]
+    public async Task Unusable_files_dont_count_as_the_source_failing()
+    {
+        var video = Video("Alpha");
+        for (var i = 1; i <= 4; i++) _own.Offer(video.Path, i.ToString(), $"Alpha.2020.Release{i}", srt: _good);
+        _own.DownloadFailsFor = id => id == "4" ? null : new UnusableDownloadException("the download is a RAR archive, which isn't supported");
+        var (finder, budgets) = await Run(new[] { video }, ownOnly: true, settings: new FinderSettings { DownloadsPerVideo = 5 });
+
+        Assert.Null(budgets[0].Finished);                  // three RARs in a row aren't the source failing
+        Assert.Equal(1, finder.Totals.Kept + finder.Totals.Shifted);
+        Assert.Equal(3, _record.All().Count(e => e.Result == DownloadResults.Failed && !e.Counted));
     }
 
     [Fact]
