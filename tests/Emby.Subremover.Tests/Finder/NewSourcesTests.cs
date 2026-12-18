@@ -360,8 +360,8 @@ public class SubSourceSourceTests
 public class SourceOrderTests
 {
     [Theory]
-    [InlineData("", "own,subdl,subsource,emby")]
-    [InlineData("emby,own", "emby,own,subdl,subsource")]
+    [InlineData("", "subsource,subdl,own,emby")]
+    [InlineData("emby,own", "emby,own,subsource,subdl")]
     [InlineData("SubSource, subdl ,nonsense,subdl", "subsource,subdl,own,emby")]
     public void The_saved_order_is_made_whole(string saved, string expected) =>
         Assert.Equal(expected, string.Join(",", Accounts.Order(saved)));
@@ -371,9 +371,13 @@ public class SourceOrderTests
     {
         var options = new FinderPluginOptions();
         Assert.Null(SettingsLayout.Apply(options, new Dictionary<string, string> { ["SourceOrder"] = "subdl,emby,bogus" }));
-        Assert.Equal("subdl,emby,own,subsource", options.SourceOrder);
+        Assert.Equal("subdl,emby,subsource,own", options.SourceOrder);
         Assert.Equal("order", SettingsLayout.Describe("SourceOrder").Kind);
         Assert.Equal(4, SettingsLayout.Describe("SourceOrder").Options.Count);
+        // Each number box says what a new install starts with (the provider's own limit where it has one).
+        Assert.Equal((20, 50, 300, 1700), (SettingsLayout.Describe("OwnDailyLimit").Default, SettingsLayout.Describe("SubDlDailyLimit").Default,
+            SettingsLayout.Describe("SubSourceDailyLimit").Default, SettingsLayout.Describe("SubSourceRequestsPerHour").Default));
+        Assert.Null(SettingsLayout.Describe("UseSubDl").Default);
     }
 
     [Fact]

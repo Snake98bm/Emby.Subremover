@@ -177,7 +177,11 @@ namespace Emby.Subremover.Finder
 
             var source = p.GetCustomAttribute<SelectItemsSourceAttribute>()?.SourcePropertyName;
             if (p.PropertyType == typeof(bool)) dto.Kind = "bool";
-            else if (p.PropertyType == typeof(int)) dto.Kind = "int";
+            else if (p.PropertyType == typeof(int))
+            {
+                dto.Kind = "int";
+                dto.Default = (int)p.GetValue(new FinderPluginOptions());
+            }
             else if (p.PropertyType.IsEnum)
             {
                 dto.Kind = "select";
@@ -325,6 +329,9 @@ namespace Emby.Subremover.Finder
         public string Kind { get; set; }
         public int? Min { get; set; }
         public int? Max { get; set; }
+
+        /// <summary>A number setting's value on a new install, shown to the right of its box.</summary>
+        public int? Default { get; set; }
         public string Source { get; set; }
         public List<FinderOptionDto> Options { get; set; }
         public FinderConditionDto VisibleIf { get; set; }
