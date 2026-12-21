@@ -648,7 +648,7 @@ namespace Emby.Subremover
                     var result = _runner.RunFfprobe(RemuxVerifier.PacketsFromArgs(path, newEndSeconds), limit.Token).GetAwaiter().GetResult();
                     if (!result.Success) return null;
                     var ends = RemuxVerifier.MediaEndsBy(result.StdOut, result.StdErr, media, newEndSeconds);
-                    if (ends == true) _log.Info("SubRemover: {0}: the file is shorter only because a removed subtitle ran past the end of the picture and sound", path);
+                    if (ends == true) _log.Info("SubRemover: {0}: the new file is shorter, but the original's picture and sound end there too (a removed subtitle ran on past them, or the file's header gives more than it holds), so nothing is lost", path);
                     return ends;
                 }
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return null; }
@@ -764,7 +764,9 @@ namespace Emby.Subremover
                 if (problem != null)
                 {
                     _log.Error("SubRemover: new file for {0} failed verification ({1}). Original left unchanged.", path, problem);
-                    NoteProblem(path, $"the rewritten file failed verification ({problem}); the original was left unchanged");
+                    NoteProblem(path, problem.StartsWith(RemuxVerifier.DamagedReasonStart, StringComparison.Ordinal)
+                        ? $"the video {problem}. It was left unchanged, and runs skip it until the file is replaced"
+                        : $"the rewritten file failed verification ({problem}); the original was left unchanged");
                     TryDelete(temp);
                     return false;
                 }

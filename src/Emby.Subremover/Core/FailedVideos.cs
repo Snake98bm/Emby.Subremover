@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Emby.Subremover.Core
 {
@@ -53,13 +54,33 @@ namespace Emby.Subremover.Core
         public static bool LooksLikeWholeRunProblem(int failed, int looked) =>
             failed >= WholeRunFailureMinimum && failed * 2 >= looked;
 
-        /// <summary>Whether a run should leave this video alone: it failed <paramref name="maxAttempts"/> runs in a row and the file hasn't changed since.</summary>
+        /// <summary>
+        /// Whether a run should leave this video alone: it failed <paramref name="maxAttempts"/> runs in a row, or once
+        /// because the file looks damaged, and the file hasn't changed since. A new copy is tried again.
+        /// </summary>
         public static bool ShouldSkip(SubremoverState state, string path, FileStamp now, int maxAttempts)
         {
-            if (maxAttempts <= 0 || state.Failures == null) return false;
-            return state.Failures.TryGetValue(path, out var record)
-                   && record.Count >= maxAttempts
-                   && (record.Stamp == null || now == null || record.Stamp.Matches(now));
+            if (state.Failures == null || !state.Failures.TryGetValue(path, out var record)) return false;
+            if (record.Stamp != null && now != null && !record.Stamp.Matches(now)) return false;
+            return LooksDamaged(record.LastReason()) || (maxAttempts > 0 && record.Count >= maxAttempts);
+        }
+
+        private static readonly Regex OldDurationChange = new Regex(@"duration changed \((\d+(?:\.\d+)?)s -> (\d+(?:\.\d+)?)s\)", RegexOptions.CultureInvariant);
+
+        /// <summary>
+        /// Whether this failure says the video itself is damaged: its picture and sound stop well before the end its file
+        /// gives. Also read from reasons written before 1.4.2-beta.4 ("duration changed (6499.5s -> 3480.2s)"), so
+        /// such videos move to the Damaged files list without another run.
+        /// </summary>
+        public static bool LooksDamaged(string reason)
+        {
+            if (string.IsNullOrEmpty(reason)) return false;
+            if (reason.IndexOf(RemuxVerifier.DamagedReasonStart, StringComparison.Ordinal) >= 0) return true;
+            var m = OldDurationChange.Match(reason);
+            return m.Success
+                   && double.TryParse(m.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var before)
+                   && double.TryParse(m.Groups[2].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var after)
+                   && before - after > RemuxVerifier.DamagedGapSeconds;
         }
 
         /// <returns>The record after this failure.</returns>

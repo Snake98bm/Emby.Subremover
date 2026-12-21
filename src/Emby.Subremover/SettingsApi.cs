@@ -271,6 +271,9 @@ namespace Emby.Subremover
         public string Folder { get; set; }
         public int Count { get; set; }
         public bool Skipped { get; set; }
+
+        /// <summary>The video itself looks damaged (cut short or blank at the end): listed under Damaged files, never retried by runs.</summary>
+        public bool Damaged { get; set; }
         public string FirstFailed { get; set; }
         public string LastFailed { get; set; }
         public string LastReason { get; set; }
@@ -654,7 +657,8 @@ namespace Emby.Subremover
                     File = Path.GetFileName(kv.Key),
                     Folder = Path.GetDirectoryName(kv.Key),
                     Count = kv.Value.Count,
-                    Skipped = max > 0 && kv.Value.Count >= max,
+                    Damaged = FailedVideos.LooksDamaged(kv.Value.LastReason()),
+                    Skipped = FailedVideos.LooksDamaged(kv.Value.LastReason()) || (max > 0 && kv.Value.Count >= max),
                     FirstFailed = When(kv.Value.FirstUtc),
                     LastFailed = When(kv.Value.LastUtc),
                     LastReason = FailedVideos.Shorten(kv.Value.LastReason()),
