@@ -71,7 +71,7 @@ namespace Emby.Subremover.ScheduledTasks
                 var version = typeof(Plugin).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
                 log.Summary("SubRemover {0}: {1} ads in subtitle files. Details: {2}", version,
                     countOnly ? "finding (nothing is changed)" : "removing", log.FileName);
-                if (!TaskGate.TryEnter())
+                if (!TaskGate.TryEnter("the subtitle ads task"))
                 {
                     LastResult = "Didn't run: another SubRemover task is going. Try again when it has finished.";
                     log.Summary("SubRemover: {0}", LastResult);

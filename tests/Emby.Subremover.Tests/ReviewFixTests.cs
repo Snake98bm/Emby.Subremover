@@ -169,6 +169,50 @@ public sealed class ReviewFixTests : IDisposable
         TaskGate.Exit();
     }
 
+    [Fact]
+    public async Task Scheduled_run_waits_for_the_task_holding_the_gate_then_runs()
+    {
+        Assert.True(TaskGate.TryEnter("the subtitle ads task"));
+        Assert.Equal("the subtitle ads task", TaskGate.Holder);
+        var log = new SubToolsFinder.Tests.ListLogger();
+        var waiting = Emby.Subremover.ScheduledTasks.RemoveSubtitlesTask.WaitForGate(log, CancellationToken.None, null);
+        await Task.Delay(100);
+        Assert.False(waiting.IsCompleted);
+        Assert.Equal("Waiting for the subtitle ads task to finish", Emby.Subremover.ScheduledTasks.RemoveSubtitlesTask.Step);
+        TaskGate.Exit();
+        Assert.True(await waiting.WaitAsync(TimeSpan.FromSeconds(5)));
+        try
+        {
+            Assert.Equal("the SubTools run", TaskGate.Holder);
+            Assert.Null(Emby.Subremover.ScheduledTasks.RemoveSubtitlesTask.Step);
+            Assert.Contains(log.Lines, l => l.Contains("waiting for the subtitle ads task"));
+            Assert.Contains(log.Lines, l => l.Contains("starting now"));
+        }
+        finally
+        {
+            TaskGate.Exit();
+        }
+        Assert.Null(TaskGate.Holder);
+    }
+
+    [Fact]
+    public async Task Gate_wait_gives_up_after_its_limit_and_stops_when_cancelled()
+    {
+        Assert.True(TaskGate.TryEnter());
+        try
+        {
+            Assert.False(await TaskGate.WaitAsync(TimeSpan.FromMilliseconds(50), CancellationToken.None));
+            using var cts = new CancellationTokenSource(50);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => TaskGate.WaitAsync(TimeSpan.FromHours(1), cts.Token));
+            Assert.True(TaskGate.IsBusy);
+        }
+        finally
+        {
+            TaskGate.Exit();
+        }
+        Assert.False(TaskGate.IsBusy);
+    }
+
     // ---- 4. restored videos stay restored
 
     [Fact]

@@ -110,9 +110,16 @@ namespace Emby.Subremover.ScheduledTasks
 
             using (var runLog = new RunLog(_logDirectory, "subremover", _embyLog))
             {
-                if (!TaskGate.TryEnter())
+                // A full run (the 3 AM one) waits its turn behind another SubTools task, such as the ad task still going
+                // from 2 AM, instead of skipping the whole day. Runs for new videos still hand their list back at once.
+                var entered = TaskGate.TryEnter("the SubTools run");
+                if (!entered && newVideos == null)
+                    entered = await WaitForGate(runLog, cancellationToken, progress).ConfigureAwait(false);
+                if (!entered)
                 {
-                    const string busy = TaskGate.BusyMessage;
+                    var busy = newVideos == null
+                        ? $"another SubTools task was still running after {TaskGate.RunWaitsAtMost.TotalHours:0} hours of waiting, so this run was skipped"
+                        : TaskGate.BusyMessage;
                     // Hand the new videos back to the watcher, which starts another run for them once the gate is free.
                     // Not left in Plugin.NewVideos: the next scheduled full run would take them and check only those.
                     if (newVideos != null) NewVideoWatcher.Requeue(newVideos);
@@ -135,6 +142,29 @@ namespace Emby.Subremover.ScheduledTasks
                     TaskGate.Exit();
                 }
             }
+        }
+
+        /// <summary>
+        /// Waits, with the run shown as waiting, until the task holding the gate ends. True once this run holds the gate.
+        /// </summary>
+        internal static async Task<bool> WaitForGate(ILogger runLog, CancellationToken cancellationToken, IProgress<double> progress)
+        {
+            var holder = TaskGate.Holder ?? "another SubTools task";
+            var started = DateTime.UtcNow;
+            runLog.Info("SubRemover: waiting for {0} to finish (at most {1:0} hours) before this run starts", holder, TaskGate.RunWaitsAtMost.TotalHours);
+            Step = "Waiting for " + holder + " to finish";
+            progress?.Report(0);
+            try
+            {
+                if (!await TaskGate.WaitAsync(TaskGate.RunWaitsAtMost, cancellationToken, "the SubTools run").ConfigureAwait(false))
+                    return false;
+            }
+            finally
+            {
+                Step = null;
+            }
+            runLog.Info("SubRemover: waited {0:0} minutes for {1}; starting now", (DateTime.UtcNow - started).TotalMinutes, holder);
+            return true;
         }
 
         private async Task Run(RunLog runLog, ISet<string> newVideos, bool retry, CancellationToken cancellationToken, IProgress<double> progress)
