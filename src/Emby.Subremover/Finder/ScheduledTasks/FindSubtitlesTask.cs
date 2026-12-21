@@ -350,7 +350,12 @@ namespace Emby.Subremover.Finder.ScheduledTasks
             var speech = new SpeechReader(FfmpegRunner.FromEmby(_ffmpeg));
             var finder = new SubtitleFinder(sources, record, state, settings, log, log.FileName)
             {
-                ReadSpeech = (video, token) => speech.Read(video.Path, token),
+                // In a side-by-side SubTools run, reading a video's audio waits for that video and a heavy NAS slot.
+                ReadSpeech = async (video, token) =>
+                {
+                    using (await Emby.Subremover.Core.RunSlots.EnterCurrent(video.Path, true, token).ConfigureAwait(false))
+                        return await speech.Read(video.Path, token).ConfigureAwait(false);
+                },
                 FailureLog = FailureLogFile(),
                 SuccessLog = new EventLog(_logDirectory, EventLog.SuccessesName),
                 SaveState = () => store.Save(state),

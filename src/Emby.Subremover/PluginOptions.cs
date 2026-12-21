@@ -356,6 +356,16 @@ namespace Emby.Subremover
         [MaxValue(8)]
         public int VideosAtOnce { get; set; } = 4;
 
+        [DisplayName("Run steps side by side")]
+        [Description("Find subtitles, video rewrites (steps 2-3) and subtitle files (steps 4-5) each get their own queue and run at the same time, so a slow step doesn't hold up the others. Off: one step after the other.")]
+        public bool RunStepsSideBySide { get; set; } = true;
+
+        [DisplayName("Heavy NAS jobs at once")]
+        [Description("1–8. With steps side by side: how many video rewrites, OCR jobs and audio reads (timing) may run at once across all queues.")]
+        [MinValue(1)]
+        [MaxValue(8)]
+        public int HeavyNasJobsAtOnce { get; set; } = 2;
+
         [DisplayName("Continue an interrupted run where it stopped")]
         [Description("A run that was stopped, or cut off by an Emby restart or an update, carries on at the step and video where it stopped: every step saves as it goes. Find subtitles (step 1) is only done again when the run is continued the next day.")]
         public bool ResumeInterruptedRuns { get; set; } = true;

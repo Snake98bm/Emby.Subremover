@@ -91,6 +91,18 @@ namespace Emby.Subremover
                 "side, which makes Test mode runs several times faster. Changing a video (rewriting it, OCR) still happens one at a " +
                 "time: it's limited by the speed of your disk or network share, and OCR already uses two CPU cores. Everything " +
                 "SubRemover starts runs at below-normal priority, so playback comes first. Use 1 to check one video at a time."),
+            (SettingsTabId.Run, "Run steps side by side",
+                "A run has three queues that work at the same time: Find subtitles (step 1), video rewrites (steps 2 and 3: " +
+                "remove tracks, OCR) and subtitle files (steps 4 and 5: ads, then timing). A video goes to the subtitle files queue " +
+                "as soon as its rewrite is done, so timing never reads a video that is being rewritten, and a slow timing read " +
+                "(it can take half an hour for a long movie) holds up only that queue. OCR as the last resort: a video Find " +
+                "subtitles hasn't reached yet waits, and gets its OCR in the same run once Find subtitles is through. The status " +
+                "line shows every queue. Off: the steps go one after the other, as before 1.5."),
+            (SettingsTabId.Run, "Heavy NAS jobs at once",
+                "With steps side by side: how many of the jobs that read or write whole videos may run at the same time, across " +
+                "all queues: rewriting a video, OCR, and reading a video's audio to check subtitle timing (also Find subtitles' " +
+                "timing check of a download). Downloads and the other small jobs don't count. Two keeps a network share from " +
+                "being swamped; raise it on a fast disk. No two queues ever work on the same video at once."),
             (SettingsTabId.Run, "Show in the server sidebar menu",
                 "Lists SubRemover in the Server section of the sidebar, next to Dashboard and Libraries. It's always under Plugins too. After changing it, click Save " +
                 "and then hold Ctrl and press F5 (on a Mac: Cmd+Shift+R). That reloads the Emby page fully; a plain F5 can " +

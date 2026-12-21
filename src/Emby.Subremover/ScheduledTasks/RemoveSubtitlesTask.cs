@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -203,14 +204,47 @@ namespace Emby.Subremover.ScheduledTasks
                     checkpoint = new RunCheckpoint { Key = key, DryRun = options.VideoStepsTestOnly, StartedUtc = DateTime.UtcNow, LogFile = runLog.FileName };
             }
 
+            // "Run steps side by side": Find subtitles, video rewrites (steps 2-3) and subtitle files (steps 4-5) each have
+            // their own queue. They share one lock per video and "Heavy NAS jobs at once" (RunSlots).
+            var sideBySide = options.RunStepsSideBySide;
+            var lanes = sideBySide ? new RunLanes() : null;
+            void ShowLanes() { if (lanes != null) Step = lanes.Describe(); }
+            if (sideBySide)
+            {
+                RunSlots.Current = new RunSlots(options.HeavyNasJobsAtOnce);
+                _log.Info($"SubRemover: steps side by side: Find subtitles, video rewrites and subtitle files each have their own queue; at most {RunSlots.Current.HeavyJobsAtOnce} heavy NAS job(s) at once");
+            }
+            // Stops the queues that run beside this one when the run ends early (stopped or failed).
+            var lanesStop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            Task<string> findTask = null;
+            BlockingCollection<string> filesFeed = null;
+            Task filesTask = null;
+            try
+            {
             // The first step: find subtitles, before anything is removed or read by OCR. Not for a retry from the Errors
-            // tab, which is about rewriting those videos.
+            // tab, which is about rewriting those videos. Side by side, it runs beside the other steps.
             string found = null;
             if (options.RunFindSubtitles && !retry)
             {
                 if (continuing && checkpoint.SkipsFind(DateTime.UtcNow))
                 {
                     _log.Info($"SubRemover: step 1, Find subtitles, finished in the run interrupted at {checkpoint.StartedUtc.ToLocalTime():d MMM HH:mm}; not done again");
+                }
+                else if (sideBySide)
+                {
+                    lanes.Find = "Find subtitles";
+                    ShowLanes();
+                    var findProgress = new LaneProgress(p => { lanes.Find = $"Find subtitles {p:0}%"; ShowLanes(); });
+                    var findToken = lanesStop.Token;
+                    findTask = Task.Run(async () =>
+                    {
+                        var text = await FindSubtitlesFirst(options, newVideos, findToken, findProgress, ownStatus: false).ConfigureAwait(false);
+                        // Saved with the run's next checkpoint: a restart after this doesn't find again the same day.
+                        if (checkpoint != null) checkpoint.FindDone = true;
+                        lanes.Find = "Find subtitles done";
+                        ShowLanes();
+                        return text;
+                    });
                 }
                 else
                 {
@@ -227,6 +261,7 @@ namespace Emby.Subremover.ScheduledTasks
             var problem = Validate(options);
             if (problem != null)
             {
+                if (findTask != null) found = await findTask.ConfigureAwait(false);
                 _log.Error("SubRemover: {0}. Fix it under Plugins → SubTools.", problem);
                 var failedState = _store.Load();
                 failedState.LastRun = new RunSummary
@@ -284,6 +319,7 @@ namespace Emby.Subremover.ScheduledTasks
             var items = FindVideos(options, newVideos);
             // Every video, before an interrupted run's checked ones are left out below.
             var allPaths = items.Select(i => i.Path).ToList();
+            var itemByPath = items.GroupBy(i => i.Path, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
             if (newVideos != null)
             {
                 _log.Info(retry
@@ -394,6 +430,39 @@ namespace Emby.Subremover.ScheduledTasks
                 lastSaved = DateTime.UtcNow;
             }
 
+            // Side by side: steps 4 and 5 get each video as soon as steps 2 and 3 are through with it. A video whose OCR waits
+            // for Find subtitles is held back until its OCR had its chance (below), so it is never rewritten while timed.
+            var heldForOcr = new List<string>();
+            if (sideBySide && (options.RemoveSubtitleAds || options.FixSubtitleTiming))
+            {
+                filesFeed = new BlockingCollection<string>();
+                lanes.FilesOn = true;
+                // Videos an interrupted run had already checked: their subtitle files come first.
+                if (continuing)
+                    foreach (var done in checkpoint.Checked.ToList())
+                    {
+                        filesFeed.Add(done);
+                        lanes.FileQueued();
+                    }
+                var feed = filesFeed;
+                var filesToken = lanesStop.Token;
+                filesTask = Task.Run(() => SubtitleFilesQueue(options, state, feed, lanes, filesToken));
+            }
+            void ToFiles(string path)
+            {
+                if (filesFeed == null) return;
+                bool waits;
+                lock (state) waits = findTask != null && state.OcrWaiting.ContainsKey(path);
+                if (waits)
+                {
+                    heldForOcr.Add(path);
+                    return;
+                }
+                filesFeed.Add(path);
+                lanes.FileQueued();
+                ShowLanes();
+            }
+
             // Several videos are checked at once (low priority, "Videos to check at once"); changes happen one at a time,
             // in order, here.
             var atOnce = Math.Max(1, Math.Min(8, options.VideosAtOnce));
@@ -427,7 +496,9 @@ namespace Emby.Subremover.ScheduledTasks
                         {
                             var video = await check.ConfigureAwait(false);
                             CheckAhead();
-                            outcome = await processor.Change(video, options, history, _store, cancellationToken).ConfigureAwait(false);
+                            // Side by side: no other queue works on this video meanwhile, and a rewrite or OCR takes a heavy slot.
+                            using (await RunSlots.EnterCurrent(item.Path, video.Outcome == null, cancellationToken).ConfigureAwait(false))
+                                outcome = await processor.Change(video, options, history, _store, cancellationToken).ConfigureAwait(false);
                         }
                         catch (OperationCanceledException)
                         {
@@ -447,6 +518,12 @@ namespace Emby.Subremover.ScheduledTasks
                         counts[outcome]++;
                         checkedVideos.Add(item.Path);
                         checkpoint?.Checked.Add(item.Path);
+                        ToFiles(item.Path);
+                        if (lanes != null)
+                        {
+                            lanes.Videos = $"Rewrites {checkedBefore + position}/{total}";
+                            ShowLanes();
+                        }
                         if (DateTime.UtcNow - lastSaved > TimeSpan.FromSeconds(30)) SaveCheckpoint();
 
                         if (outcome == Outcome.Changed || outcome == Outcome.WouldChange) changes++;
@@ -503,10 +580,46 @@ namespace Emby.Subremover.ScheduledTasks
 
             // Steps 4 and 5 go through every video this run checked, also those checked before it was interrupted. Both skip
             // the files they already did (they save as they go), so a continued run carries on where they stopped.
-            var subtitleVideos = checkpoint != null ? checkpoint.Checked.ToList() : checkedVideos;
-            if (options.RemoveSubtitleAds || options.FixSubtitleTiming) Step = "cleaning up subtitle files";
-            if (options.RemoveSubtitleAds) RemoveSubtitleAds(options, state, subtitleVideos, cancellationToken);
-            if (options.FixSubtitleTiming) await FixSubtitleTiming(options, state, subtitleVideos, cancellationToken).ConfigureAwait(false);
+            if (sideBySide)
+            {
+                if (findTask != null)
+                {
+                    lanes.Videos = "Rewrites done, waiting for Find subtitles";
+                    ShowLanes();
+                    found = await findTask.ConfigureAwait(false);
+                    findTask = null;
+                    // OCR as the last resort, now that Find subtitles is through: the videos it held get their chance.
+                    if (processor.FindFirst != null)
+                    {
+                        lanes.Videos = "OCR after Find subtitles";
+                        ShowLanes();
+                        await OcrAfterFind(processor, options, history, state, checkedVideos, itemByPath, NoteOutcome,
+                            limit > 0 ? Math.Max(0, limit - changes) : int.MaxValue, cancellationToken).ConfigureAwait(false);
+                        CountFailures();
+                    }
+                }
+                lanes.Videos = "Rewrites done";
+                ShowLanes();
+                if (filesFeed != null)
+                {
+                    foreach (var held in heldForOcr)
+                    {
+                        filesFeed.Add(held);
+                        lanes.FileQueued();
+                    }
+                    filesFeed.CompleteAdding();
+                    ShowLanes();
+                    await filesTask.ConfigureAwait(false);
+                    filesTask = null;
+                }
+            }
+            else
+            {
+                var subtitleVideos = checkpoint != null ? checkpoint.Checked.ToList() : checkedVideos;
+                if (options.RemoveSubtitleAds || options.FixSubtitleTiming) Step = "cleaning up subtitle files";
+                if (options.RemoveSubtitleAds) RemoveSubtitleAds(options, state, subtitleVideos, cancellationToken);
+                if (options.FixSubtitleTiming) await FixSubtitleTiming(options, state, subtitleVideos, cancellationToken).ConfigureAwait(false);
+            }
 
             // The whole run is done: nothing to continue.
             if (checkpoint != null) _checkpoints.Delete();
@@ -541,6 +654,20 @@ namespace Emby.Subremover.ScheduledTasks
                 var (title, text) = ErrorNotice.Build(failedForNotice, wholeRunProblem, counts[Outcome.NoSpace], runLog.FileName);
                 ErrorNotice.Send(_notifications, _log, title, text);
             }
+            }
+            finally
+            {
+                // Stopped or failed part-way: the queues beside this one stop too, and the run waits until they have.
+                lanesStop.Cancel();
+                filesFeed?.CompleteAdding();
+                foreach (var lane in new Task[] { findTask, filesTask })
+                {
+                    if (lane == null) continue;
+                    try { await lane.ConfigureAwait(false); } catch (Exception) { }
+                }
+                lanesStop.Dispose();
+                RunSlots.Current = null;
+            }
         }
 
         /// <summary>
@@ -565,11 +692,12 @@ namespace Emby.Subremover.ScheduledTasks
         /// The run's first step. Its details go to Find subtitles' own log; this run's log gets the outcome.
         /// </summary>
         /// <returns>What it did, for the status line; null when it didn't run.</returns>
-        private async Task<string> FindSubtitlesFirst(PluginOptions options, ISet<string> newVideos, CancellationToken ct, IProgress<double> progress)
+        private async Task<string> FindSubtitlesFirst(PluginOptions options, ISet<string> newVideos, CancellationToken ct, IProgress<double> progress,
+            bool ownStatus = true)
         {
             var finder = Finder.FinderModule.Instance;
             if (finder == null) return null;
-            Step = "finding subtitles";
+            if (ownStatus) Step = "finding subtitles";
             try
             {
                 // Step 1 goes by its own Test mode (Run tab), whatever the other Test modes say.
@@ -596,7 +724,114 @@ namespace Emby.Subremover.ScheduledTasks
             }
             finally
             {
-                Step = null;
+                if (ownStatus) Step = null;
+            }
+        }
+
+        /// <summary>A progress report that goes to a delegate straight away (Progress&lt;T&gt; would post it to a context).</summary>
+        private sealed class LaneProgress : IProgress<double>
+        {
+            private readonly Action<double> _report;
+            public LaneProgress(Action<double> report) => _report = report;
+            public void Report(double value) => _report(value);
+        }
+
+        /// <summary>
+        /// Side by side, after Find subtitles is through: the videos whose OCR waited for it (OCR is the last resort) are
+        /// checked again with what it found, so those it gave up on get their OCR in this run, not the next.
+        /// </summary>
+        private async Task OcrAfterFind(MediaProcessor processor, PluginOptions options, SubremoverState history, SubremoverState state,
+            IList<string> checkedVideos, IDictionary<string, BaseItem> itemByPath, Action<string, Outcome, string> noteOutcome, int changesLeft,
+            CancellationToken ct)
+        {
+            List<string> waiting;
+            lock (state) waiting = checkedVideos.Where(p => state.OcrWaiting.ContainsKey(p)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (waiting.Count == 0) return;
+            processor.FindFirst = Finder.FindFirst.Build(Finder.FinderModule.Instance, _libraryManager, options.RunFindSubtitles, _log);
+            var done = 0;
+            foreach (var path in waiting)
+            {
+                ct.ThrowIfCancellationRequested();
+                // "Videos to change per run" counts these too; the rest get their OCR in the next run.
+                if (done >= changesLeft) break;
+                if (!itemByPath.TryGetValue(path, out var item)) continue;
+                Outcome outcome;
+                string unexpected = null;
+                try
+                {
+                    using (await RunSlots.EnterCurrent(path, true, ct).ConfigureAwait(false))
+                    {
+                        var video = await processor.Check(item, options, history, _store, ct).ConfigureAwait(false);
+                        outcome = await processor.Change(video, options, history, _store, ct).ConfigureAwait(false);
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    _log.ErrorException("SubRemover: unexpected error on {0}", ex, path);
+                    outcome = Outcome.Failed;
+                    unexpected = "unexpected error: " + ex.Message;
+                }
+                noteOutcome(path, outcome, processor.TakeProblem(path) ?? unexpected);
+                if (outcome == Outcome.Changed || outcome == Outcome.WouldChange) done++;
+            }
+            _log.Info($"SubRemover: OCR after Find subtitles: {waiting.Count} video(s) had waited for it; {done} changed now");
+        }
+
+        /// <summary>
+        /// Side by side, steps 4 and 5 as their own queue: each video as steps 2 and 3 hand it on, ads first, then timing
+        /// (a video's ads are cleaned before its timing is measured, while the next video's ads are already being done).
+        /// </summary>
+        private async Task SubtitleFilesQueue(PluginOptions options, SubremoverState state, BlockingCollection<string> feed, RunLanes lanes, CancellationToken ct)
+        {
+            IEnumerable<string> Counted(IEnumerable<string> videos)
+            {
+                foreach (var video in videos)
+                {
+                    yield return video;
+                    lanes.FileDone();
+                    Step = lanes.Describe();
+                }
+            }
+
+            var videosIn = feed.GetConsumingEnumerable();
+            if (options.RemoveSubtitleAds && options.FixSubtitleTiming)
+            {
+                var toTiming = new BlockingCollection<string>();
+                var ads = Task.Run(() =>
+                {
+                    try { RemoveSubtitleAds(options, state, PassOn(videosIn, toTiming), ct); }
+                    finally { toTiming.CompleteAdding(); }
+                });
+                try
+                {
+                    await FixSubtitleTiming(options, state, Counted(toTiming.GetConsumingEnumerable()), ct).ConfigureAwait(false);
+                }
+                finally
+                {
+                    try { await ads.ConfigureAwait(false); } catch (OperationCanceledException) { }
+                }
+            }
+            else if (options.RemoveSubtitleAds)
+            {
+                RemoveSubtitleAds(options, state, Counted(videosIn), ct);
+            }
+            else if (options.FixSubtitleTiming)
+            {
+                await FixSubtitleTiming(options, state, Counted(videosIn), ct).ConfigureAwait(false);
+            }
+        }
+
+        /// <summary>Hands each video on to <paramref name="next"/> once the one taking it from here asks for the one after.</summary>
+        internal static IEnumerable<string> PassOn(IEnumerable<string> videos, BlockingCollection<string> next)
+        {
+            foreach (var video in videos)
+            {
+                yield return video;
+                if (!next.IsAddingCompleted) next.Add(video);
             }
         }
 
@@ -717,10 +952,14 @@ namespace Emby.Subremover.ScheduledTasks
                     List<string> srts;
                     try { srts = SubtitleAdFiles.FilesFor(video); }
                     catch (Exception ex) { _log.Debug($"SubRemover: couldn't list the subtitle files of {video}: {ex.Message}"); continue; }
-                    foreach (var srt in srts.Where(s => files.NeedsCheck(s, state)))
+                    // Side by side: no other queue works on this video while its files are cleaned.
+                    using (RunSlots.EnterCurrent(video, false, ct).GetAwaiter().GetResult())
                     {
-                        looked++;
-                        files.Clean(srt, video, state);
+                        foreach (var srt in srts.Where(s => files.NeedsCheck(s, state)))
+                        {
+                            looked++;
+                            files.Clean(srt, video, state);
+                        }
                     }
                     // Saved as it goes: a run cut off by a restart carries on with the files not done yet.
                     if (!testOnly && DateTime.UtcNow - lastSaved > SaveEvery)
@@ -734,8 +973,9 @@ namespace Emby.Subremover.ScheduledTasks
             }
             finally
             {
-                // Also when stopped: the files already changed must be on the restore list.
-                if (!testOnly) _store.Save(state);
+                // Also when stopped: the files already changed must be on the restore list. Locked: side by side, the
+                // other queues change the state meanwhile.
+                if (!testOnly) lock (state) _store.Save(state);
             }
         }
 
@@ -790,7 +1030,9 @@ namespace Emby.Subremover.ScheduledTasks
                         {
                             try
                             {
-                                await files.Check(video, state, true, ct).ConfigureAwait(false);
+                                // Side by side: this video only, and one of the heavy NAS slots for reading its audio.
+                                using (await RunSlots.EnterCurrent(video, true, ct).ConfigureAwait(false))
+                                    await files.Check(video, state, true, ct).ConfigureAwait(false);
                             }
                             catch (OperationCanceledException)
                             {
