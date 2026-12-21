@@ -1292,17 +1292,32 @@ define([], function () {
             var list = el('srErrorsList');
             var status = el('srErrorsStatus');
             list.innerHTML = '';
-            var items = r.Items || [];
+            var all = r.Items || [];
+            // Damaged videos get their own list: no run can fix them, only a new copy of the file.
+            var damaged = all.filter(function (x) { return x.Damaged; });
+            var items = all.filter(function (x) { return !x.Damaged; });
             var skipped = items.filter(function (x) { return x.Skipped; }).length;
-            if (!items.length) {
+            if (!all.length) {
                 showStatus(status, { Caption: 'Errors', Text: 'No video has failed since it last worked.', State: 'Succeeded' });
                 return;
             }
-            showStatus(status, { Caption: 'Errors', State: skipped ? 'Warning' : 'None', Text:
-                items.length + (items.length === 1 ? ' video has' : ' videos have') + ' failed recently' +
+            var parts = [];
+            if (items.length) parts.push(items.length + (items.length === 1 ? ' video has' : ' videos have') + ' failed recently' +
                 (r.MaxAttempts > 0 ? '; ' + skipped + ' of them ' + (skipped === 1 ? 'is' : 'are') + ' skipped by runs now (failed ' + r.MaxAttempts + ' runs in a row).'
-                    : '. Stop trying is off (0), so every run tries them again.') });
+                    : '. Stop trying is off (0), so every run tries them again.'));
+            if (damaged.length) parts.push(damaged.length + (damaged.length === 1 ? ' video looks' : ' videos look') + ' damaged and ' +
+                (damaged.length === 1 ? 'needs' : 'need') + ' a new copy (Damaged files, below).');
+            showStatus(status, { Caption: 'Errors', State: skipped || damaged.length ? 'Warning' : 'None', Text: parts.join(' ') });
+            if (items.length) list.appendChild(errorCard(r, items, false, status));
+            if (damaged.length) {
+                list.appendChild(h('h3', { text: 'Damaged files: replace these' }));
+                list.appendChild(h('div', { class: 'sr-help', text: 'Their picture and sound stop more than a minute before the end the file gives (cut short, or blank at the end). ' +
+                    'SubTools left them unchanged and runs skip them. Put a new copy in place under the same name and the next run tries it by itself.' }));
+                list.appendChild(errorCard(r, damaged, true, status));
+            }
+        }
 
+        function errorCard(r, items, damaged, status) {
             var boxes = [];
             var retryBtn = h('button', { type: 'button', class: 'sr-btn sr-primary', text: '↻ Retry now', disabled: true, onclick: function () { retry(true); } });
             var laterBtn = h('button', { type: 'button', class: 'sr-btn', text: '✕ Clear try count', title: 'Forget the failed runs of the ticked videos: the next run tries them again', disabled: true, onclick: function () { retry(false); } });
@@ -1328,7 +1343,7 @@ define([], function () {
                 });
             }
 
-            var table = h('table', { class: 'sr-table' }, [h('tr', {}, [h('th', {}, [all]), h('th', { text: 'Video' }), h('th', { text: 'Failed' }), h('th', { text: 'Last failed' })])]);
+            var table = h('table', { class: 'sr-table' }, [h('tr', {}, [h('th', {}, [all]), h('th', { text: 'Video' }), h('th', { text: damaged ? 'Found' : 'Failed' }), h('th', { text: damaged ? 'When' : 'Last failed' })])]);
             items.forEach(function (item) {
                 var box = h('input', { type: 'checkbox', onchange: update });
                 box._path = item.Path;
@@ -1349,20 +1364,25 @@ define([], function () {
                         h('div', { class: 'sr-change', text: item.LastReason || '' }),
                         attempts
                     ]),
-                    h('td', {}, [
-                        h('div', { text: item.Count + (item.Count === 1 ? ' run' : ' runs') + (r.MaxAttempts > 0 ? ' of ' + r.MaxAttempts : '') }),
-                        item.Skipped ? h('div', { class: 'sr-folder', text: 'Skipped by runs now' }) : null
-                    ]),
+                    h('td', {}, damaged
+                        ? [h('div', { text: 'Damaged' }), h('div', { class: 'sr-folder', text: 'Skipped until replaced' })]
+                        : [
+                            h('div', { text: item.Count + (item.Count === 1 ? ' run' : ' runs') + (r.MaxAttempts > 0 ? ' of ' + r.MaxAttempts : '') }),
+                            item.Skipped ? h('div', { class: 'sr-folder', text: 'Skipped by runs now' }) : null
+                        ]),
                     h('td', { text: item.LastFailed })
                 ]));
             });
             var scroller = h('div', { class: 'sr-scroll' }, [table]);
-            list.appendChild(h('div', { class: 'sr-card' }, [scroller, h('div', { class: 'sr-buttons' }, [retryBtn, laterBtn,
-                h('span', { class: 'sr-muted', text: 'Retry now runs just these (no limit per run). Clear try count forgets their failed runs, so the next run tries them again.' })])]));
+            var card = h('div', { class: 'sr-card' }, [scroller, h('div', { class: 'sr-buttons' }, [retryBtn, laterBtn,
+                h('span', { class: 'sr-muted', text: damaged
+                    ? 'Retry now tries them again anyway (for example after you fixed the file in place). Clear try count takes them off this list until a run finds them damaged again.'
+                    : 'Retry now runs just these (no limit per run). Clear try count forgets their failed runs, so the next run tries them again.' })])]);
             if (items.length > 10) {
                 scroller.style.maxHeight = '40em';
                 scroller.style.overflowY = 'auto';
             }
+            return card;
         }
 
         // ---- Updates: the status line, Check for updates now, and Install now when a newer release is out.

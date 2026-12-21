@@ -33,7 +33,7 @@ public class RemuxVerifierTests
     {
         var after = Movie(Sub(2, "eng"));
         after.format.duration = "2700";
-        Assert.Contains("duration", RemuxVerifier.Verify(Before, after, 1, 1000, 990));
+        Assert.StartsWith(RemuxVerifier.DamagedReasonStart, RemuxVerifier.Verify(Before, after, 1, 1000, 990));
         Assert.Contains("size", RemuxVerifier.Verify(Before, Movie(Sub(2, "eng")), 1, 1000, 400));
     }
 

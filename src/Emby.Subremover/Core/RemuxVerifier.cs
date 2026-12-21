@@ -8,12 +8,23 @@ namespace Emby.Subremover.Core
     {
         public const double DurationToleranceSeconds = 5;
 
+        /// <summary>
+        /// A new file shorter than this by more is taken as a damaged original (cut short, or blank for its last part):
+        /// a stream copy can only keep what is there, so trying again can't help. It goes on the Damaged files list.
+        /// </summary>
+        public const double DamagedGapSeconds = 60;
+
+        /// <summary>How the reason for a damaged file starts (the Errors tab sorts those onto the Damaged files list).</summary>
+        public const string DamagedReasonStart = "looks damaged";
+
         /// <returns>null when the new file looks correct, otherwise the reason it was rejected.</returns>
         /// <param name="mediaEndsBy">
         /// Whether the original's video and audio end where the new file ends (its length in seconds): true, false, or null
         /// when that can't be told. A subtitle track can run on past the movie (a last line after the credits), so the
-        /// container is longer than the picture and sound; once that track is removed the file is rightly shorter. Anything
-        /// but a clear true keeps "duration changed".
+        /// container is longer than the picture and sound; once that track is removed the file is rightly shorter. The same
+        /// goes for a file whose header gives a few seconds more than its picture and sound (A Knight's Tale: 30 s). Anything
+        /// but a clear true keeps "duration changed" for a gap up to <see cref="DamagedGapSeconds"/>, and "looks damaged"
+        /// beyond it.
         /// </param>
         public static string Verify(ProbeResult before, ProbeResult after, int removedSubtitles, long beforeBytes, long afterBytes,
             Func<double, bool?> mediaEndsBy = null)
@@ -38,10 +49,16 @@ namespace Emby.Subremover.Core
                 // 2-hour movie lose over a minute at the end without being noticed.
                 if (Math.Abs(d1.Value - d2.Value) > DurationToleranceSeconds)
                 {
-                    // Shorter only because a removed subtitle ran past the end: nothing of the picture or sound is missing.
-                    var subtitleTail = d2.Value < d1.Value && removedSubtitles > 0
-                                       && mediaEndsBy?.Invoke(d2.Value) == true;
-                    if (!subtitleTail) return $"duration changed ({d1:F1}s -> {d2:F1}s)";
+                    var gap = d1.Value - d2.Value;
+                    // Shorter, but the original's picture and sound end there too: nothing is missing. Up to a minute that is
+                    // a header giving a little more than the file holds; beyond it, only a removed subtitle running on past
+                    // the movie explains it.
+                    var nothingLost = gap > 0 && (gap <= DamagedGapSeconds || removedSubtitles > 0)
+                                      && mediaEndsBy?.Invoke(d2.Value) == true;
+                    if (!nothingLost)
+                        return gap > DamagedGapSeconds
+                            ? $"{DamagedReasonStart} (picture and sound stop at {d2:F1}s of {d1:F1}s; replace the file)"
+                            : $"duration changed ({d1:F1}s -> {d2:F1}s)";
                 }
             }
 

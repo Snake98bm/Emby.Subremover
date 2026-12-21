@@ -372,10 +372,13 @@ namespace Emby.Subremover.ScheduledTasks
                     foreach (var f in failuresThisRun)
                     {
                         var record = FailedVideos.Record(state, f.Path, f.Stamp, f.Reason, runLog.FileName, now);
-                        var stops = max > 0 && record.Count >= max;
+                        var damaged = FailedVideos.LooksDamaged(f.Reason);
+                        var stops = damaged || (max > 0 && record.Count >= max);
                         _failureLog.Write($"FAILED   {f.Path}: run {record.Count}" + (max > 0 ? $" of {max}" : "") + $" - {FailedVideos.Shorten(f.Reason, 2000)}" +
                                           (stops ? " - SKIPPED from now on until retried or the file changes" : "") + $". Log: {runLog.FileName}");
-                        if (stops)
+                        if (damaged)
+                            _log.Warn($"SubRemover: {f.Path} looks damaged; later runs skip it until the file is replaced (Errors tab, Damaged files).");
+                        else if (stops)
                             _log.Warn($"SubRemover: {f.Path} has failed {record.Count} runs in a row; later runs skip it until you retry it on the Errors tab or the file changes.");
                     }
                     _store.Save(state);
