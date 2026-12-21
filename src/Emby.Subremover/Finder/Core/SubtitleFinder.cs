@@ -551,7 +551,11 @@ namespace Emby.Subremover.Finder.Core
                         catch (Exception ex) { speech = (null, Why(ex)); }
                     }
 
-                    var (outcome, why) = Settle(video, candidate, language, file, speech, stamp);
+                    // In a side-by-side SubTools run, the file is written while no other queue works on this video.
+                    (Settled Outcome, string Why) settled;
+                    using (await Emby.Subremover.Core.RunSlots.EnterCurrent(video.Path, false, ct).ConfigureAwait(false))
+                        settled = Settle(video, candidate, language, file, speech, stamp);
+                    var (outcome, why) = settled;
                     if (outcome == Settled.Kept)
                     {
                         Failures.Forget(_state, video.Path);

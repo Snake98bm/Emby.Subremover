@@ -108,6 +108,8 @@ namespace Emby.Subremover
                     F(nameof(PluginOptions.ResumeAfterRestart)),
                     H("Advanced"),
                     F(nameof(PluginOptions.VideosAtOnce)),
+                    F(nameof(PluginOptions.RunStepsSideBySide)),
+                    F(nameof(PluginOptions.HeavyNasJobsAtOnce)),
                     F(nameof(PluginOptions.ShowInSidebar)),
                     F(nameof(PluginOptions.ReprocessAll))
                 }

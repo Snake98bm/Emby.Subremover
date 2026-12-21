@@ -1,0 +1,104 @@
+using System.Collections.Concurrent;
+using Emby.Subremover.Core;
+using Emby.Subremover.ScheduledTasks;
+using Xunit;
+
+namespace Emby.Subremover.Tests;
+
+/// <summary>SubTools 1.5: the run's steps as three queues side by side, sharing one lock per video and the heavy NAS slots.</summary>
+public class SideBySideTests
+{
+    [Fact]
+    public void Side_by_side_is_on_by_default_with_two_heavy_jobs()
+    {
+        var options = new PluginOptions();
+        Assert.True(options.RunStepsSideBySide);
+        Assert.Equal(2, options.HeavyNasJobsAtOnce);
+        var run = SettingsLayout.Tabs.Single(t => t.Id == SettingsTabId.Run).Entries.Select(e => e.Item2).ToList();
+        Assert.Contains(nameof(PluginOptions.RunStepsSideBySide), run);
+        Assert.Contains(nameof(PluginOptions.HeavyNasJobsAtOnce), run);
+    }
+
+    [Fact]
+    public async Task Two_queues_never_work_on_the_same_video_at_once()
+    {
+        var slots = new RunSlots(4);
+        var first = await slots.Enter("/m/a.mkv", false, CancellationToken.None);
+        var second = slots.Enter("/M/A.MKV", false, CancellationToken.None);
+        await Task.Delay(50);
+        Assert.False(second.IsCompleted);
+        // Another video goes ahead meanwhile.
+        using (await slots.Enter("/m/b.mkv", false, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5))) { }
+        first.Dispose();
+        (await second.WaitAsync(TimeSpan.FromSeconds(5))).Dispose();
+    }
+
+    [Fact]
+    public async Task Heavy_jobs_are_capped_across_queues_but_light_ones_are_not()
+    {
+        var slots = new RunSlots(2);
+        var a = await slots.Enter("/m/a.mkv", true, CancellationToken.None);
+        var b = await slots.Enter("/m/b.mkv", true, CancellationToken.None);
+        Assert.Equal(2, slots.HeavyRunning);
+        var c = slots.Enter("/m/c.mkv", true, CancellationToken.None);
+        await Task.Delay(50);
+        Assert.False(c.IsCompleted);
+        // A light job (writing a found subtitle) doesn't wait for a heavy slot.
+        using (await slots.Enter("/m/d.mkv", false, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5))) { }
+        a.Dispose();
+        var third = await c.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(2, slots.HeavyRunning);
+        third.Dispose();
+        b.Dispose();
+        Assert.Equal(0, slots.HeavyRunning);
+        // Disposing twice gives nothing back twice.
+        b.Dispose();
+        Assert.Equal(0, slots.HeavyRunning);
+    }
+
+    [Fact]
+    public async Task A_stopped_wait_for_a_heavy_slot_lets_go_of_the_video()
+    {
+        var slots = new RunSlots(1);
+        var busy = await slots.Enter("/m/a.mkv", true, CancellationToken.None);
+        using var cts = new CancellationTokenSource(50);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => slots.Enter("/m/b.mkv", true, cts.Token));
+        busy.Dispose();
+        // b's lock was given back: it can be taken again at once.
+        using (await slots.Enter("/m/b.mkv", true, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5))) { }
+    }
+
+    [Fact]
+    public async Task Outside_a_side_by_side_run_nothing_waits()
+    {
+        Assert.Null(RunSlots.Current);
+        using var a = await RunSlots.EnterCurrent("/m/a.mkv", true, CancellationToken.None);
+        using var b = await RunSlots.EnterCurrent("/m/a.mkv", true, CancellationToken.None);
+    }
+
+    [Fact]
+    public void Ads_hand_each_video_to_timing_only_once_they_are_through_with_it()
+    {
+        var next = new BlockingCollection<string>();
+        var passed = new List<int>();
+        foreach (var video in RemoveSubtitlesTask.PassOn(new[] { "a", "b", "c" }, next))
+        {
+            // While "ads" works on a video, timing hasn't got it yet.
+            Assert.DoesNotContain(video, next);
+            passed.Add(next.Count);
+        }
+        Assert.Equal(new[] { 0, 1, 2 }, passed);
+        Assert.Equal(new[] { "a", "b", "c" }, next.ToArray());
+    }
+
+    [Fact]
+    public void The_status_line_shows_every_queue()
+    {
+        var lanes = new RunLanes { Find = "Find subtitles 40%", Videos = "Rewrites 12/800", FilesOn = true };
+        lanes.FileQueued();
+        lanes.FileQueued();
+        lanes.FileDone();
+        Assert.Equal("Find subtitles 40% · Rewrites 12/800 · Subtitle files 1/2", lanes.Describe());
+        Assert.Null(new RunLanes().Describe());
+    }
+}
