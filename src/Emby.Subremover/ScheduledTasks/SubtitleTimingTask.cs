@@ -102,7 +102,7 @@ namespace Emby.Subremover.ScheduledTasks
                 var version = typeof(Plugin).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
                 log.Summary("SubRemover {0}: subtitle file timing, {1}. Details: {2}", version,
                     countOnly ? "scan run (nothing is changed)" : "fixing", log.FileName);
-                if (!TaskGate.TryEnter())
+                if (!TaskGate.TryEnter("the subtitle timing task"))
                 {
                     LastResult = "Didn't run: another SubRemover task is going. Try again when it has finished.";
                     log.Summary("SubRemover: {0}", LastResult);

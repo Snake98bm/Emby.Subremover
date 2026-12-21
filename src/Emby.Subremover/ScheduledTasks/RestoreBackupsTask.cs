@@ -41,7 +41,7 @@ namespace Emby.Subremover.ScheduledTasks
         {
             using (var runLog = new RunLog(_logDirectory, "subremover-restore", _embyLog))
             {
-                if (!TaskGate.TryEnter())
+                if (!TaskGate.TryEnter("a restore of backups"))
                 {
                     runLog.Summary("SubRemover: another SubRemover task is running - try the restore again when it has finished");
                     return Task.CompletedTask;
