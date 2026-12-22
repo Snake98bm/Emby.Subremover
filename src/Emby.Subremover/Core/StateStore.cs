@@ -17,6 +17,19 @@ namespace Emby.Subremover.Core
             return new FileStamp { Size = info.Length, LastWriteTicksUtc = info.LastWriteTimeUtc.Ticks };
         }
 
+        /// <summary>The file's size and date, or null when it can't be read.</summary>
+        public static FileStamp OrNull(string path)
+        {
+            try
+            {
+                return File.Exists(path) ? Of(path) : null;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
         public bool Matches(FileStamp other) =>
             other != null && other.Size == Size && other.LastWriteTicksUtc == LastWriteTicksUtc;
     }
@@ -26,6 +39,14 @@ namespace Emby.Subremover.Core
         public string OriginalPath { get; set; }
         public string BackupPath { get; set; }
         public DateTime CreatedUtc { get; set; }
+
+        /// <summary>
+        /// When a later rewrite last relied on this backup (it was kept as the original). The age rule counts from the
+        /// later of this and <see cref="CreatedUtc"/>, so the newest change stays undoable for the full period.
+        /// </summary>
+        public DateTime? LastUsedUtc { get; set; }
+
+        public DateTime AgeFromUtc() => LastUsedUtc.HasValue && LastUsedUtc.Value > CreatedUtc ? LastUsedUtc.Value : CreatedUtc;
 
         /// <summary>
         /// What SubRemover changed (one or two lines, see BackupNotes), shown in the restore list. Null for backups made
@@ -83,6 +104,9 @@ namespace Emby.Subremover.Core
 
         /// <summary>The video being changed right now, so leftovers can be cleaned up if Emby stops mid-way.</summary>
         public string InProgress { get; set; }
+
+        /// <summary>The new backup being made for <see cref="InProgress"/> while its new file is swapped in.</summary>
+        public string InProgressBackup { get; set; }
 
         /// <summary>Subtitle files checked for ads, as they were then, so later runs only read new or changed ones.</summary>
         public Dictionary<string, FileStamp> AdChecked { get; set; } = new Dictionary<string, FileStamp>(StringComparer.OrdinalIgnoreCase);
@@ -174,7 +198,7 @@ namespace Emby.Subremover.Core
                 Processed = new Dictionary<string, FileStamp>(Processed, StringComparer.OrdinalIgnoreCase),
                 Restored = new List<string>(Restored),
                 // Copies: a test run may point them at moved videos, and that mustn't reach the real list.
-                Backups = Backups.Select(b => new BackupEntry { OriginalPath = b.OriginalPath, BackupPath = b.BackupPath, CreatedUtc = b.CreatedUtc, Changes = b.Changes, Result = b.Result, Superseded = b.Superseded }).ToList(),
+                Backups = Backups.Select(b => new BackupEntry { OriginalPath = b.OriginalPath, BackupPath = b.BackupPath, CreatedUtc = b.CreatedUtc, LastUsedUtc = b.LastUsedUtc, Changes = b.Changes, Result = b.Result, Superseded = b.Superseded }).ToList(),
                 MadeFiles = MadeFiles,
                 OcrFiles = new Dictionary<string, OcrRecord>(OcrFiles, StringComparer.OrdinalIgnoreCase),
                 OcrWaiting = new Dictionary<string, OcrWaitingVideo>(OcrWaiting, StringComparer.OrdinalIgnoreCase),
@@ -196,6 +220,11 @@ namespace Emby.Subremover.Core
         // Static: the remove and restore tasks and the settings page each have their own StateStore for the same file.
         private static readonly object Lock = new object();
 
+        public const string PreviousSuffix = ".previous";
+
+        /// <summary>Set when a load fell back to the second copy; the next run logs it as a warning and clears it.</summary>
+        public static string LastFallback { get; set; }
+
         public StateStore(string folder, IJsonSerializer json)
         {
             _path = Path.Combine(folder, "Emby.Subremover.state.json");
@@ -206,13 +235,33 @@ namespace Emby.Subremover.Core
         {
             lock (Lock)
             {
-                if (!File.Exists(_path)) return new SubremoverState();
-                SavedPaths.ShrinkIfSpoiled(_path, f =>
+                var previous = _path + PreviousSuffix;
+                if (!File.Exists(_path) && !File.Exists(previous)) return new SubremoverState();
+                SubremoverState state = null;
+                try
                 {
-                    var test = _json.DeserializeFromFile<SubremoverState>(f);
-                    return test?.Processed != null && test.Backups != null;
-                });
-                var state = _json.DeserializeFromFile<SubremoverState>(_path) ?? new SubremoverState();
+                    if (File.Exists(_path) && new FileInfo(_path).Length > 0)
+                    {
+                        SavedPaths.ShrinkIfSpoiled(_path, f =>
+                        {
+                            var test = _json.DeserializeFromFile<SubremoverState>(f);
+                            return test?.Processed != null && test.Backups != null;
+                        });
+                        state = _json.DeserializeFromFile<SubremoverState>(_path);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    if (!File.Exists(previous)) throw;
+                    LastFallback = $"the record file {_path} couldn't be read ({ex.Message}); using the copy from the save before";
+                }
+                if (state == null && File.Exists(previous))
+                {
+                    // Main file missing, empty or unreadable (a power cut while it was written): the save before it.
+                    LastFallback = LastFallback ?? $"the record file {_path} was missing or empty; using the copy from the save before";
+                    state = _json.DeserializeFromFile<SubremoverState>(previous);
+                }
+                state = state ?? new SubremoverState();
                 state.Processed = new Dictionary<string, FileStamp>(state.Processed ?? new Dictionary<string, FileStamp>(), StringComparer.OrdinalIgnoreCase);
                 state.Backups = state.Backups ?? new List<BackupEntry>();
                 state.Restored = state.Restored ?? new List<string>();
@@ -241,9 +290,16 @@ namespace Emby.Subremover.Core
             {
                 var temp = _path + ".tmp";
                 _json.SerializeToFile(state, temp);
-                // One step, so a crash never leaves the record (and the list of backups) half-written or missing.
-                if (File.Exists(_path)) File.Replace(temp, _path, null);
-                else File.Move(temp, _path);
+                // Through to the disk before the swap, so a power cut can't leave an empty record behind the new name.
+                try { using (var f = new FileStream(temp, FileMode.Open, FileAccess.ReadWrite)) f.Flush(true); } catch (Exception) { }
+                // One step, so a crash never leaves the record (and the list of backups) half-written or missing; the
+                // record before it is kept as a second copy to fall back on.
+                if (File.Exists(_path) && new FileInfo(_path).Length > 0) File.Replace(temp, _path, _path + PreviousSuffix);
+                else
+                {
+                    if (File.Exists(_path)) File.Delete(_path);
+                    File.Move(temp, _path);
+                }
             }
         }
     }

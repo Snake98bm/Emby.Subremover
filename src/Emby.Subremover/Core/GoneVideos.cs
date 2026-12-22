@@ -21,9 +21,10 @@ namespace Emby.Subremover.Core
         public static List<string> Forget(SubremoverState state, IReadOnlyCollection<string> current, IReadOnlyCollection<string> libraryFolders,
             Func<string, bool> fileExists, Func<string, bool> folderExists)
         {
+            var gone = new List<string>();
+            if (current.Count == 0) return gone;        // a run that found no videos at all can't tell what left
             var now = new HashSet<string>(current, Paths);
             var reachable = new Dictionary<string, bool>(Paths);
-            var gone = new List<string>();
             var recorded = state.Processed.Keys.Concat(state.OcrWaiting.Keys).Concat(state.Failures.Keys).Concat(state.BetterWanted.Keys).Distinct(Paths).Where(k => !now.Contains(k)).ToList();
             foreach (var path in recorded)
             {

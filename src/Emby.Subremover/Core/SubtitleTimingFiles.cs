@@ -886,7 +886,7 @@ namespace Emby.Subremover.Core
             {
                 var temp = sub.Path + Leftovers.TempSuffix;
                 File.WriteAllBytes(temp, SrtAdCleaner.Encode(file, SrtTimes.Shift(file.Text, sub.Result.OffsetMs)));
-                var replaced = BackupManager.Replace(sub.Path, temp, _backupMode, _backupFolder);
+                var replaced = BackupManager.Replace(sub.Path, temp, _backupMode, _backupFolder, state);
                 if (!replaced.Success)
                 {
                     Interlocked.Increment(ref Failed);
@@ -895,7 +895,8 @@ namespace Emby.Subremover.Core
                 SubtitleAdFiles.RecordBackup(state, sub.Path, replaced, string.Format(ShiftNote, SrtTimes.Describe(sub.Result.OffsetMs)));
                 Interlocked.Increment(ref Shifted);
                 Note(sub.Path, state);
-                return replaced.BackupPath != null ? $" (backup: {replaced.BackupPath})" : " (no backup kept)";
+                return (replaced.BackupPath != null ? $" (backup: {replaced.BackupPath})" : " (no backup kept)") +
+                       (UnixPermissions.IsWarning(replaced.Message) ? " - " + replaced.Message : "");
             }
             catch (Exception ex)
             {
@@ -906,7 +907,7 @@ namespace Emby.Subremover.Core
 
         private string Delete(MeasuredSubtitle sub, SubremoverState state)
         {
-            var removed = BackupManager.Remove(sub.Path, _backupMode, _backupFolder);
+            var removed = BackupManager.Remove(sub.Path, _backupMode, _backupFolder, state);
             if (!removed.Success)
             {
                 Interlocked.Increment(ref Failed);

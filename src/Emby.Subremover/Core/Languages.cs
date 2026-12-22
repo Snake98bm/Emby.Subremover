@@ -130,6 +130,8 @@ namespace Emby.Subremover.Core
             var primary = trimmed.Split('-', '_')[0];
             if (CanonicalByAnySpelling.TryGetValue(trimmed, out var canonical)) return canonical;
             if (CanonicalByAnySpelling.TryGetValue(primary, out canonical)) return canonical;
+            // A tag goes into file names: only letters, digits and hyphens, short ("../x" is no language)
+            if (trimmed.Length > 35 || !trimmed.All(c => c < 128 && (char.IsLetterOrDigit(c) || c == '-'))) return "und";
             return trimmed.ToLowerInvariant();
         }
 

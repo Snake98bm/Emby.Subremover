@@ -57,10 +57,16 @@ namespace Emby.Subremover.Core
             () => (ffmpeg.FfmpegConfiguration.EnvironmentVariables ?? Array.Empty<EnvironmentVariableSetting>())
                 .Select(v => new KeyValuePair<string, string>(v.VariableName, v.Value)));
 
-        public Task<ProcessResult> RunFfmpeg(IList<string> args, CancellationToken ct, string workingDirectory = null) =>
-            Run(_ffmpegPath(), args, ct, workingDirectory);
+        /// <param name="watchFile">With <paramref name="stallAfter"/>: the file ffmpeg writes. ffmpeg is stopped once neither it
+        /// grew nor anything was printed for that long (a hung share or file), and the result says so.</param>
+        public Task<ProcessResult> RunFfmpeg(IList<string> args, CancellationToken ct, string workingDirectory = null,
+            string watchFile = null, TimeSpan? stallAfter = null) =>
+            Run(_ffmpegPath(), args, ct, workingDirectory, watchFile, stallAfter);
 
-        public Task<ProcessResult> RunFfprobe(IList<string> args, CancellationToken ct) => Run(_ffprobePath(), args, ct, null);
+        /// <summary>ffprobe only reads; one that runs this long is stuck on a hung share or file and is stopped.</summary>
+        public static readonly TimeSpan ProbeLimit = TimeSpan.FromMinutes(10);
+
+        public Task<ProcessResult> RunFfprobe(IList<string> args, CancellationToken ct) => Run(_ffprobePath(), args, ct, null, null, ProbeLimit, true);
 
         /// <summary>
         /// Runs ffmpeg with its output going to stdout as raw bytes (e.g. "-f s16le pipe:1"), which <paramref name="read"/>
@@ -124,7 +130,8 @@ namespace Emby.Subremover.Core
             }
         }
 
-        private async Task<ProcessResult> Run(string exe, IList<string> args, CancellationToken ct, string workingDirectory)
+        private async Task<ProcessResult> Run(string exe, IList<string> args, CancellationToken ct, string workingDirectory,
+            string watchFile = null, TimeSpan? stallAfter = null, bool totalLimit = false)
         {
             var psi = new ProcessStartInfo(exe, FfmpegArgs.ToCommandLine(args))
             {
@@ -149,8 +156,8 @@ namespace Emby.Subremover.Core
             using (var proc = new Process { StartInfo = psi, EnableRaisingEvents = true })
             {
                 var exited = new TaskCompletionSource<bool>();
-                proc.OutputDataReceived += (s, e) => { if (e.Data != null) stdout.AppendLine(e.Data); };
-                proc.ErrorDataReceived += (s, e) => { if (e.Data != null && stderr.Length < 16000) stderr.AppendLine(e.Data); };
+                proc.OutputDataReceived += (s, e) => { if (e.Data != null) lock (stdout) stdout.AppendLine(e.Data); };
+                proc.ErrorDataReceived += (s, e) => { if (e.Data != null) lock (stderr) if (stderr.Length < 16000) stderr.AppendLine(e.Data); };
                 proc.Exited += (s, e) => exited.TrySetResult(true);
 
                 // A program or working folder the system can't use: a failure with the reason, not an error that stops the video.
@@ -164,6 +171,35 @@ namespace Emby.Subremover.Core
                 proc.BeginOutputReadLine();
                 proc.BeginErrorReadLine();
 
+                var stalled = false;
+                Timer watch = null;
+                if (stallAfter.HasValue)
+                {
+                    var started = DateTime.UtcNow;
+                    var lastChange = DateTime.UtcNow;
+                    long lastSeen = -1;
+                    var every = TimeSpan.FromSeconds(Math.Max(1, Math.Min(30, stallAfter.Value.TotalSeconds / 4)));
+                    watch = new Timer(_ =>
+                    {
+                        if (totalLimit)
+                        {
+                            if (DateTime.UtcNow - started < stallAfter.Value) return;
+                        }
+                        else
+                        {
+                            long size = 0;
+                            try { if (watchFile != null && File.Exists(watchFile)) size = new FileInfo(watchFile).Length; } catch { }
+                            long seen;
+                            lock (stdout) lock (stderr) seen = size + stdout.Length + stderr.Length;
+                            if (seen != lastSeen) { lastSeen = seen; lastChange = DateTime.UtcNow; return; }
+                            if (DateTime.UtcNow - lastChange < stallAfter.Value) return;
+                        }
+                        stalled = true;
+                        try { if (!proc.HasExited) proc.Kill(); } catch { }
+                    }, null, every, every);
+                }
+
+                using (watch)
                 using (ct.Register(() => { try { if (!proc.HasExited) proc.Kill(); } catch { } }))
                 {
                     await exited.Task.ConfigureAwait(false);
@@ -171,6 +207,15 @@ namespace Emby.Subremover.Core
                 proc.WaitForExit();
                 ct.ThrowIfCancellationRequested();
 
+                if (stalled)
+                    return new ProcessResult
+                    {
+                        ExitCode = -1, StdOut = string.Empty,
+                        StdErr = (totalLimit
+                                     ? $"it ran for {stallAfter.Value.TotalMinutes:0} minutes without finishing, so it was stopped"
+                                     : $"nothing was written for {stallAfter.Value.TotalMinutes:0} minutes, so it was stopped") +
+                                 " (the share or the file may be stuck). " + stderr.ToString().Trim()
+                    };
                 return new ProcessResult { ExitCode = proc.ExitCode, StdOut = stdout.ToString(), StdErr = stderr.ToString().Trim() };
             }
         }

@@ -68,13 +68,13 @@ namespace Emby.Subremover.Core
 
             if (cues == 0) return "no subtitles in the file";
 
-            if (compareCount && int.TryParse(track.Tag("NUMBER_OF_FRAMES"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var expected)
+            if (compareCount && int.TryParse(Statistic(track, "NUMBER_OF_FRAMES"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var expected)
                 && expected > 0 && cues < expected * MinimumCueShare)
             {
                 return $"only {cues} of {expected} subtitles";
             }
 
-            var duration = ParseTagDuration(track.Tag("DURATION"));
+            var duration = ParseTagDuration(Statistic(track, "DURATION"));
             if (duration.HasValue && lastEnd < duration.Value - SubtitleEndToleranceSeconds)
             {
                 return $"ends at {Clock(lastEnd)} but the track runs to {Clock(duration.Value)}";
@@ -82,6 +82,23 @@ namespace Emby.Subremover.Core
 
             return null;
         }
+
+        /// <summary>
+        /// A Matroska statistic under either spelling: "NUMBER_OF_FRAMES", or "NUMBER_OF_FRAMES-eng" as older mkvmerge
+        /// versions wrote it.
+        /// </summary>
+        public static string Statistic(ProbeStream track, string name)
+        {
+            var plain = track?.Tag(name);
+            if (plain != null || track?.tags == null) return plain;
+            foreach (var kv in track.tags)
+                if (kv.Key != null && kv.Key.StartsWith(name + "-", StringComparison.OrdinalIgnoreCase)) return kv.Value;
+            return null;
+        }
+
+        /// <summary>Whether the track has a statistic an extracted file can be compared with.</summary>
+        public static bool HasStatistics(ProbeStream track) =>
+            Statistic(track, "NUMBER_OF_FRAMES") != null || Statistic(track, "DURATION") != null;
 
         // "01:40:50.753000000" (Matroska statistics tag).
         internal static double? ParseTagDuration(string value)

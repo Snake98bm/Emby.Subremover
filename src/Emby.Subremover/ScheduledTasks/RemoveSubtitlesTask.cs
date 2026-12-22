@@ -258,7 +258,12 @@ namespace Emby.Subremover.ScheduledTasks
                 }
             }
 
-            var problem = Validate(options);
+            if (StateStore.LastFallback != null)
+            {
+                _log.Warn("SubRemover: " + StateStore.LastFallback);
+                StateStore.LastFallback = null;
+            }
+            var problem = Validate(options, LibraryFolders(_libraryManager, options));
             if (problem != null)
             {
                 if (findTask != null) found = await findTask.ConfigureAwait(false);
@@ -286,16 +291,29 @@ namespace Emby.Subremover.ScheduledTasks
             var state = _store.Load();
             if (state.InProgress != null)
             {
+                var repaired = Leftovers.RepairSwap(state);
+                if (repaired != null) _log.Warn("SubRemover: " + repaired);
                 if (Leftovers.PutBackOriginal(state.InProgress)) _log.Warn("SubRemover: put the original of {0} back; an interrupted run had set it aside", state.InProgress);
                 foreach (var file in Leftovers.Clean(state.InProgress)) _log.Info("SubRemover: deleted leftover {0} from an interrupted run", file);
                 state.InProgress = null;
                 _store.Save(state);
             }
 
-            // Also at the start: a run that is stopped or fails never reaches the clean-up at its end, and old backups
-            // then pile up for as long as no run finishes.
-            try { CleanOldBackups(options, state); }
-            catch (Exception ex) { _log.ErrorException("SubRemover: cleaning up old backups failed", ex); }
+            if (options.BackupMode == BackupMode.BackupFolder && !options.VideoStepsTestOnly)
+            {
+                bool listed;
+                lock (state) listed = state.Backups.Any(b => !string.IsNullOrEmpty(b.BackupPath) && BackupPaths.IsInside(b.BackupPath, options.BackupFolder));
+                var unmounted = BackupPaths.MarkerProblem(options.BackupFolder, listed && !state.Backups.Where(b => BackupPaths.IsInside(b.BackupPath ?? "", options.BackupFolder)).Take(5).Any(b => File.Exists(b.BackupPath)));
+                if (unmounted != null)
+                {
+                    if (findTask != null) found = await findTask.ConfigureAwait(false);
+                    _log.Error("SubRemover: {0}.", unmounted);
+                    state.LastRun = new RunSummary { FinishedUtc = DateTime.UtcNow, Problem = unmounted, LogFile = runLog.FileName, Find = found };
+                    _store.Save(state);
+                    if (checkpoint != null && !continuing) _checkpoints.Delete();
+                    return;
+                }
+            }
 
             if (recheckAll && !options.VideoStepsTestOnly)
             {
@@ -329,8 +347,25 @@ namespace Emby.Subremover.ScheduledTasks
             }
             _log.Info("SubRemover: {0} video files to check", items.Count);
             FollowMovedVideos(history, items, options.VideoStepsTestOnly);
+            // Also at the start: a run that is stopped or fails never reaches the clean-up at its end, and old backups
+            // then pile up for as long as no run finishes. After moved videos are followed, so their backups aren't
+            // taken for gone.
+            try { CleanOldBackups(options, state); }
+            catch (Exception ex) { _log.ErrorException("SubRemover: cleaning up old backups failed", ex); }
 
             var counts = Enum.GetValues(typeof(Outcome)).Cast<Outcome>().ToDictionary(o => o, o => 0);
+            // Each video's outcome as counted, so a video whose OCR came after Find subtitles moves to its new count.
+            var firstOutcome = new Dictionary<string, Outcome>(StringComparer.OrdinalIgnoreCase);
+            void Recount(string path, Outcome now)
+            {
+                lock (firstOutcome)
+                {
+                    if (!firstOutcome.TryGetValue(path, out var was) || was == now) return;
+                    counts[was]--;
+                    counts[now]++;
+                    firstOutcome[path] = now;
+                }
+            }
             var limit = LimitFor(options, newVideosOnly: newVideos != null);
             var changes = 0;
 
@@ -516,6 +551,7 @@ namespace Emby.Subremover.ScheduledTasks
                         if (outcome == Outcome.SkippedAfterFailures && !options.VideoStepsTestOnly)
                             _failureLog.Write($"SKIPPED  {item.Path}: {SkipReason(state, item.Path)}. Log: {runLog.FileName}");
                         counts[outcome]++;
+                        lock (firstOutcome) firstOutcome[item.Path] = outcome;
                         checkedVideos.Add(item.Path);
                         checkpoint?.Checked.Add(item.Path);
                         ToFiles(item.Path);
@@ -566,7 +602,9 @@ namespace Emby.Subremover.ScheduledTasks
                 try
                 {
                     List<string> gone;
-                    lock (state) gone = GoneVideos.Forget(state, allPaths, LibraryFolders(_libraryManager, options), File.Exists, Directory.Exists);
+                    lock (state) gone = GoneVideos.Forget(state, allPaths, LibraryFolders(_libraryManager, options), File.Exists,
+                        // a mount point that is there but empty (share not mounted on Linux/Docker) counts as away
+                        dir => Directory.Exists(dir) && Directory.EnumerateFileSystemEntries(dir).Any());
                     if (gone.Count > 0)
                     {
                         _store.Save(state);
@@ -593,7 +631,7 @@ namespace Emby.Subremover.ScheduledTasks
                     {
                         lanes.Videos = "OCR after Find subtitles";
                         ShowLanes();
-                        await OcrAfterFind(processor, options, history, state, checkedVideos, itemByPath, NoteOutcome,
+                        await OcrAfterFind(processor, options, history, state, checkedVideos, itemByPath, (p, o, r) => { NoteOutcome(p, o, r); Recount(p, o); },
                             limit > 0 ? Math.Max(0, limit - changes) : int.MaxValue, cancellationToken).ConfigureAwait(false);
                         CountFailures();
                     }
@@ -637,7 +675,9 @@ namespace Emby.Subremover.ScheduledTasks
                 Skipped = counts[Outcome.SkippedAfterFailures],
                 NoSpace = counts[Outcome.NoSpace],
                 LogFile = runLog.FileName,
-                Find = found
+                Find = found,
+                // Most videos failed and the share is gone now: say so instead of only counting failures.
+                Problem = wholeRunProblem ? Unreachable(LibraryFolders(_libraryManager, options)) : null
             };
             _store.Save(state);
 
@@ -835,12 +875,30 @@ namespace Emby.Subremover.ScheduledTasks
             }
         }
 
-        private static string Validate(PluginOptions o)
+        internal static string Validate(PluginOptions o, IEnumerable<string> libraryFolders, Func<string, bool> folderExists = null)
         {
             if (string.IsNullOrWhiteSpace(o.Libraries)) return "no libraries selected";
+            var unreachable = Unreachable(libraryFolders, folderExists);
+            if (unreachable != null) return unreachable + ". Nothing was changed";
             if (o.RunRemoveTracks && PlannerSettings.ParseLanguages(o.KeepLanguages).Count == 0) return "no languages to keep - refusing to remove every subtitle";
             if (o.BackupMode == BackupMode.BackupFolder && !Directory.Exists(o.BackupFolder)) return "backup folder '" + o.BackupFolder + "' does not exist";
+            if (o.BackupMode == BackupMode.BackupFolder) return BackupPaths.OverlapProblem(o.BackupFolder, libraryFolders);
             return null;
+        }
+
+        /// <summary>
+        /// A plain problem when none of the ticked libraries' folders can be opened (the media share is down or its
+        /// sign-in failed): without it a run shows a green "0 changed" or thousands of failed videos.
+        /// </summary>
+        internal static string Unreachable(IEnumerable<string> libraryFolders, Func<string, bool> folderExists = null)
+        {
+            var folders = (libraryFolders ?? Enumerable.Empty<string>()).Where(f => !string.IsNullOrWhiteSpace(f)).ToList();
+            if (folders.Count == 0) return null;
+            folderExists = folderExists ?? (f => { try { return Directory.Exists(f) && Directory.EnumerateFileSystemEntries(f).Any(); } catch { return false; } });
+            var missing = folders.Where(f => !folderExists(f)).ToList();
+            if (missing.Count < folders.Count) return null;
+            return "the media folder" + (missing.Count == 1 ? "" : "s") + " cannot be reached (" + string.Join(", ", missing) +
+                   "); check that the share is up and that Emby can sign in to it";
         }
 
         private Dictionary<string, string> LibraryNames() =>
@@ -890,6 +948,8 @@ namespace Emby.Subremover.ScheduledTasks
             return items
                 .Where(i => !i.IsShortcut && !string.IsNullOrEmpty(i.Path))
                 .Where(i => PathFilter.Matches(i.Path, options.OnlyPathContains))
+                // Never a backup copy: a backup folder inside a library would otherwise be rewritten night after night.
+                .Where(i => options.BackupMode != BackupMode.BackupFolder || !BackupPaths.IsInside(i.Path, options.BackupFolder))
                 // Before File.Exists, so a run for a few new videos doesn't touch every file on the share.
                 .Where(i => onlyThese == null || onlyThese.Contains(i.Path))
                 .Where(i => FfmpegArgs.MuxerFor(i.Path) != null && File.Exists(i.Path))
@@ -913,6 +973,24 @@ namespace Emby.Subremover.ScheduledTasks
         {
             if (path.EndsWith("/") || path.EndsWith("\\")) return path;
             return path + (path.Contains("/") ? "/" : "\\");
+        }
+
+        /// <summary>
+        /// Follows videos moved or renamed on the share (see <see cref="MovedVideos.Reconnect"/>) for the restore task and
+        /// "Clean up old backup files", so a moved video's backup is neither forgotten nor offered for deletion. Saves the
+        /// state when something moved. Call while holding <see cref="TaskGate"/>.
+        /// </summary>
+        internal static List<MovedVideos.Move> FollowMoves(ILibraryManager libraryManager, PluginOptions options, SubremoverState state,
+            StateStore store, SearchOcrStore searchOcr, ILogger log)
+        {
+            var paths = FindVideos(libraryManager, options, null, log).Select(i => i.Path).ToList();
+            var moves = MovedVideos.Reconnect(state, paths, File.Exists, MovedVideos.StampOrNull);
+            if (moves.Count == 0) return moves;
+            store.Save(state);
+            searchOcr?.ApplyMoves(moves);
+            log.Info($"SubRemover: {moves.Count} video{(moves.Count == 1 ? "" : "s")} moved since an earlier run; their records and backups now follow them" +
+                     string.Concat(moves.Take(10).Select(m => $"\n    {m.From} -> {m.To}")) + (moves.Count > 10 ? $"\n    and {moves.Count - 10} more" : ""));
+            return moves;
         }
 
         // Videos moved on the share keep their "already done" record, backup, "restored" mark and the subtitle files made
@@ -1043,8 +1121,10 @@ namespace Emby.Subremover.ScheduledTasks
                             }
                             finally
                             {
-                                SaveAsItGoes(false);
+                                // The place first: a save that fails must never lose one (after a few the run would wait for ever).
                                 slots.Release();
+                                try { SaveAsItGoes(false); }
+                                catch (Exception ex) { _log.Warn($"SubRemover: couldn't save the record during the subtitle timing step: {ex.Message}"); }
                             }
                         }));
                     }
@@ -1096,10 +1176,15 @@ namespace Emby.Subremover.ScheduledTasks
 
         /// <summary>The backups past their "Delete backups older than (days)". Subtitle-file backups have their own,
         /// usually longer, time: they're tiny.</summary>
+        private static bool SafeExists(string path)
+        {
+            try { return File.Exists(path); } catch (Exception) { return false; }
+        }
+
         internal static List<BackupEntry> OldBackups(PluginOptions options, SubremoverState state, DateTime now)
         {
             int DaysFor(BackupEntry b) => SubtitleAdFiles.IsSubtitleBackup(b) ? options.SubtitleBackupRetentionDays : options.BackupRetentionDays;
-            return state.Backups.Where(b => DaysFor(b) > 0 && b.CreatedUtc < now.AddDays(-DaysFor(b))).ToList();
+            return state.Backups.Where(b => DaysFor(b) > 0 && b.AgeFromUtc() < now.AddDays(-DaysFor(b))).ToList();
         }
 
         /// <summary>
@@ -1114,6 +1199,14 @@ namespace Emby.Subremover.ScheduledTasks
             foreach (var entry in OldBackups(options, state, now))
             {
                 if (only != null && !only(entry)) continue;
+                // The age rule on its own never deletes the only copy: a backup whose video is missing (a restore that
+                // failed half-way, a moved folder) stays until the owner ticks it on the clean-up list.
+                if (only == null && !SafeExists(entry.OriginalPath))
+                {
+                    result.Kept++;
+                    log.Info("SubRemover: kept the old backup {0}: its video {1} isn't there", entry.BackupPath, entry.OriginalPath);
+                    continue;
+                }
                 long bytes = 0;
                 try { bytes = new FileInfo(entry.BackupPath).Length; } catch (Exception) { }
                 var days = SubtitleAdFiles.IsSubtitleBackup(entry) ? options.SubtitleBackupRetentionDays : options.BackupRetentionDays;

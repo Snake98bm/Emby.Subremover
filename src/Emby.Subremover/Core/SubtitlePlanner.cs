@@ -420,6 +420,10 @@ namespace Emby.Subremover.Core
                 path = Path.Combine(dir, name + wanted + ".track" + s.index + ext);
                 usedPaths.Add(path);
             }
+            // second guard: a subtitle file is only ever written next to its video
+            if (!string.Equals(Path.GetDirectoryName(Path.GetFullPath(path)), Path.GetFullPath(dir.Length > 0 ? dir : "."),
+                    StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("subtitle file name would leave the video's folder: " + Path.GetFileName(videoPath));
             return path;
         }
     }

@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 
 namespace Emby.Subremover.Core
@@ -27,10 +28,28 @@ namespace Emby.Subremover.Core
         /// Puts <paramref name="replacement"/> in place of the subtitle file <paramref name="original"/>, backing the
         /// original up first. A backup already at the usual place is from an earlier run and is kept.
         /// </summary>
-        public static ReplaceResult Replace(string original, string replacement, BackupMode mode, string backupFolder)
+        public static ReplaceResult Replace(string original, string replacement, BackupMode mode, string backupFolder, SubremoverState state = null)
         {
-            var usual = BackupPaths.For(original, mode, backupFolder);
-            return ReplaceVideo(original, replacement, mode, backupFolder, usual != null && File.Exists(usual) ? usual : null);
+            // A backup made before 1.6 sits straight under the backup folder; it is still this file's original.
+            var keep = new[] { BackupPaths.Legacy(original, mode, backupFolder), BackupPaths.For(original, mode, backupFolder) }
+                .FirstOrDefault(p => p != null && File.Exists(p) && !IsEarlierFilesBackup(state, original, p));
+            var result = ReplaceVideo(original, replacement, mode, backupFolder, keep);
+            if (state != null && result.OlderBackupTo != null)
+                lock (state) BackupLedger.NoteSetAside(state, original, result);
+            return result;
+        }
+
+        /// <summary>
+        /// The backup at the usual place belongs to an earlier file: the list recorded what SubTools wrote back then, and
+        /// the file there now is another one (a new download took its place). A backup without that record is kept.
+        /// </summary>
+        internal static bool IsEarlierFilesBackup(SubremoverState state, string original, string backup)
+        {
+            if (state == null) return false;
+            BackupEntry entry;
+            lock (state) entry = state.Backups.FirstOrDefault(b => string.Equals(b.BackupPath, backup, StringComparison.OrdinalIgnoreCase));
+            if (entry == null || entry.Result == null) return false;
+            return entry.Superseded || !BackupLedger.IsOurOutput(entry, FileStamp.OrNull(original));
         }
 
         /// <summary>
@@ -148,9 +167,27 @@ namespace Emby.Subremover.Core
         public const string OlderMark = ".older-";
 
         /// <summary>Deletes <paramref name="original"/>, backing it up first (restoring the backup brings it back).</summary>
-        public static ReplaceResult Remove(string original, BackupMode mode, string backupFolder)
+        public static ReplaceResult Remove(string original, BackupMode mode, string backupFolder, SubremoverState state = null)
         {
-            var backup = BackupPaths.For(original, mode, backupFolder);
+            var legacy = BackupPaths.Legacy(original, mode, backupFolder);
+            var backup = legacy != null && File.Exists(legacy) && !IsEarlierFilesBackup(state, original, legacy)
+                ? legacy
+                : BackupPaths.For(original, mode, backupFolder);
+            string olderFrom = null, olderTo = null;
+            if (backup != null && File.Exists(backup) && IsEarlierFilesBackup(state, original, backup))
+            {
+                // an earlier file's backup is in the way: set aside, so this file gets a backup of its own
+                try
+                {
+                    olderTo = FreeOlderName(backup);
+                    File.Move(backup, olderTo);
+                    olderFrom = backup;
+                }
+                catch (Exception ex)
+                {
+                    return new ReplaceResult { Message = "could not set aside an earlier file's backup, it was left as it was: " + ex.Message };
+                }
+            }
             var newBackup = backup != null && !File.Exists(backup);
             try
             {
@@ -173,12 +210,17 @@ namespace Emby.Subremover.Core
                 if (mode == BackupMode.BackupFolder && newBackup && File.Exists(original)) TryDelete(backup);
                 return new ReplaceResult { Message = "could not back it up and delete it, it was left as it was: " + ex.Message };
             }
-            return new ReplaceResult
+            var done = new ReplaceResult
             {
                 Success = true,
                 BackupPath = backup,
+                OlderBackupFrom = olderFrom,
+                OlderBackupTo = olderTo,
                 NewBackup = newBackup ? new BackupEntry { OriginalPath = original, BackupPath = backup, CreatedUtc = DateTime.UtcNow } : null
             };
+            if (state != null && olderTo != null)
+                lock (state) BackupLedger.NoteSetAside(state, original, done);
+            return done;
         }
 
         /// <summary>
@@ -188,19 +230,38 @@ namespace Emby.Subremover.Core
         public static void Restore(BackupEntry entry, string setAsideTo = null)
         {
             var original = entry.OriginalPath;
-            if (entry.BackupPath == original + BackupPaths.SideBySideSuffix)
+            var sideBySide = entry.BackupPath == original + BackupPaths.SideBySideSuffix;
+            // Backup in another folder (maybe another drive): copied next to the original first, so a failed copy never
+            // loses the current file.
+            var temp = sideBySide ? entry.BackupPath : original + Leftovers.RestoreSuffix;
+            if (!sideBySide)
             {
-                MoveOrDelete(original, setAsideTo);
-                File.Move(entry.BackupPath, original);
-                return;
+                try { File.Copy(entry.BackupPath, temp, true); }
+                catch { TryDelete(temp); throw; }
             }
 
-            // Backup is in another folder (maybe another drive): copy next to the original first so a failed copy never loses the current file.
-            var temp = original + Leftovers.RestoreSuffix;
-            File.Copy(entry.BackupPath, temp, true);
-            MoveOrDelete(original, setAsideTo);
-            File.Move(temp, original);
-            File.Delete(entry.BackupPath);
+            // As a rewrite does: the present file is set aside (never deleted first), the original moved in, and only then
+            // is the one set aside deleted. A failure (the video is in use) puts everything back and leaves no copy behind.
+            var aside = setAsideTo ?? original + Leftovers.OldSuffix;
+            var movedAside = false;
+            try
+            {
+                if (File.Exists(original))
+                {
+                    if (setAsideTo == null) TryDelete(aside);
+                    File.Move(original, aside);
+                    movedAside = true;
+                }
+                File.Move(temp, original);
+            }
+            catch
+            {
+                if (movedAside && !File.Exists(original)) { try { File.Move(aside, original); } catch { } }
+                if (!sideBySide) TryDelete(temp);
+                throw;
+            }
+            if (movedAside && setAsideTo == null) TryDelete(aside);
+            if (!sideBySide) File.Delete(entry.BackupPath);
         }
 
         /// <summary>Where a newer copy of <paramref name="original"/> goes when a backup is put back over it: a name Emby doesn't read as a video.</summary>
@@ -209,13 +270,6 @@ namespace Emby.Subremover.Core
             var aside = original + Leftovers.NewerSuffix;
             for (var n = 2; File.Exists(aside); n++) aside = original + Leftovers.NewerSuffix + "-" + n;
             return aside;
-        }
-
-        private static void MoveOrDelete(string path, string setAsideTo)
-        {
-            if (!File.Exists(path)) return;
-            if (setAsideTo == null) File.Delete(path);
-            else File.Move(path, setAsideTo);
         }
 
         public static void TryDelete(string path)
