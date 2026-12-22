@@ -163,17 +163,25 @@ namespace Emby.Subremover.Core
         /// </summary>
         internal static void RecordBackup(SubremoverState state, string path, ReplaceResult replaced, string note)
         {
+            // The file as written now: a restore checks it is still this file before putting the backup back over it.
+            FileStamp now = null;
+            try { if (File.Exists(path)) now = FileStamp.Of(path); } catch (Exception) { }
             lock (state)
             {
                 if (replaced.NewBackup != null)
                 {
                     replaced.NewBackup.Changes = new List<string> { note };
+                    replaced.NewBackup.Result = now;
                     state.Backups.Add(replaced.NewBackup);
                 }
                 else if (replaced.BackupPath != null)
                 {
                     var earlier = state.Backups.LastOrDefault(b => string.Equals(b.OriginalPath, path, StringComparison.OrdinalIgnoreCase));
-                    if (earlier != null) earlier.Changes = (earlier.Changes ?? new List<string>()).Concat(new[] { note }).ToList();
+                    if (earlier != null)
+                    {
+                        earlier.Changes = (earlier.Changes ?? new List<string>()).Concat(new[] { note }).ToList();
+                        if (now != null) earlier.Result = now;
+                    }
                 }
             }
         }
