@@ -24,6 +24,8 @@ namespace Emby.Subremover.ScheduledTasks
         private readonly ILibraryManager _libraryManager;
         private readonly SearchOcrStore _searchOcr;
 
+        private readonly OtherPluginRecord _otherPlugin;
+
         public RestoreBackupsTask(ILibraryMonitor libraryMonitor, ILogManager logManager, IJsonSerializer json, IApplicationPaths appPaths,
             ILibraryManager libraryManager = null)
         {
@@ -34,6 +36,7 @@ namespace Emby.Subremover.ScheduledTasks
             _log = _embyLog;
             _logDirectory = appPaths.LogDirectoryPath;
             _store = new StateStore(appPaths.PluginConfigurationsPath, json);
+            _otherPlugin = new OtherPluginRecord(appPaths.PluginConfigurationsPath, json);
         }
 
         public string Name => "Restore originals from backups";
@@ -122,8 +125,8 @@ namespace Emby.Subremover.ScheduledTasks
             return null;
         }
 
-        /// <summary>Whether the video there now is the file SubTools wrote (or there is none): only then may a restore replace it.</summary>
-        internal static bool IsOurs(IEnumerable<BackupEntry> backups, BackupEntry entry)
+        /// <summary>Whether the video there now is the file SubTools wrote, or that file changed by AudioRemover since (or there is none): only then may a restore replace it.</summary>
+        internal static bool IsOurs(IEnumerable<BackupEntry> backups, BackupEntry entry, OtherPluginRecord other = null)
         {
             FileStamp present;
             try
@@ -137,7 +140,7 @@ namespace Emby.Subremover.ScheduledTasks
             }
             if (entry.Superseded) return false;
             return backups.Where(b => !b.Superseded && string.Equals(b.OriginalPath, entry.OriginalPath, StringComparison.OrdinalIgnoreCase))
-                .Any(b => BackupLedger.IsOurOutput(b, present));
+                .Any(b => BackupLedger.StillHoldsOriginal(b, present, other));
         }
 
         // The original is back: later backups of the same file hold copies SubRemover had already changed. Restoring one
@@ -201,7 +204,7 @@ namespace Emby.Subremover.ScheduledTasks
                 // it is never deleted. A run for everything leaves such a file alone; a line ticked on its own is restored
                 // and the newer copy is kept beside it under another name.
                 string setAside = null;
-                if (!IsOurs(state.Backups, entry))
+                if (!IsOurs(state.Backups, entry, _otherPlugin))
                 {
                     if (ticked == null || entries.Count > 1)
                     {

@@ -16,7 +16,7 @@ Fixes from the weekly code review. Same settings, history and backups.
 - With a backup folder, SubTools now keeps its backups in a `SubTools` folder inside it, so it can share the backup folder with AudioRemover without the two mixing up their backups. Backups already in the folder are still found and restored.
 - A backup folder that is inside a library (or holds one) is refused with a clear message, and backup copies are never treated as videos.
 - If the backup folder's share isn't mounted, the run stops with a clear message instead of writing backups to the system disk.
-- When another program (AudioRemover, a tag editor) changes a video after SubTools did, the first backup stays the true original.
+- When AudioRemover changes a video after SubTools did, or a copy tool resets its date, the first backup stays the true original. A new download with the same name still gets a backup of its own.
 - Videos whose folder was renamed or moved keep their backups: the restore, the clean-up list and the age rule all follow them. A backup that can't be found is skipped and stays on the list.
 - The age rule never deletes a backup whose video is missing.
 - A restore that fails half-way (the video is in use) leaves the video in place and no extra copy behind.

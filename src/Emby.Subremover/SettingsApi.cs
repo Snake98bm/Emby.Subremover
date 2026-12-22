@@ -561,7 +561,7 @@ namespace Emby.Subremover
                     Changes = (b.Changes ?? new List<string>())
                         .Select(c => c == Core.BackupNotes.OldDefaultNote ? Core.BackupNotes.OldDefaultNoteShown : c).ToList(),
                     ChangesNote = b.Changes == null ? "Changes weren't recorded (backup made before 0.7.7)" : null,
-                    Newer = !ScheduledTasks.RestoreBackupsTask.IsOurs(ofKind, b)
+                    Newer = !ScheduledTasks.RestoreBackupsTask.IsOurs(ofKind, b, Plugin.OtherPlugin)
                 }).ToList()
             };
         }

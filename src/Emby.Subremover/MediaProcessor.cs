@@ -63,10 +63,13 @@ namespace Emby.Subremover
         /// <summary>Why <paramref name="path"/> failed in this run, if it did; forgotten once taken.</summary>
         public string TakeProblem(string path) => _problems.TryRemove(path, out var p) ? p : null;
 
+        private readonly OtherPluginRecord _otherPlugin;
+
         public MediaProcessor(FfmpegRunner runner, ILibraryMonitor libraryMonitor, IProviderManager providerManager,
             IFileSystem fileSystem, IJsonSerializer json, ILogger log, Tessdata tessdata, SearchOcrStore searchOcr = null,
-            Func<ILogger, HashMatchedSubtitles> hashSubtitles = null)
+            Func<ILogger, HashMatchedSubtitles> hashSubtitles = null, OtherPluginRecord otherPlugin = null)
         {
+            _otherPlugin = otherPlugin;
             _hashSubtitles = hashSubtitles?.Invoke(log);
             _tessdata = tessdata;
             _searchOcr = searchOcr;
@@ -457,7 +460,7 @@ namespace Emby.Subremover
         /// Not yet rewritten by SubRemover (no backup of it) or AudioRemover (no backup beside it): its hash is still the
         /// one subtitle sites know. Videos changed before hashes were kept are passed over.
         /// </summary>
-        private static bool IsOriginal(string path, SubremoverState state)
+        private bool IsOriginal(string path, SubremoverState state)
         {
             lock (state)
             {
@@ -465,7 +468,8 @@ namespace Emby.Subremover
                 var stamp = MovedVideos.StampOrNull(path);
                 if (BackupLedger.For(state, path).Any(b => b.Result == null || BackupLedger.IsOurOutput(b, stamp))) return false;
             }
-            return !File.Exists(path + ".audioremover.bak");
+            // With a backup folder there's nothing next to the video; AudioRemover's record tells.
+            return !File.Exists(path + ".audioremover.bak") && _otherPlugin?.Wrote(path, MovedVideos.StampOrNull(path)) != true;
         }
 
         private async Task<Outcome> Apply(BaseItem item, string path, ProbeResult before, SubtitlePlan plan, PluginOptions options,
@@ -476,7 +480,7 @@ namespace Emby.Subremover
             if (plan.NeedsRemux)
             {
                 bool keepsBackup;
-                lock (state) keepsBackup = BackupLedger.OriginalOf(state, path, MovedVideos.StampOrNull(path), File.Exists, out _) != null;
+                lock (state) keepsBackup = BackupLedger.OriginalOf(state, path, MovedVideos.StampOrNull(path), File.Exists, out _, _otherPlugin) != null;
                 var noRoom = FreeSpace.ProblemFor(path, options.BackupMode, options.BackupFolder, keepsBackup, (long)options.KeepFreeGb << 30);
                 if (noRoom != null)
                 {
@@ -699,17 +703,6 @@ namespace Emby.Subremover
             return RemuxVerifier.CheckNewFileWhole(newLength, tail.Read, tail.Last, sameAsOriginal);
         }
 
-        /// <summary>A probe for a comparison only: null when it fails, nothing noted against the video.</summary>
-        private ProbeResult QuietProbe(string path)
-        {
-            try
-            {
-                var result = _runner.RunFfprobe(FfmpegArgs.Probe(path), CancellationToken.None).GetAwaiter().GetResult();
-                return result.Success ? _json.DeserializeFromString<ProbeResult>(result.StdOut) : null;
-            }
-            catch (Exception) { return null; }
-        }
-
         private async Task<ProbeResult> Probe(string path, CancellationToken ct)
         {
             var result = await _runner.RunFfprobe(FfmpegArgs.Probe(path), ct).ConfigureAwait(false);
@@ -891,20 +884,11 @@ namespace Emby.Subremover
             BackupEntry kept;
             bool replaced;
             var stamp = MovedVideos.StampOrNull(path);
-            lock (state) kept = BackupLedger.OriginalOf(state, path, stamp, File.Exists, out replaced);
-            if (replaced)
-            {
-                // Size and date alone say "another file"; the probes (slow, so outside the lock) tell a file changed in
-                // place by another program from a new copy.
-                string first;
-                lock (state) first = BackupLedger.For(state, path).FirstOrDefault(b => File.Exists(b.BackupPath))?.BackupPath;
-                var same = first != null && BackupLedger.SameFilm(QuietProbe(first), QuietProbe(path));
-                if (same)
-                {
-                    lock (state) kept = BackupLedger.OriginalOf(state, path, stamp, File.Exists, out replaced, _ => true);
-                    if (kept != null) _log.Info("SubRemover: {0} was changed by another program since SubTools wrote it (same film, new size or date); its first backup stays the original", path);
-                }
-            }
+            lock (state) kept = BackupLedger.OriginalOf(state, path, stamp, File.Exists, out replaced, _otherPlugin);
+            bool ownFile;
+            lock (state) ownFile = BackupLedger.For(state, path).Any(b => BackupLedger.IsOurOutput(b, stamp));
+            if (kept != null && !ownFile)
+                _log.Info("SubRemover: {0} was changed by AudioRemover (or only its date was reset) since SubTools wrote it; its first backup stays the original", path);
             if (replaced)
                 _log.Info("SubRemover: {0} has a backup, but the file was replaced by a new copy since. The new copy gets its own backup; the older one stays on the restore list.", path);
 
@@ -919,7 +903,7 @@ namespace Emby.Subremover
             var result = BackupManager.ReplaceVideo(path, temp, options.BackupMode, options.BackupFolder, kept?.BackupPath);
             lock (state)
             {
-                BackupLedger.Record(state, path, result, kept, replaced, result.Success ? MovedVideos.StampOrNull(path) : null, notes);
+                BackupLedger.Record(state, path, result, kept, replaced, result.Success ? MovedVideos.StampOrNull(path) : null, notes, stamp);
                 state.InProgressBackup = null;
                 store?.Save(state);
             }
