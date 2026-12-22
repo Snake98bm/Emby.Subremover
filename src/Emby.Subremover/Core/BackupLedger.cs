@@ -38,7 +38,7 @@ namespace Emby.Subremover.Core
 
         /// <summary>
         /// Whether the present file still goes back to this backup: it is the file SubTools wrote, that file with only its
-        /// date reset (a copy tool), or that file changed since by AudioRemover.
+        /// date reset (a copy tool), or that file changed since by AudioRemover or MediaHealth.
         /// </summary>
         public static bool StillHoldsOriginal(BackupEntry backup, FileStamp current, OtherPluginRecord other)
         {
@@ -53,7 +53,7 @@ namespace Emby.Subremover.Core
         /// the one SubRemover wrote. Null when it has none or the file was replaced since: a new backup is made then.
         /// </summary>
         /// <param name="replaced">true when the file has backups but isn't the file SubRemover wrote: they are an earlier file's.</param>
-        /// <param name="other">AudioRemover's record, to tell its rewrite of the same file from a new copy; null: not looked at.</param>
+        /// <param name="other">AudioRemover's and MediaHealth's records, to tell their rewrite of the same file from a new copy; null: not looked at.</param>
         public static BackupEntry OriginalOf(SubremoverState state, string path, FileStamp current, Func<string, bool> exists, out bool replaced,
             OtherPluginRecord other = null)
         {
@@ -114,7 +114,7 @@ namespace Emby.Subremover.Core
             Supersede(entry);
         }
 
-        // AudioRemover reads these to see that its file was changed here, not replaced. The latest few are enough.
+        // AudioRemover and MediaHealth read these to see that its file was changed here, not replaced. The latest few are enough.
         private static void NoteStart(BackupEntry entry, FileStamp from)
         {
             if (from == null) return;
