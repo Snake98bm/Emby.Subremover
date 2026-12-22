@@ -165,6 +165,26 @@ namespace Emby.Subremover.Core
             return null;
         }
 
+        /// <summary>
+        /// Compares every kept track of the original with the new file, in kind and codec, the cover-picture mark, and the
+        /// number of data tracks, so a cover turned into a picture track or an extra junk track is noticed. Tracks ffmpeg
+        /// writes anew (MP4 chapter text, timecode) count as data tracks on both sides.
+        /// </summary>
+        public static string CheckTracks(ProbeResult before, ProbeResult after, IEnumerable<int> removedIndexes)
+        {
+            var removed = new HashSet<int>(removedIndexes ?? Enumerable.Empty<int>());
+            string Key(ProbeStream s) => $"{s.codec_type}/{(s.codec_type == "data" ? "data" : s.codec_name)}{(s.IsAttachedPicture ? " (cover picture)" : "")}";
+            var was = before.streams.Where(s => !removed.Contains(s.index)).Select(Key).OrderBy(k => k, StringComparer.Ordinal).ToList();
+            var now = after.streams.Select(Key).OrderBy(k => k, StringComparer.Ordinal).ToList();
+            if (was.SequenceEqual(now)) return null;
+            var gone = was.ToList();
+            foreach (var k in now) gone.Remove(k);
+            var added = now.ToList();
+            foreach (var k in was) added.Remove(k);
+            return "the tracks changed beyond the subtitles" + (gone.Count > 0 ? "; lost: " + string.Join(", ", gone) : "") +
+                   (added.Count > 0 ? "; new: " + string.Join(", ", added) : "");
+        }
+
         /// <returns>A problem unless every stream in <paramref name="languages"/> (by output index) has that language.</returns>
         public static string CheckLanguages(ProbeResult after, IDictionary<int, string> languages)
         {

@@ -1,0 +1,244 @@
+using Emby.Subremover.Core;
+using Emby.Subremover.ScheduledTasks;
+using Xunit;
+using static Emby.Subremover.Tests.TestData;
+
+namespace Emby.Subremover.Tests;
+
+/// <summary>Fixes from the Dec 21 2026 deep review (sub-S1 Medium and Low findings).</summary>
+public class Review1222Tests : IDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "review1222-" + Guid.NewGuid().ToString("N"));
+
+    public Review1222Tests() => Directory.CreateDirectory(_dir);
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_dir, true); } catch { }
+    }
+
+    private string Write(string relative, string text = "x")
+    {
+        var path = Path.Combine(_dir, relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, text);
+        return path;
+    }
+
+    [Fact]
+    public void A_backup_folder_inside_above_or_equal_to_a_library_is_refused()
+    {
+        Assert.NotNull(BackupPaths.OverlapProblem("/media/Movies/backups", new[] { "/media/Movies" }));
+        Assert.NotNull(BackupPaths.OverlapProblem("/media", new[] { "/media/Movies/" }));
+        Assert.NotNull(BackupPaths.OverlapProblem(@"\\nas\Emby\Movies", new[] { "//nas/Emby/Movies/" }));
+        Assert.Null(BackupPaths.OverlapProblem("/media/Movies2", new[] { "/media/Movies" }));
+        Assert.Null(BackupPaths.OverlapProblem("/backups", new[] { "/media/Movies" }));
+        Assert.True(BackupPaths.IsInside("/media/Movies/backups/a.mkv", "/media/Movies/backups"));
+        Assert.False(BackupPaths.IsInside("/media/Movies/backups2/a.mkv", "/media/Movies/backups"));
+    }
+
+    [Fact]
+    public void New_folder_backups_go_in_their_own_subfolder_and_old_ones_are_still_read()
+    {
+        var folder = Path.Combine(_dir, "bak");
+        var video = Write("lib/A/a.srt", "original");
+        var legacy = BackupPaths.Legacy(video, BackupMode.BackupFolder, folder)!;
+        Assert.Contains(Path.DirectorySeparatorChar + BackupPaths.PluginFolder + Path.DirectorySeparatorChar,
+            BackupPaths.For(video, BackupMode.BackupFolder, folder));
+
+        // A backup at the place before 1.6 stays this file's original.
+        Directory.CreateDirectory(Path.GetDirectoryName(legacy)!);
+        File.WriteAllText(legacy, "true original");
+        var temp = Write("lib/A/a.srt.subremover-tmp", "new");
+        var result = BackupManager.Replace(video, temp, BackupMode.BackupFolder, folder);
+        Assert.True(result.Success, result.Message);
+        Assert.Equal(legacy, result.BackupPath);
+        Assert.Equal("true original", File.ReadAllText(legacy));
+        Assert.False(File.Exists(BackupPaths.For(video, BackupMode.BackupFolder, folder)));
+    }
+
+    [Fact]
+    public void An_unreachable_media_share_is_named_plainly()
+    {
+        var problem = RemoveSubtitlesTask.Unreachable(new[] { "/mnt/nas/Movies/" }, _ => false);
+        Assert.Contains("cannot be reached", problem);
+        Assert.Contains("/mnt/nas/Movies/", problem);
+        Assert.Null(RemoveSubtitlesTask.Unreachable(new[] { "/a/", "/b/" }, f => f == "/b/"));
+        Assert.Null(RemoveSubtitlesTask.Unreachable(Array.Empty<string>(), _ => false));
+    }
+
+    [Fact]
+    public void Dolby_vision_lost_in_the_rewrite_is_caught()
+    {
+        var before = Movie(Sub(2, "eng"));
+        before.streams[0].side_data_list = new List<ProbeSideData> { new ProbeSideData { side_data_type = "DOVI configuration record" } };
+        var lost = Movie();
+        var kept = Movie();
+        kept.streams[0].side_data_list = new List<ProbeSideData> { new ProbeSideData { side_data_type = "DOVI configuration record" } };
+
+        Assert.Contains("Dolby Vision", RemuxVerifier.CheckSideData(before, lost, new[] { 2 }));
+        Assert.Null(RemuxVerifier.CheckSideData(before, kept, new[] { 2 }));
+        var args = FfmpegArgs.Remux("/m/a.mp4", "/m/a.mp4.subremover-tmp", "mp4", new[] { 2 });
+        Assert.Contains("unofficial", args);
+        Assert.Contains("-xerror", args);
+    }
+
+    [Fact]
+    public void A_cover_turned_into_a_picture_track_or_a_junk_track_is_caught()
+    {
+        var before = Movie(Sub(2, "eng"));
+        before.streams.Add(new ProbeStream { index = 3, codec_type = "video", codec_name = "mjpeg", disposition = new Dictionary<string, int> { ["attached_pic"] = 1 } });
+        var good = Movie();
+        good.streams.Add(new ProbeStream { index = 2, codec_type = "video", codec_name = "mjpeg", disposition = new Dictionary<string, int> { ["attached_pic"] = 1 } });
+        var cover = Movie();
+        cover.streams.Add(new ProbeStream { index = 2, codec_type = "video", codec_name = "mjpeg", disposition = new Dictionary<string, int> { ["attached_pic"] = 0 } });
+        var junk = Movie();
+        junk.streams.AddRange(good.streams.Skip(2));
+        junk.streams.Add(new ProbeStream { index = 3, codec_type = "data", codec_name = "bin_data" });
+
+        Assert.Null(RemuxVerifier.CheckTracks(before, good, new[] { 2 }));
+        Assert.Contains("cover picture", RemuxVerifier.CheckTracks(before, cover, new[] { 2 }));
+        Assert.Contains("data", RemuxVerifier.CheckTracks(before, junk, new[] { 2 }));
+    }
+
+    [Fact]
+    public void Chapter_text_timecode_and_mkv_covers_are_left_out_of_the_copy()
+    {
+        var mp4 = Movie();
+        mp4.streams.Add(new ProbeStream { index = 2, codec_type = "data", codec_name = "bin_data", codec_tag_string = "text" });
+        mp4.streams.Add(new ProbeStream { index = 3, codec_type = "data", codec_name = "unknown", codec_tag_string = "tmcd" });
+        Assert.Equal(new[] { 2, 3 }, FfmpegArgs.LeftOutOfCopy(mp4, "mp4"));
+        Assert.Empty(FfmpegArgs.LeftOutOfCopy(mp4, "matroska"));
+
+        var mkv = Movie();
+        mkv.streams.Add(new ProbeStream { index = 2, codec_type = "video", codec_name = "mjpeg", disposition = new Dictionary<string, int> { ["attached_pic"] = 1 } });
+        Assert.Equal(new[] { 2 }, FfmpegArgs.LeftOutOfCopy(mkv, "matroska"));
+
+        var args = FfmpegArgs.Remux("/m/a.mkv", "/m/a.mkv.t", "matroska", new[] { 2 }, attach: new List<FfmpegArgs.Attachment>
+        {
+            new FfmpegArgs.Attachment { File = "/m/p.tmp", MimeType = "image/jpeg", Name = "cover.jpg", TypeIndex = 1 }
+        });
+        Assert.Contains("-attach", args);
+        Assert.Contains("-metadata:s:t:1", args);
+        Assert.Contains("-mpegts_m2ts_mode", FfmpegArgs.Remux("/m/a.m2ts", "/m/a.m2ts.subremover-tmp", "mpegts", new int[0]));
+        Assert.DoesNotContain("-mpegts_m2ts_mode", FfmpegArgs.Remux("/m/a.ts", "/m/a.ts.subremover-tmp", "mpegts", new int[0]));
+    }
+
+    [Fact]
+    public void A_new_file_whose_picture_stops_early_fails_unless_the_original_ends_alike()
+    {
+        Assert.Null(RemuxVerifier.CheckNewFileWhole(5400, true, 5399.5, () => null));
+        Assert.Contains("stop before", RemuxVerifier.CheckNewFileWhole(5400, true, 3000, () => false));
+        Assert.Null(RemuxVerifier.CheckNewFileWhole(5400, true, null, () => true));   // a kept subtitle runs on in both
+        Assert.NotNull(RemuxVerifier.CheckNewFileWhole(5400, false, null, () => true));
+        Assert.True(RemuxVerifier.SameTail(true, null, true, null));
+        Assert.False(RemuxVerifier.SameTail(true, 5000, true, null));
+        Assert.Null(RemuxVerifier.SameTail(false, 5000, true, 5000));
+    }
+
+    [Fact]
+    public void A_short_file_is_not_called_damaged_when_the_original_clearly_goes_on()
+    {
+        var after = Movie();
+        after.format.duration = "2700";
+        var reason = RemuxVerifier.Verify(Movie(Sub(2, "eng")), after, 1, 1000, 990, _ => false);
+        Assert.StartsWith("duration changed", reason);
+    }
+
+    [Fact]
+    public void Statistics_are_read_under_older_mkvmerge_names_and_an_unchecked_file_is_not_trusted()
+    {
+        var track = Sub(2, "eng");
+        track.tags["NUMBER_OF_FRAMES-eng"] = "20";
+        Assert.Equal("20", OutputChecks.Statistic(track, "NUMBER_OF_FRAMES"));
+        Assert.True(OutputChecks.HasStatistics(track));
+        Assert.False(OutputChecks.HasStatistics(Sub(3, "eng")));
+    }
+
+    [Fact]
+    public void The_same_film_changed_in_place_keeps_its_first_backup()
+    {
+        ProbeResult P(string codec, int w, string d)
+        {
+            var p = new ProbeResult { format = new ProbeFormat { duration = d } };
+            p.streams.Add(new ProbeStream { index = 0, codec_type = "video", codec_name = codec, width = w, height = 1080 });
+            return p;
+        }
+        Assert.True(BackupLedger.SameFilm(P("hevc", 1920, "5400"), P("hevc", 1920, "5401")));
+        Assert.False(BackupLedger.SameFilm(P("hevc", 1920, "5400"), P("h264", 1920, "5400")));
+        Assert.False(BackupLedger.SameFilm(P("hevc", 1920, "5400"), P("hevc", 3840, "5400")));
+        Assert.False(BackupLedger.SameFilm(P("hevc", 1920, "5400"), P("hevc", 1920, "5200")));
+
+        var state = new SubremoverState();
+        var backup = Write("b/a.mkv", "orig");
+        state.Backups.Add(new BackupEntry { OriginalPath = "/m/a.mkv", BackupPath = backup, CreatedUtc = DateTime.UtcNow, Result = new FileStamp { Size = 1, LastWriteTicksUtc = 1 } });
+        var now = new FileStamp { Size = 2, LastWriteTicksUtc = 2 };
+        Assert.Null(BackupLedger.OriginalOf(state, "/m/a.mkv", now, File.Exists, out var replaced));
+        Assert.True(replaced);
+        Assert.NotNull(BackupLedger.OriginalOf(state, "/m/a.mkv", now, File.Exists, out replaced, _ => true));
+        Assert.False(replaced);
+    }
+
+    [Fact]
+    public void A_hard_stop_during_a_side_by_side_swap_puts_the_original_back()
+    {
+        var video = Path.Combine(_dir, "Film.mkv");
+        var backup = Write("Film.mkv" + BackupPaths.SideBySideSuffix, "original");
+        var state = new SubremoverState { InProgress = video, InProgressBackup = backup };
+
+        Assert.NotNull(Leftovers.RepairSwap(state));
+        Assert.Equal("original", File.ReadAllText(video));
+        Assert.Null(state.InProgressBackup);
+    }
+
+    [Fact]
+    public void A_hard_stop_after_the_swap_lists_the_new_backup_and_before_it_deletes_the_copy()
+    {
+        var video = Write("lib/Film.mkv", "new");
+        var backup = Write("bak/SubTools/lib/Film.mkv", "original");
+        var state = new SubremoverState { InProgress = video, InProgressBackup = backup };
+        Assert.Contains("listed", Leftovers.RepairSwap(state));
+        Assert.Single(state.Backups);
+
+        var video2 = Write("lib/Two.mkv", "original");
+        Write("lib/Two.mkv" + Leftovers.TempSuffix, "half new");
+        var copy = Write("bak/SubTools/lib/Two.mkv", "half");
+        var state2 = new SubremoverState { InProgress = video2, InProgressBackup = copy };
+        Assert.Contains("deleted", Leftovers.RepairSwap(state2));
+        Assert.False(File.Exists(copy));
+        Assert.Empty(state2.Backups);
+    }
+
+    [Fact]
+    public void A_restore_that_fails_leaves_no_copy_and_the_video_in_place()
+    {
+        var video = Write("lib/Film.mkv", "changed");
+        var entry = new BackupEntry { OriginalPath = video, BackupPath = Path.Combine(_dir, "missing", "Film.mkv") };
+        Assert.ThrowsAny<Exception>(() => BackupManager.Restore(entry));
+        Assert.Equal("changed", File.ReadAllText(video));
+        Assert.False(File.Exists(video + Leftovers.RestoreSuffix));
+
+        var backup = Write("bak/Film.mkv", "original");
+        BackupManager.Restore(new BackupEntry { OriginalPath = video, BackupPath = backup });
+        Assert.Equal("original", File.ReadAllText(video));
+        Assert.False(File.Exists(video + Leftovers.OldSuffix));
+    }
+
+    [Fact]
+    public void A_backup_folder_without_its_marker_but_with_listed_backups_stops_the_run()
+    {
+        var folder = Path.Combine(_dir, "bak");
+        Directory.CreateDirectory(folder);
+        Assert.NotNull(BackupPaths.MarkerProblem(folder, listHasBackupsThere: true));
+        Assert.Null(BackupPaths.MarkerProblem(folder, listHasBackupsThere: false));
+        Assert.True(File.Exists(Path.Combine(folder, BackupPaths.MarkerName)));
+        Assert.Null(BackupPaths.MarkerProblem(folder, listHasBackupsThere: true));
+    }
+
+    [Fact]
+    public void Language_tags_that_could_leave_the_folder_become_und()
+    {
+        Assert.Equal("und", Languages.Normalize("../../x"));
+        Assert.Equal("und", Languages.Normalize(new string('a', 40)));
+    }
+}

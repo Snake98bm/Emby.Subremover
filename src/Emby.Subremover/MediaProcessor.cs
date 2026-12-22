@@ -550,7 +550,7 @@ namespace Emby.Subremover
             if (plan.NeedsRemux)
             {
                 var notes = BackupNotes.Describe(path, plan, made, options.OcrModel);
-                if (!await RemuxAndSwap(path, before, plan, options, state, notes, ct, checkedStamp).ConfigureAwait(false)) return Outcome.Failed;
+                if (!await RemuxAndSwap(path, before, plan, options, state, notes, ct, checkedStamp, store).ConfigureAwait(false)) return Outcome.Failed;
                 lock (Totals) Totals.AddRemux(plan);
             }
 
@@ -646,6 +646,12 @@ namespace Emby.Subremover
 
         /// <summary>How long the "does the picture end there" ffprobe may take: a damaged file can keep it reading for minutes.</summary>
         private static readonly TimeSpan MediaEndsByLimit = TimeSpan.FromMinutes(2);
+
+        /// <summary>A rewrite whose new file hasn't grown for this long is stuck (hung share or file): stopped, the video failed.</summary>
+        internal static readonly TimeSpan RewriteStall = TimeSpan.FromMinutes(10);
+
+        /// <summary>A subtitle file grows in large steps (ffmpeg writes in blocks), so its extraction gets longer.</summary>
+        internal static readonly TimeSpan ExtractStall = TimeSpan.FromMinutes(30);
 
         // Do the original's video and audio end where the new file ends? Null when ffprobe can't say (errors, no packets,
         // too slow); only a clear true lets a shorter file pass.
@@ -755,7 +761,7 @@ namespace Emby.Subremover
             }
 
             var temp = job.OutputPath + TempSuffix;
-            var result = await _runner.RunFfmpeg(FfmpegArgs.Extract(videoPath, job.Stream.index, temp, job.ConvertToSrt), ct).ConfigureAwait(false);
+            var result = await _runner.RunFfmpeg(FfmpegArgs.Extract(videoPath, job.Stream.index, temp, job.ConvertToSrt), ct, null, temp, ExtractStall).ConfigureAwait(false);
             var problem = !result.Success
                 ? $"ffmpeg exit {result.ExitCode}: {result.StdErr}"
                 : OutputChecks.TruncationMessage(result.StdErr) ?? OutputChecks.CheckSubtitleFile(temp, job.Stream, isAss, compareCount);
@@ -775,7 +781,7 @@ namespace Emby.Subremover
         }
 
         private async Task<bool> RemuxAndSwap(string path, ProbeResult before, SubtitlePlan plan, PluginOptions options, SubremoverState state,
-            List<string> notes, CancellationToken ct, FileStamp checkedStamp = null)
+            List<string> notes, CancellationToken ct, FileStamp checkedStamp = null, StateStore store = null)
         {
             var muxer = FfmpegArgs.MuxerFor(path);
             if (muxer == null)
@@ -788,10 +794,31 @@ namespace Emby.Subremover
             var temp = path + TempSuffix;
             TryDelete(temp);
             var beforeBytes = new FileInfo(path).Length;
+            // Streams ffmpeg writes anew or can't copy into the same kind of file; to every index below they count as left out.
+            var leftOut = FfmpegArgs.LeftOutOfCopy(before, muxer);
+            var removedIndexes = plan.Remove.Select(s => s.index).Concat(leftOut).Distinct().ToList();
+            var attach = new List<FfmpegArgs.Attachment>();
             _libraryMonitor.ReportFileSystemChangeBeginning(path);
             try
             {
-                var result = await _runner.RunFfmpeg(FfmpegArgs.Remux(path, temp, muxer, plan.Remove.Select(s => s.index), plan.DefaultChanges(), plan.LanguageChanges(), before.NotDefault()), ct).ConfigureAwait(false);
+                var keptAttachments = before.streams.Count(st => st.codec_type == "attachment");
+                foreach (var pic in before.streams.Where(st => leftOut.Contains(st.index) && st.IsAttachedPicture))
+                {
+                    var file = path + ".pic" + pic.index + TempSuffix;
+                    var got = await _runner.RunFfmpeg(FfmpegArgs.ExtractPicture(path, pic.index, file), ct, null, file, RewriteStall).ConfigureAwait(false);
+                    if (!got.Success || !File.Exists(file))
+                    {
+                        NoteProblem(path, $"couldn't keep its cover picture #{pic.index} (exit {got.ExitCode}: {got.StdErr}); the original was left unchanged");
+                        return false;
+                    }
+                    attach.Add(new FfmpegArgs.Attachment
+                    {
+                        StreamIndex = pic.index, File = file, TypeIndex = keptAttachments + attach.Count,
+                        MimeType = pic.Tag("mimetype") ?? (pic.codec_name == "png" ? "image/png" : "image/jpeg"),
+                        Name = pic.Tag("filename") ?? ("cover" + attach.Count + (pic.codec_name == "png" ? ".png" : ".jpg"))
+                    });
+                }
+                var result = await _runner.RunFfmpeg(FfmpegArgs.Remux(path, temp, muxer, removedIndexes, plan.DefaultChanges(), plan.LanguageChanges(), before.NotDefault(), attach), ct, null, temp, RewriteStall).ConfigureAwait(false);
                 var failure = !result.Success ? $"exit {result.ExitCode}: {result.StdErr}" : OutputChecks.TruncationMessage(result.StdErr);
                 if (failure != null)
                 {
@@ -802,8 +829,7 @@ namespace Emby.Subremover
                 }
 
                 var after = await Probe(temp, ct).ConfigureAwait(false);
-                var media = new HashSet<int>(before.streams.Where(st => st.codec_type == "video" || st.codec_type == "audio").Select(st => st.index));
-                var removedIndexes = plan.Remove.Select(s => s.index).ToList();
+                var media = new HashSet<int>(before.streams.Where(st => (st.codec_type == "video" && !st.IsAttachedPicture) || st.codec_type == "audio").Select(st => st.index));
                 var newMedia = new HashSet<int>(media.Select(i => FfmpegArgs.OutputIndex(i, removedIndexes)));
                 // Both files end alike near a point (a kept subtitle running on past the picture in both is fine).
                 bool? SameTailAt(double seconds)
@@ -820,12 +846,13 @@ namespace Emby.Subremover
                                   ? CheckNewTail(temp, newMedia, newLength, () => SameTailAt(newLength), ct)
                                   : null)
                               ?? RemuxVerifier.CheckSideData(before, after, removedIndexes)
+                              ?? RemuxVerifier.CheckTracks(before, after, plan.Remove.Select(st => st.index))
                               ?? (plan.NewDefault != null
-                                  ? RemuxVerifier.CheckDefault(after, FfmpegArgs.OutputIndex(plan.NewDefault.index, plan.Remove.Select(s => s.index)))
+                                  ? RemuxVerifier.CheckDefault(after, FfmpegArgs.OutputIndex(plan.NewDefault.index, removedIndexes))
                                   : null)
                               ?? RemuxVerifier.CheckLanguages(after, plan.LanguageChanges().ToDictionary(
-                                  l => FfmpegArgs.OutputIndex(l.Key, plan.Remove.Select(s => s.index)), l => l.Value))
-                              ?? RemuxVerifier.CheckNotDefault(after, plan.ClearDefault.Select(s => FfmpegArgs.OutputIndex(s.index, plan.Remove.Select(r => r.index))));
+                                  l => FfmpegArgs.OutputIndex(l.Key, removedIndexes), l => l.Value))
+                              ?? RemuxVerifier.CheckNotDefault(after, plan.ClearDefault.Select(s => FfmpegArgs.OutputIndex(s.index, removedIndexes)));
                 if (problem != null)
                 {
                     _log.Error("SubRemover: new file for {0} failed verification ({1}). Original left unchanged.", path, problem);
@@ -844,7 +871,7 @@ namespace Emby.Subremover
                     return false;
                 }
 
-                return Swap(path, temp, options, state, notes);
+                return Swap(path, temp, options, state, notes, store);
             }
             catch (OperationCanceledException)
             {
@@ -853,11 +880,12 @@ namespace Emby.Subremover
             }
             finally
             {
+                foreach (var a in attach) TryDelete(a.File);
                 _libraryMonitor.ReportFileSystemChangeComplete(path, false);
             }
         }
 
-        private bool Swap(string path, string temp, PluginOptions options, SubremoverState state, List<string> notes)
+        private bool Swap(string path, string temp, PluginOptions options, SubremoverState state, List<string> notes, StateStore store = null)
         {
             // The backup that holds this video's original is kept; a backup of an earlier file of the same name is not it.
             BackupEntry kept;
@@ -880,8 +908,21 @@ namespace Emby.Subremover
             if (replaced)
                 _log.Info("SubRemover: {0} has a backup, but the file was replaced by a new copy since. The new copy gets its own backup; the older one stays on the restore list.", path);
 
+            // Noted before the swap: if Emby stops hard in the middle, the next start knows which backup was being made.
+            var planned = kept == null ? BackupPaths.For(path, options.BackupMode, options.BackupFolder) : null;
+            if (planned != null && store != null)
+                lock (state)
+                {
+                    state.InProgressBackup = planned;
+                    store.Save(state);
+                }
             var result = BackupManager.ReplaceVideo(path, temp, options.BackupMode, options.BackupFolder, kept?.BackupPath);
-            lock (state) BackupLedger.Record(state, path, result, kept, replaced, result.Success ? MovedVideos.StampOrNull(path) : null, notes);
+            lock (state)
+            {
+                BackupLedger.Record(state, path, result, kept, replaced, result.Success ? MovedVideos.StampOrNull(path) : null, notes);
+                state.InProgressBackup = null;
+                store?.Save(state);
+            }
             if (result.OlderBackupTo != null)
                 _log.Info("SubRemover: the backup {0} belongs to an earlier file of that name; renamed it to {1}", result.OlderBackupFrom, result.OlderBackupTo);
             if (!result.Success)
@@ -891,7 +932,11 @@ namespace Emby.Subremover
                 return false;
             }
 
-            if (result.Message != null) _log.Debug("SubRemover: {0}: {1}", path, result.Message);
+            if (result.Message != null)
+            {
+                if (UnixPermissions.IsWarning(result.Message)) _log.Warn("SubRemover: {0}: {1}", path, result.Message);
+                else _log.Debug("SubRemover: {0}: {1}", path, result.Message);
+            }
             _log.Info("SubRemover: updated {0}{1}", path, result.BackupPath != null ? " (backup: " + result.BackupPath + ")" : " (no backup kept)");
             return true;
         }

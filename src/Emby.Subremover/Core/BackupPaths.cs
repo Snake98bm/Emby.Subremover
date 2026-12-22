@@ -59,6 +59,26 @@ namespace Emby.Subremover.Core
             return null;
         }
 
+        /// <summary>Written into the backup folder on first use, so an unmounted share (an empty folder on the system disk) shows.</summary>
+        public const string MarkerName = ".subtools-backup-folder";
+
+        /// <summary>
+        /// A problem when the backup folder lacks its marker although the restore list holds backups in it: the share that
+        /// holds it is most likely not mounted, and backups would go to the system disk. Otherwise writes the marker when
+        /// it's missing and returns null.
+        /// </summary>
+        public static string MarkerProblem(string backupFolder, bool listHasBackupsThere)
+        {
+            if (string.IsNullOrWhiteSpace(backupFolder) || !Directory.Exists(backupFolder)) return null;
+            var marker = Path.Combine(backupFolder, MarkerName);
+            if (File.Exists(marker)) return null;
+            if (listHasBackupsThere)
+                return "the backup folder '" + backupFolder + "' doesn't hold the backups the restore list names (is its share mounted?). Nothing was changed";
+            try { File.WriteAllText(marker, "SubTools backup folder. Leave this file here: it shows the folder is the real one.\n"); }
+            catch (Exception) { }
+            return null;
+        }
+
         /// <summary>Whether <paramref name="path"/> lies inside <paramref name="folder"/>.</summary>
         public static bool IsInside(string path, string folder) =>
             !string.IsNullOrWhiteSpace(folder) && !string.IsNullOrEmpty(path) &&

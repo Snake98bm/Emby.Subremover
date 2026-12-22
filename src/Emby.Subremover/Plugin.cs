@@ -588,6 +588,10 @@ namespace Emby.Subremover
         /// <returns>The status line to show under the Restore button.</returns>
         internal StatusItem StartRestore(IList<BackupEntry> chosen)
         {
+            // Asked first, as the new-video watcher does: a restore started while another task holds the gate would restore
+            // nothing, and its ticked list would wait to replace the path filter of a later restore.
+            if (TaskGate.IsBusy)
+                return new StatusItem(RestoreCaption, "Nothing restored: " + TaskGate.BusyMessage + ".", ItemStatus.Warning);
             _pendingRestore = chosen.Select(b => b.BackupPath).ToList();
             _applicationHost.Resolve<ITaskManager>().QueueIfNotRunning<RestoreBackupsTask>();
             return new StatusItem(RestoreCaption,
@@ -908,7 +912,7 @@ namespace Emby.Subremover
                 if (ticked != null && ticked.Count == 0)
                     return new CleanupOutcome { Plan = plan, Note = "Nothing deleted: no file was ticked. " };
                 var old = ScheduledTasks.RemoveSubtitlesTask.CleanOldBackups(options, state, log, DateTime.UtcNow,
-                    ticked == null ? (Func<BackupEntry, bool>)null : b => ticked.Contains(b.BackupPath));
+                    ticked == null ? (Func<BackupEntry, bool>)(b => true) : b => ticked.Contains(b.BackupPath));
                 _state.Save(state);
                 int deleted = 0, failed = 0;
                 long bytes = old.Bytes;

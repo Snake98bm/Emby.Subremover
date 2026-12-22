@@ -145,6 +145,7 @@ namespace Emby.Subremover.Core
                     return;
                 }
 
+                if (UnixPermissions.IsWarning(replaced.Message)) _log.Warn($"SubRemover: {path}: {replaced.Message}");
                 RecordBackup(state, path, replaced, string.Format(BackupNote, result.Removed.Count, result.Removed.Count == 1 ? "" : "s"));
                 Note(path, state);
                 _log.Info($"SubRemover: removed {result.Removed.Count} ad line{(result.Removed.Count == 1 ? "" : "s")} from {path}" +

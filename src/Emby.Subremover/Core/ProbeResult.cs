@@ -62,6 +62,7 @@ namespace Emby.Subremover.Core
         public int index { get; set; }
         public string codec_type { get; set; }
         public string codec_name { get; set; }
+        public string codec_tag_string { get; set; }
         public int width { get; set; }
         public int height { get; set; }
         public Dictionary<string, string> tags { get; set; }
@@ -72,6 +73,9 @@ namespace Emby.Subremover.Core
             side_data_list != null && side_data_list.Any(d => string.Equals(d?.side_data_type, type, StringComparison.OrdinalIgnoreCase));
 
         public bool IsSubtitle => string.Equals(codec_type, "subtitle", StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>A cover picture stored in the file (Matroska attachment, MP4 cover art): one frame, not a picture track.</summary>
+        public bool IsAttachedPicture => Disposition("attached_pic");
 
         public string Tag(string name)
         {

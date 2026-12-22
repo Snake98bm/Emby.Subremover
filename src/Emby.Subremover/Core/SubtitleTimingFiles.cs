@@ -895,7 +895,8 @@ namespace Emby.Subremover.Core
                 SubtitleAdFiles.RecordBackup(state, sub.Path, replaced, string.Format(ShiftNote, SrtTimes.Describe(sub.Result.OffsetMs)));
                 Interlocked.Increment(ref Shifted);
                 Note(sub.Path, state);
-                return replaced.BackupPath != null ? $" (backup: {replaced.BackupPath})" : " (no backup kept)";
+                return (replaced.BackupPath != null ? $" (backup: {replaced.BackupPath})" : " (no backup kept)") +
+                       (UnixPermissions.IsWarning(replaced.Message) ? " - " + replaced.Message : "");
             }
             catch (Exception ex)
             {

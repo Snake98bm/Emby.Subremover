@@ -150,7 +150,25 @@ public sealed class ReviewFixTests : IDisposable
         Assert.Equal("/m/a.mkv", loaded.InProgress);
         Assert.True(loaded.IsRestored("/M/B.MKV"));
         Assert.Single(loaded.Backups);
-        Assert.Equal(new[] { "Emby.Subremover.state.json" }, Directory.GetFiles(_dir).Select(Path.GetFileName));
+        Assert.Equal(new[] { "Emby.Subremover.state.json", "Emby.Subremover.state.json.previous" }, Directory.GetFiles(_dir).Select(Path.GetFileName).OrderBy(n => n));
+    }
+
+    [Fact]
+    public void An_empty_record_falls_back_to_the_save_before()
+    {
+        var store = new StateStore(_dir, new TestJsonSerializer());
+        var state = new SubremoverState();
+        state.MarkRestored("/m/b.mkv");
+        store.Save(state);
+        store.Save(state);
+        File.WriteAllText(Path.Combine(_dir, "Emby.Subremover.state.json"), "");
+        StateStore.LastFallback = null;
+
+        var loaded = new StateStore(_dir, new TestJsonSerializer()).Load();
+
+        Assert.True(loaded.IsRestored("/m/b.mkv"));
+        Assert.NotNull(StateStore.LastFallback);
+        StateStore.LastFallback = null;
     }
 
     [Fact]

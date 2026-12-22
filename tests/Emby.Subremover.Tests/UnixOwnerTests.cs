@@ -53,8 +53,11 @@ public class UnixOwnerTests : IDisposable
 
         // By ids, which BusyBox's chown (Emby's Docker image) understands; it has no --reference.
         Assert.Contains("chown 0:0", calls);
-        Assert.Equal("the file was updated, but it keeps owner/group 1000:1000 instead of the original's 0:0 " +
+        // Then the group alone; when that doesn't take either, a warning that share users may lose access.
+        Assert.Contains("chgrp", calls);
+        Assert.Equal("WARNING: the file was updated, but its group is now 1000 instead of the original's 0, so other programs or share users may lose access " +
                      "(chown: changing ownership of 'x': Operation not permitted)", note);
+        Assert.True(UnixPermissions.IsWarning(note));
     }
 
     [Fact]

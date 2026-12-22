@@ -49,6 +49,8 @@ namespace Emby.Subremover.ScheduledTasks
             {
                 if (!TaskGate.TryEnter("a restore of backups"))
                 {
+                    // Refused: the list ticked on the page is dropped, so a later start never works from an old choice.
+                    Plugin.Instance?.TakePendingRestore();
                     runLog.Summary("SubRemover: another SubRemover task is running - try the restore again when it has finished");
                     return Task.CompletedTask;
                 }
