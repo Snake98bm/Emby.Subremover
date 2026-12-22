@@ -40,6 +40,7 @@ namespace Emby.Subremover
                 applicationHost.Resolve<IJsonSerializer>(),
                 applicationHost.Resolve<ILogManager>().GetLogger(Name));
             _logDirectory = applicationHost.Resolve<IApplicationPaths>().LogDirectoryPath;
+            OtherPlugin = new Core.OtherPluginRecord(applicationHost.Resolve<IApplicationPaths>().PluginConfigurationsPath, applicationHost.Resolve<IJsonSerializer>());
             _state = new StateStore(applicationHost.Resolve<IApplicationPaths>().PluginConfigurationsPath, applicationHost.Resolve<IJsonSerializer>());
             Instance = this;
             RunLog.KeepDays = () => Options.KeepLogDays;
@@ -862,6 +863,9 @@ namespace Emby.Subremover
             finally { TaskGate.Exit(); }
         }
 
+        /// <summary>AudioRemover's list of backups, to tell its changes from a new copy.</summary>
+        internal Core.OtherPluginRecord OtherPlugin { get; }
+
         /// <summary>Follows moved videos in <paramref name="state"/> (saved when something moved). Call while holding the gate.</summary>
         private SubremoverState FollowMoves(SubremoverState state)
         {
@@ -872,7 +876,10 @@ namespace Emby.Subremover
                 RemoveSubtitlesTask.FollowMoves(_libraryManager, Options, state, _state,
                     new Core.SearchOcrStore(paths.PluginConfigurationsPath, _applicationHost.Resolve<IJsonSerializer>()), log);
             }
-            catch (Exception) { }
+            catch (Exception ex)
+            {
+                _applicationHost.Resolve<ILogManager>().GetLogger("SubRemover").Warn("SubRemover: couldn't follow moved videos: {0}", ex.Message);
+            }
             return state;
         }
 

@@ -155,28 +155,66 @@ public class Review1222Tests : IDisposable
         Assert.False(OutputChecks.HasStatistics(Sub(3, "eng")));
     }
 
-    [Fact]
-    public void The_same_film_changed_in_place_keeps_its_first_backup()
-    {
-        ProbeResult P(string codec, int w, string d)
-        {
-            var p = new ProbeResult { format = new ProbeFormat { duration = d } };
-            p.streams.Add(new ProbeStream { index = 0, codec_type = "video", codec_name = codec, width = w, height = 1080 });
-            return p;
-        }
-        Assert.True(BackupLedger.SameFilm(P("hevc", 1920, "5400"), P("hevc", 1920, "5401")));
-        Assert.False(BackupLedger.SameFilm(P("hevc", 1920, "5400"), P("h264", 1920, "5400")));
-        Assert.False(BackupLedger.SameFilm(P("hevc", 1920, "5400"), P("hevc", 3840, "5400")));
-        Assert.False(BackupLedger.SameFilm(P("hevc", 1920, "5400"), P("hevc", 1920, "5200")));
+    private static FileStamp St(long size, long ticks) => new FileStamp { Size = size, LastWriteTicksUtc = ticks };
 
+    private static OtherPluginRecord Other(FileStamp result, List<FileStamp> from, string path = "/m/a.mkv", bool superseded = false, FileStamp backupFile = null) =>
+        new OtherPluginRecord(new List<OtherPluginRecord.SavedBackup>
+        {
+            new OtherPluginRecord.SavedBackup { OriginalPath = path, BackupPath = "/m/other.bak", Result = result, StartedFrom = from, Superseded = superseded }
+        }, _ => backupFile!);
+
+    [Fact]
+    public void A_file_changed_by_the_other_plugin_keeps_its_first_backup_and_a_new_copy_gets_its_own()
+    {
+        var big = 5L << 30;
+        var ours = St(big, 10);
+        var now = St(big - 7, 20);
         var state = new SubremoverState();
-        var backup = Write("b/a.mkv", "orig");
-        state.Backups.Add(new BackupEntry { OriginalPath = "/m/a.mkv", BackupPath = backup, CreatedUtc = DateTime.UtcNow, Result = new FileStamp { Size = 1, LastWriteTicksUtc = 1 } });
-        var now = new FileStamp { Size = 2, LastWriteTicksUtc = 2 };
-        Assert.Null(BackupLedger.OriginalOf(state, "/m/a.mkv", now, File.Exists, out var replaced));
-        Assert.True(replaced);
-        Assert.NotNull(BackupLedger.OriginalOf(state, "/m/a.mkv", now, File.Exists, out replaced, _ => true));
+        state.Backups.Add(new BackupEntry { OriginalPath = "/m/a.mkv", BackupPath = "/m/a.bak", CreatedUtc = DateTime.UtcNow, Result = ours });
+        BackupEntry Pick(FileStamp current, OtherPluginRecord other, out bool replaced) =>
+            BackupLedger.OriginalOf(state, "/m/a.mkv", current, _ => true, out replaced, other);
+
+        Assert.NotNull(Pick(now, Other(now, new List<FileStamp> { St(1, 1), ours }), out var replaced));
         Assert.False(replaced);
+        // An older version of the other plugin: the backup it made is the file written here.
+        Assert.NotNull(Pick(now, Other(now, null, backupFile: ours), out replaced));
+        Assert.False(replaced);
+        // Only the date was reset.
+        Assert.NotNull(Pick(St(big, 99), null, out replaced));
+        Assert.False(replaced);
+
+        // New copies: not on the other list, made from another file there, or there under another path.
+        foreach (var other in new[]
+                 {
+                     null, Other(St(3, 3), new List<FileStamp> { ours }), Other(now, new List<FileStamp> { St(4, 4) }),
+                     Other(now, null, backupFile: St(4, 4)), Other(now, new List<FileStamp> { ours }, "/m/b.mkv"),
+                     Other(now, new List<FileStamp> { ours }, superseded: true)
+                 })
+        {
+            Assert.Null(Pick(now, other, out replaced));
+            Assert.True(replaced);
+        }
+        // A small file of the same size can well be another one.
+        state.Backups[0].Result = St(900, 1);
+        Assert.Null(Pick(St(900, 2), null, out replaced));
+    }
+
+    [Fact]
+    public void The_backup_notes_what_each_rewrite_started_from_and_the_other_record_is_read_from_its_file()
+    {
+        var state = new SubremoverState();
+        var made = new BackupEntry { OriginalPath = "/m/a.mkv", BackupPath = "/m/a.bak" };
+        BackupLedger.Record(state, "/m/a.mkv", new ReplaceResult { Success = true, NewBackup = made }, null, false, St(2, 2), new List<string>(), St(1, 1));
+        BackupLedger.Record(state, "/m/a.mkv", new ReplaceResult { Success = true }, made, false, St(4, 4), new List<string>(), St(3, 3));
+        Assert.Equal(new long[] { 1, 3 }, made.StartedFrom.Select(f => f.Size));
+
+        var json = new TestJsonSerializer();
+        json.SerializeToFile(state, Path.Combine(_dir, OtherPluginRecord.FileName));
+        var other = new OtherPluginRecord(_dir, json);
+        Assert.True(other.Wrote("/M/A.mkv", St(4, 4)));
+        Assert.False(other.Wrote("/m/a.mkv", St(2, 2)));
+        Assert.True(other.ChangedInPlace("/m/a.mkv", St(3, 3), St(4, 4)));
+        Assert.False(new OtherPluginRecord(Path.Combine(_dir, "none"), json).Wrote("/m/a.mkv", St(4, 4)));
     }
 
     [Fact]

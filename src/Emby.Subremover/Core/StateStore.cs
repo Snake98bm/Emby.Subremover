@@ -61,6 +61,12 @@ namespace Emby.Subremover.Core
         public FileStamp Result { get; set; }
 
         /// <summary>
+        /// Size and date of the files its rewrites started from, newest last. AudioRemover looks here to tell a video changed
+        /// by SubTools from a new copy. Null for backups made before 1.6.
+        /// </summary>
+        public List<FileStamp> StartedFrom { get; set; }
+
+        /// <summary>
         /// The backup of an earlier file with this name: the file was replaced by a new copy since. Kept and listed, but
         /// never taken for the new file's original, and only restored when it is ticked on its own.
         /// </summary>
@@ -198,7 +204,7 @@ namespace Emby.Subremover.Core
                 Processed = new Dictionary<string, FileStamp>(Processed, StringComparer.OrdinalIgnoreCase),
                 Restored = new List<string>(Restored),
                 // Copies: a test run may point them at moved videos, and that mustn't reach the real list.
-                Backups = Backups.Select(b => new BackupEntry { OriginalPath = b.OriginalPath, BackupPath = b.BackupPath, CreatedUtc = b.CreatedUtc, LastUsedUtc = b.LastUsedUtc, Changes = b.Changes, Result = b.Result, Superseded = b.Superseded }).ToList(),
+                Backups = Backups.Select(b => new BackupEntry { OriginalPath = b.OriginalPath, BackupPath = b.BackupPath, CreatedUtc = b.CreatedUtc, LastUsedUtc = b.LastUsedUtc, Changes = b.Changes, Result = b.Result, StartedFrom = b.StartedFrom, Superseded = b.Superseded }).ToList(),
                 MadeFiles = MadeFiles,
                 OcrFiles = new Dictionary<string, OcrRecord>(OcrFiles, StringComparer.OrdinalIgnoreCase),
                 OcrWaiting = new Dictionary<string, OcrWaitingVideo>(OcrWaiting, StringComparer.OrdinalIgnoreCase),

@@ -59,7 +59,8 @@ namespace Emby.Subremover.ScheduledTasks
             _checkpoints = new CheckpointStore(appPaths.PluginConfigurationsPath, json);
             var hashes = new OriginalHashStore(appPaths.PluginConfigurationsPath, json);
             _newProcessor = log => new MediaProcessor(runner, libraryMonitor, providerManager, fileSystem, json, log, tessdata, _searchOcr,
-                l => new HashMatchedSubtitles(subtitleManager, hashes, l, "SubRemover"));
+                l => new HashMatchedSubtitles(subtitleManager, hashes, l, "SubRemover"),
+                new OtherPluginRecord(appPaths.PluginConfigurationsPath, json));
         }
 
         /// <summary>What the running run is doing right now, for the status line; null between steps and when idle.</summary>
