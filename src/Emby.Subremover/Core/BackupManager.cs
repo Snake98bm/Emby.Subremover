@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 
 namespace Emby.Subremover.Core
@@ -27,10 +28,27 @@ namespace Emby.Subremover.Core
         /// Puts <paramref name="replacement"/> in place of the subtitle file <paramref name="original"/>, backing the
         /// original up first. A backup already at the usual place is from an earlier run and is kept.
         /// </summary>
-        public static ReplaceResult Replace(string original, string replacement, BackupMode mode, string backupFolder)
+        public static ReplaceResult Replace(string original, string replacement, BackupMode mode, string backupFolder, SubremoverState state = null)
         {
             var usual = BackupPaths.For(original, mode, backupFolder);
-            return ReplaceVideo(original, replacement, mode, backupFolder, usual != null && File.Exists(usual) ? usual : null);
+            var keep = usual != null && File.Exists(usual) && !IsEarlierFilesBackup(state, original, usual) ? usual : null;
+            var result = ReplaceVideo(original, replacement, mode, backupFolder, keep);
+            if (state != null && result.OlderBackupTo != null)
+                lock (state) BackupLedger.NoteSetAside(state, original, result);
+            return result;
+        }
+
+        /// <summary>
+        /// The backup at the usual place belongs to an earlier file: the list recorded what SubTools wrote back then, and
+        /// the file there now is another one (a new download took its place). A backup without that record is kept.
+        /// </summary>
+        internal static bool IsEarlierFilesBackup(SubremoverState state, string original, string backup)
+        {
+            if (state == null) return false;
+            BackupEntry entry;
+            lock (state) entry = state.Backups.FirstOrDefault(b => string.Equals(b.BackupPath, backup, StringComparison.OrdinalIgnoreCase));
+            if (entry == null || entry.Result == null) return false;
+            return entry.Superseded || !BackupLedger.IsOurOutput(entry, FileStamp.OrNull(original));
         }
 
         /// <summary>
@@ -148,9 +166,24 @@ namespace Emby.Subremover.Core
         public const string OlderMark = ".older-";
 
         /// <summary>Deletes <paramref name="original"/>, backing it up first (restoring the backup brings it back).</summary>
-        public static ReplaceResult Remove(string original, BackupMode mode, string backupFolder)
+        public static ReplaceResult Remove(string original, BackupMode mode, string backupFolder, SubremoverState state = null)
         {
             var backup = BackupPaths.For(original, mode, backupFolder);
+            string olderFrom = null, olderTo = null;
+            if (backup != null && File.Exists(backup) && IsEarlierFilesBackup(state, original, backup))
+            {
+                // an earlier file's backup is in the way: set aside, so this file gets a backup of its own
+                try
+                {
+                    olderTo = FreeOlderName(backup);
+                    File.Move(backup, olderTo);
+                    olderFrom = backup;
+                }
+                catch (Exception ex)
+                {
+                    return new ReplaceResult { Message = "could not set aside an earlier file's backup, it was left as it was: " + ex.Message };
+                }
+            }
             var newBackup = backup != null && !File.Exists(backup);
             try
             {
@@ -173,12 +206,17 @@ namespace Emby.Subremover.Core
                 if (mode == BackupMode.BackupFolder && newBackup && File.Exists(original)) TryDelete(backup);
                 return new ReplaceResult { Message = "could not back it up and delete it, it was left as it was: " + ex.Message };
             }
-            return new ReplaceResult
+            var done = new ReplaceResult
             {
                 Success = true,
                 BackupPath = backup,
+                OlderBackupFrom = olderFrom,
+                OlderBackupTo = olderTo,
                 NewBackup = newBackup ? new BackupEntry { OriginalPath = original, BackupPath = backup, CreatedUtc = DateTime.UtcNow } : null
             };
+            if (state != null && olderTo != null)
+                lock (state) BackupLedger.NoteSetAside(state, original, done);
+            return done;
         }
 
         /// <summary>

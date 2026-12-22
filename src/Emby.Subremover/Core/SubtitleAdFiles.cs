@@ -137,7 +137,7 @@ namespace Emby.Subremover.Core
 
                 var temp = path + Leftovers.TempSuffix;
                 File.WriteAllBytes(temp, SrtAdCleaner.Encode(file, result.Text));
-                var replaced = BackupManager.Replace(path, temp, _backupMode, _backupFolder);
+                var replaced = BackupManager.Replace(path, temp, _backupMode, _backupFolder, state);
                 if (!replaced.Success)
                 {
                     System.Threading.Interlocked.Increment(ref Failed);
@@ -181,6 +181,7 @@ namespace Emby.Subremover.Core
                     {
                         earlier.Changes = (earlier.Changes ?? new List<string>()).Concat(new[] { note }).ToList();
                         if (now != null) earlier.Result = now;
+                        earlier.LastUsedUtc = DateTime.UtcNow;
                     }
                 }
             }

@@ -566,7 +566,9 @@ namespace Emby.Subremover.ScheduledTasks
                 try
                 {
                     List<string> gone;
-                    lock (state) gone = GoneVideos.Forget(state, allPaths, LibraryFolders(_libraryManager, options), File.Exists, Directory.Exists);
+                    lock (state) gone = GoneVideos.Forget(state, allPaths, LibraryFolders(_libraryManager, options), File.Exists,
+                        // a mount point that is there but empty (share not mounted on Linux/Docker) counts as away
+                        dir => Directory.Exists(dir) && Directory.EnumerateFileSystemEntries(dir).Any());
                     if (gone.Count > 0)
                     {
                         _store.Save(state);
@@ -1099,7 +1101,7 @@ namespace Emby.Subremover.ScheduledTasks
         internal static List<BackupEntry> OldBackups(PluginOptions options, SubremoverState state, DateTime now)
         {
             int DaysFor(BackupEntry b) => SubtitleAdFiles.IsSubtitleBackup(b) ? options.SubtitleBackupRetentionDays : options.BackupRetentionDays;
-            return state.Backups.Where(b => DaysFor(b) > 0 && b.CreatedUtc < now.AddDays(-DaysFor(b))).ToList();
+            return state.Backups.Where(b => DaysFor(b) > 0 && b.AgeFromUtc() < now.AddDays(-DaysFor(b))).ToList();
         }
 
         /// <summary>

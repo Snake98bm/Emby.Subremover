@@ -300,7 +300,7 @@ namespace Emby.Subremover
             LogPlan(path, plan, options.VideoStepsTestOnly);
             if (tested != null) _log.Info(tested);
             if (options.VideoStepsTestOnly) return new Checked { Outcome = Outcome.WouldChange, Plan = plan, Guessed = guessed };
-            return new Checked { Item = item, Path = path, Before = before, Plan = plan, Guessed = guessed };
+            return new Checked { Item = item, Path = path, Before = before, Plan = plan, Guessed = guessed, Stamp = stamp };
         }
 
         /// <summary>
@@ -396,6 +396,14 @@ namespace Emby.Subremover
                 return Outcome.NothingToDo;
             }
 
+            // The plan was made for the file as it was checked. A new copy put in its place since (Radarr, a new rip)
+            // needs a plan of its own: the next run makes it.
+            if (video.Stamp != null && !video.Stamp.Matches(FileStamp.OrNull(path)))
+            {
+                _log.Info("SubRemover: {0} changed after it was checked (replaced by a new copy?); leaving it for the next run", path);
+                return Outcome.NothingToDo;
+            }
+
             lock (state)
             {
                 state.InProgress = path;
@@ -403,7 +411,7 @@ namespace Emby.Subremover
             }
             try
             {
-                return await Apply(video.Item, path, video.Before, video.Plan, options, state, store, ct).ConfigureAwait(false);
+                return await Apply(video.Item, path, video.Before, video.Plan, options, state, store, ct, video.Stamp).ConfigureAwait(false);
             }
             finally
             {
@@ -428,6 +436,9 @@ namespace Emby.Subremover
 
             /// <summary>What reading the subtitle text found (languages guessed, wrong tags, SDH), for the run's totals.</summary>
             public RunTotals Guessed { get; set; }
+
+            /// <summary>The video's size and date when it was checked: a file replaced since is left for the next run.</summary>
+            public FileStamp Stamp { get; set; }
 
             public static Checked Finished(Outcome outcome) => new Checked { Outcome = outcome };
         }
@@ -458,7 +469,7 @@ namespace Emby.Subremover
         }
 
         private async Task<Outcome> Apply(BaseItem item, string path, ProbeResult before, SubtitlePlan plan, PluginOptions options,
-            SubremoverState state, StateStore store, CancellationToken ct)
+            SubremoverState state, StateStore store, CancellationToken ct, FileStamp checkedStamp = null)
         {
             // Before anything is written: is there room for the new file (and the backup copy)? A full disk leaves the
             // video alone until a later run; it doesn't count as a failure of the video.
@@ -539,7 +550,7 @@ namespace Emby.Subremover
             if (plan.NeedsRemux)
             {
                 var notes = BackupNotes.Describe(path, plan, made, options.OcrModel);
-                if (!await RemuxAndSwap(path, before, plan, options, state, notes, ct).ConfigureAwait(false)) return Outcome.Failed;
+                if (!await RemuxAndSwap(path, before, plan, options, state, notes, ct, checkedStamp).ConfigureAwait(false)) return Outcome.Failed;
                 lock (Totals) Totals.AddRemux(plan);
             }
 
@@ -725,7 +736,7 @@ namespace Emby.Subremover
         }
 
         private async Task<bool> RemuxAndSwap(string path, ProbeResult before, SubtitlePlan plan, PluginOptions options, SubremoverState state,
-            List<string> notes, CancellationToken ct)
+            List<string> notes, CancellationToken ct, FileStamp checkedStamp = null)
         {
             var muxer = FfmpegArgs.MuxerFor(path);
             if (muxer == null)
@@ -767,6 +778,14 @@ namespace Emby.Subremover
                     NoteProblem(path, problem.StartsWith(RemuxVerifier.DamagedReasonStart, StringComparison.Ordinal)
                         ? $"the video {problem}. It was left unchanged, and runs skip it until the file is replaced"
                         : $"the rewritten file failed verification ({problem}); the original was left unchanged");
+                    TryDelete(temp);
+                    return false;
+                }
+
+                // replaced while ffmpeg ran: the new file holds the old copy's tracks, so it must not take the new copy's place
+                if (checkedStamp != null && !checkedStamp.Matches(FileStamp.OrNull(path)))
+                {
+                    _log.Warn("SubRemover: {0} was replaced while it was being rewritten; the new copy was left as it is", path);
                     TryDelete(temp);
                     return false;
                 }

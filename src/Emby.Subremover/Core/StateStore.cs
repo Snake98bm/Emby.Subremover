@@ -17,6 +17,19 @@ namespace Emby.Subremover.Core
             return new FileStamp { Size = info.Length, LastWriteTicksUtc = info.LastWriteTimeUtc.Ticks };
         }
 
+        /// <summary>The file's size and date, or null when it can't be read.</summary>
+        public static FileStamp OrNull(string path)
+        {
+            try
+            {
+                return File.Exists(path) ? Of(path) : null;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
         public bool Matches(FileStamp other) =>
             other != null && other.Size == Size && other.LastWriteTicksUtc == LastWriteTicksUtc;
     }
@@ -26,6 +39,14 @@ namespace Emby.Subremover.Core
         public string OriginalPath { get; set; }
         public string BackupPath { get; set; }
         public DateTime CreatedUtc { get; set; }
+
+        /// <summary>
+        /// When a later rewrite last relied on this backup (it was kept as the original). The age rule counts from the
+        /// later of this and <see cref="CreatedUtc"/>, so the newest change stays undoable for the full period.
+        /// </summary>
+        public DateTime? LastUsedUtc { get; set; }
+
+        public DateTime AgeFromUtc() => LastUsedUtc.HasValue && LastUsedUtc.Value > CreatedUtc ? LastUsedUtc.Value : CreatedUtc;
 
         /// <summary>
         /// What SubRemover changed (one or two lines, see BackupNotes), shown in the restore list. Null for backups made
@@ -174,7 +195,7 @@ namespace Emby.Subremover.Core
                 Processed = new Dictionary<string, FileStamp>(Processed, StringComparer.OrdinalIgnoreCase),
                 Restored = new List<string>(Restored),
                 // Copies: a test run may point them at moved videos, and that mustn't reach the real list.
-                Backups = Backups.Select(b => new BackupEntry { OriginalPath = b.OriginalPath, BackupPath = b.BackupPath, CreatedUtc = b.CreatedUtc, Changes = b.Changes, Result = b.Result, Superseded = b.Superseded }).ToList(),
+                Backups = Backups.Select(b => new BackupEntry { OriginalPath = b.OriginalPath, BackupPath = b.BackupPath, CreatedUtc = b.CreatedUtc, LastUsedUtc = b.LastUsedUtc, Changes = b.Changes, Result = b.Result, Superseded = b.Superseded }).ToList(),
                 MadeFiles = MadeFiles,
                 OcrFiles = new Dictionary<string, OcrRecord>(OcrFiles, StringComparer.OrdinalIgnoreCase),
                 OcrWaiting = new Dictionary<string, OcrWaitingVideo>(OcrWaiting, StringComparer.OrdinalIgnoreCase),
