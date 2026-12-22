@@ -413,6 +413,9 @@ namespace Emby.Subremover
 
         /// <summary>Shown instead when nothing was recorded (older backups).</summary>
         public string ChangesNote { get; set; }
+
+        /// <summary>The video there now isn't the file SubTools wrote: it was replaced or changed since the backup.</summary>
+        public bool Newer { get; set; }
     }
 
     public class LogViewDto
@@ -557,7 +560,8 @@ namespace Emby.Subremover
                     Missing = !File.Exists(b.BackupPath),
                     Changes = (b.Changes ?? new List<string>())
                         .Select(c => c == Core.BackupNotes.OldDefaultNote ? Core.BackupNotes.OldDefaultNoteShown : c).ToList(),
-                    ChangesNote = b.Changes == null ? "Changes weren't recorded (backup made before 0.7.7)" : null
+                    ChangesNote = b.Changes == null ? "Changes weren't recorded (backup made before 0.7.7)" : null,
+                    Newer = !ScheduledTasks.RestoreBackupsTask.IsOurs(ofKind, b)
                 }).ToList()
             };
         }

@@ -82,6 +82,25 @@ public sealed class FfmpegIntegrationTests : IDisposable
     }
 
     [Fact]
+    public async Task A_rewrite_leaves_subtitles_without_a_default_mark_unmarked()
+    {
+        RequireFfmpeg();
+        var ct = TestContext.Current.CancellationToken;
+        var video = await MakeSampleVideo("No Default (2020).mkv");
+        var before = await Probe(video);
+        Assert.DoesNotContain(before.streams, s => s.IsSubtitle && s.Disposition("default"));
+
+        var temp = video + ".subremover-tmp";
+        var remux = await _runner.RunFfmpeg(FfmpegArgs.Remux(video, temp, "matroska", new[] { 5 }, null, null, before.NotDefault()), ct);
+        Assert.True(remux.Success, remux.StdErr);
+
+        var after = await Probe(temp);
+        Assert.Equal(3, after.Count("subtitle"));
+        Assert.DoesNotContain(after.streams, s => s.IsSubtitle && s.Disposition("default"));
+        Assert.Contains(after.streams, s => s.IsSubtitle && s.Disposition("forced"));
+    }
+
+    [Fact]
     public async Task Removes_unwanted_subtitles_and_the_result_passes_verification()
     {
         RequireFfmpeg();

@@ -14,6 +14,11 @@ namespace Emby.Subremover.Core
         public const string OldSuffix = ".subremover-old";
 
         /// <summary>
+        /// A newer copy of a video that a restore put a backup back over: kept under this name, never deleted by SubTools.
+        /// </summary>
+        public const string NewerSuffix = ".subtools-newer";
+
+        /// <summary>
         /// After a crash between "original set aside" and "new file in place": puts the original back. When the video is
         /// there, the set-aside copy is a leftover and <see cref="Clean"/> deletes it.
         /// </summary>

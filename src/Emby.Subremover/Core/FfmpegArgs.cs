@@ -52,8 +52,13 @@ namespace Emby.Subremover.Core
 
         /// <param name="setDefault">Default flags to change, by input stream index: true sets it, false clears it.</param>
         /// <param name="setLanguage">Language tags to write, by input stream index.</param>
+        /// <param name="notDefault">
+        /// Video, audio and subtitle streams (input index) whose default flag is off in the input. Each gets an explicit
+        /// "-default": without any disposition argument, ffmpeg marks the first track of a kind default when none of that
+        /// kind is, so a film that played without subtitles would start with them on.
+        /// </param>
         public static IList<string> Remux(string input, string output, string muxer, IEnumerable<int> removeStreamIndexes,
-            IDictionary<int, bool> setDefault = null, IDictionary<int, string> setLanguage = null)
+            IDictionary<int, bool> setDefault = null, IDictionary<int, string> setLanguage = null, IEnumerable<int> notDefault = null)
         {
             var removed = removeStreamIndexes.OrderBy(i => i).ToList();
             var args = new List<string> { "-hide_banner", "-nostdin", "-v", "error", "-y", "-i", input, "-map", "0" };
@@ -65,7 +70,11 @@ namespace Emby.Subremover.Core
             args.AddRange(new[] { "-c", "copy", "-map_metadata", "0", "-map_chapters", "0" });
 
             // "+default"/"-default" change only that flag; a plain value would also wipe forced and hearing_impaired.
-            foreach (var change in (setDefault ?? new Dictionary<int, bool>()).OrderBy(c => c.Key))
+            var changes = new SortedDictionary<int, bool>();
+            foreach (var index in notDefault ?? Enumerable.Empty<int>())
+                if (!removed.Contains(index)) changes[index] = false;
+            foreach (var change in setDefault ?? new Dictionary<int, bool>()) changes[change.Key] = change.Value;
+            foreach (var change in changes)
             {
                 args.Add("-disposition:" + OutputIndex(change.Key, removed));
                 args.Add(change.Value ? "+default" : "-default");

@@ -741,7 +741,7 @@ namespace Emby.Subremover
             _libraryMonitor.ReportFileSystemChangeBeginning(path);
             try
             {
-                var result = await _runner.RunFfmpeg(FfmpegArgs.Remux(path, temp, muxer, plan.Remove.Select(s => s.index), plan.DefaultChanges(), plan.LanguageChanges()), ct).ConfigureAwait(false);
+                var result = await _runner.RunFfmpeg(FfmpegArgs.Remux(path, temp, muxer, plan.Remove.Select(s => s.index), plan.DefaultChanges(), plan.LanguageChanges(), before.NotDefault()), ct).ConfigureAwait(false);
                 var failure = !result.Success ? $"exit {result.ExitCode}: {result.StdErr}" : OutputChecks.TruncationMessage(result.StdErr);
                 if (failure != null)
                 {
