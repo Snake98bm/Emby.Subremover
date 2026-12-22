@@ -752,7 +752,7 @@ namespace Emby.Subremover
         /// <summary>Starts looking (unless a look or delete is going) and says what is going on.</summary>
         internal CleanupView StartCleanupLook()
         {
-            _cleanup.Start("look", () => Saved(new CleanupOutcome { Plan = PlanCleanup(_state.Load(), Options) }));
+            _cleanup.Start("look", () => Saved(new CleanupOutcome { Plan = PlanCleanup(FollowedState(), Options) }));
             return CleanupState();
         }
 
@@ -847,6 +847,31 @@ namespace Emby.Subremover
             };
         }
 
+        /// <summary>
+        /// The state with moved or renamed videos followed (their backups would otherwise show as "On no list"). Only when
+        /// no other task is going; otherwise as saved.
+        /// </summary>
+        private SubremoverState FollowedState()
+        {
+            if (!TaskGate.TryEnter()) return _state.Load();
+            try { return FollowMoves(_state.Load()); }
+            finally { TaskGate.Exit(); }
+        }
+
+        /// <summary>Follows moved videos in <paramref name="state"/> (saved when something moved). Call while holding the gate.</summary>
+        private SubremoverState FollowMoves(SubremoverState state)
+        {
+            try
+            {
+                var log = _applicationHost.Resolve<ILogManager>().GetLogger("SubRemover");
+                var paths = _applicationHost.Resolve<IApplicationPaths>();
+                RemoveSubtitlesTask.FollowMoves(_libraryManager, Options, state, _state,
+                    new Core.SearchOcrStore(paths.PluginConfigurationsPath, _applicationHost.Resolve<IJsonSerializer>()), log);
+            }
+            catch (Exception) { }
+            return state;
+        }
+
         /// <summary>What "Clean up old backup files" would delete: the listed backups past their time, and backup files
         /// in the libraries that are on no list (left behind by versions before 1.0.9).</summary>
         internal CleanupPlan PlanCleanup(SubremoverState state, PluginOptions options)
@@ -875,7 +900,7 @@ namespace Emby.Subremover
                 return new CleanupOutcome { Plan = PlanCleanup(_state.Load(), options), Note = "Nothing deleted: another SubRemover task is going. Try again when it has finished. " };
             try
             {
-                var state = _state.Load();
+                var state = FollowMoves(_state.Load());
                 var plan = PlanCleanup(state, options);
                 if (plan.Key != key)
                     return new CleanupOutcome { Plan = plan, Note = "Nothing deleted: the backups changed since they were counted. " };

@@ -693,6 +693,17 @@ namespace Emby.Subremover
             return RemuxVerifier.CheckNewFileWhole(newLength, tail.Read, tail.Last, sameAsOriginal);
         }
 
+        /// <summary>A probe for a comparison only: null when it fails, nothing noted against the video.</summary>
+        private ProbeResult QuietProbe(string path)
+        {
+            try
+            {
+                var result = _runner.RunFfprobe(FfmpegArgs.Probe(path), CancellationToken.None).GetAwaiter().GetResult();
+                return result.Success ? _json.DeserializeFromString<ProbeResult>(result.StdOut) : null;
+            }
+            catch (Exception) { return null; }
+        }
+
         private async Task<ProbeResult> Probe(string path, CancellationToken ct)
         {
             var result = await _runner.RunFfprobe(FfmpegArgs.Probe(path), ct).ConfigureAwait(false);
@@ -851,7 +862,21 @@ namespace Emby.Subremover
             // The backup that holds this video's original is kept; a backup of an earlier file of the same name is not it.
             BackupEntry kept;
             bool replaced;
-            lock (state) kept = BackupLedger.OriginalOf(state, path, MovedVideos.StampOrNull(path), File.Exists, out replaced);
+            var stamp = MovedVideos.StampOrNull(path);
+            lock (state) kept = BackupLedger.OriginalOf(state, path, stamp, File.Exists, out replaced);
+            if (replaced)
+            {
+                // Size and date alone say "another file"; the probes (slow, so outside the lock) tell a file changed in
+                // place by another program from a new copy.
+                string first;
+                lock (state) first = BackupLedger.For(state, path).FirstOrDefault(b => File.Exists(b.BackupPath))?.BackupPath;
+                var same = first != null && BackupLedger.SameFilm(QuietProbe(first), QuietProbe(path));
+                if (same)
+                {
+                    lock (state) kept = BackupLedger.OriginalOf(state, path, stamp, File.Exists, out replaced, _ => true);
+                    if (kept != null) _log.Info("SubRemover: {0} was changed by another program since SubTools wrote it (same film, new size or date); its first backup stays the original", path);
+                }
+            }
             if (replaced)
                 _log.Info("SubRemover: {0} has a backup, but the file was replaced by a new copy since. The new copy gets its own backup; the older one stays on the restore list.", path);
 

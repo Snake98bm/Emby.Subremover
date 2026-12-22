@@ -38,17 +38,40 @@ namespace Emby.Subremover.Core
         /// the one SubRemover wrote. Null when it has none or the file was replaced since: a new backup is made then.
         /// </summary>
         /// <param name="replaced">true when the file has backups but isn't the file SubRemover wrote: they are an earlier file's.</param>
-        public static BackupEntry OriginalOf(SubremoverState state, string path, FileStamp current, Func<string, bool> exists, out bool replaced)
+        /// <param name="sameFilm">
+        /// Asked when the size and date say "another file": whether the backup and the present file are still the same film
+        /// (length, picture codec and frame size alike), as after another program (AudioRemover, a tag editor, a copy that
+        /// resets dates) changed it in place. Then the first backup stays the original. Null keeps the size-and-date rule.
+        /// </param>
+        public static BackupEntry OriginalOf(SubremoverState state, string path, FileStamp current, Func<string, bool> exists, out bool replaced,
+            Func<string, bool> sameFilm = null)
         {
             var mine = For(state, path);
             replaced = false;
             if (mine.Count == 0) return null;
             if (!mine.Any(b => IsOurOutput(b, current)))
             {
+                var first = mine.FirstOrDefault(b => exists(b.BackupPath));
+                if (first != null && sameFilm != null && sameFilm(first.BackupPath)) return first;
                 replaced = true;
                 return null;
             }
             return mine.FirstOrDefault(b => exists(b.BackupPath));
+        }
+
+        /// <summary>
+        /// Whether two probes are of the same film: lengths within a few seconds, and the first picture track's codec and
+        /// frame size alike. False when either can't be told.
+        /// </summary>
+        public static bool SameFilm(ProbeResult a, ProbeResult b)
+        {
+            if (a == null || b == null) return false;
+            if (!a.DurationSeconds.HasValue || !b.DurationSeconds.HasValue) return false;
+            if (Math.Abs(a.DurationSeconds.Value - b.DurationSeconds.Value) > RemuxVerifier.DurationToleranceSeconds) return false;
+            var va = a.streams.FirstOrDefault(s => s.codec_type == "video");
+            var vb = b.streams.FirstOrDefault(s => s.codec_type == "video");
+            if (va == null || vb == null) return false;
+            return string.Equals(va.codec_name, vb.codec_name, StringComparison.OrdinalIgnoreCase) && va.width == vb.width && va.height == vb.height && va.width > 0;
         }
 
         public const string SupersededNote = "Backup of an earlier file with this name; the file was replaced by a new copy since. Restoring it overwrites the new copy.";

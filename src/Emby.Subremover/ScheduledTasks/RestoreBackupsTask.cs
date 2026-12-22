@@ -21,8 +21,14 @@ namespace Emby.Subremover.ScheduledTasks
         private readonly StateStore _store;
         private ILogger _log;
 
-        public RestoreBackupsTask(ILibraryMonitor libraryMonitor, ILogManager logManager, IJsonSerializer json, IApplicationPaths appPaths)
+        private readonly ILibraryManager _libraryManager;
+        private readonly SearchOcrStore _searchOcr;
+
+        public RestoreBackupsTask(ILibraryMonitor libraryMonitor, ILogManager logManager, IJsonSerializer json, IApplicationPaths appPaths,
+            ILibraryManager libraryManager = null)
         {
+            _libraryManager = libraryManager;
+            _searchOcr = new SearchOcrStore(appPaths.PluginConfigurationsPath, json);
             _libraryMonitor = libraryMonitor;
             _embyLog = logManager.GetLogger("SubRemover");
             _log = _embyLog;
@@ -105,8 +111,11 @@ namespace Emby.Subremover.ScheduledTasks
                         entry.BackupPath, entry.OriginalPath);
                     return null;
                 }
-                _log.Warn("SubRemover: backup {0} is missing, forgetting it", entry.BackupPath);
-                state.Backups.Remove(entry);
+                // Not forgotten here: the video may have moved with its backup. "Clean up old backup files" forgets it once
+                // the owner confirms.
+                _log.Warn("SubRemover: backup {0} can't be found (the video's folder may have been renamed or moved). Nothing restored for {1}; it stays on the list.",
+                    entry.BackupPath, entry.OriginalPath);
+                return null;
             }
             return null;
         }
@@ -160,6 +169,13 @@ namespace Emby.Subremover.ScheduledTasks
                 foreach (var file in Leftovers.Clean(state.InProgress)) _log.Info("SubRemover: deleted leftover {0} from an interrupted run", file);
                 state.InProgress = null;
                 _store.Save(state);
+            }
+
+            // Videos whose folder was renamed or moved: their backups follow them first, so they are found.
+            if (_libraryManager != null)
+            {
+                try { ScheduledTasks.RemoveSubtitlesTask.FollowMoves(_libraryManager, options, state, _store, _searchOcr, _log); }
+                catch (Exception ex) { _log.Warn("SubRemover: couldn't follow moved videos: {0}", ex.Message); }
             }
 
             // Started from the Restore button: exactly the backups left ticked there. From Scheduled Tasks: the path filter.

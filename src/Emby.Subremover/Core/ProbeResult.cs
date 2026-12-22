@@ -62,6 +62,8 @@ namespace Emby.Subremover.Core
         public int index { get; set; }
         public string codec_type { get; set; }
         public string codec_name { get; set; }
+        public int width { get; set; }
+        public int height { get; set; }
         public Dictionary<string, string> tags { get; set; }
         public Dictionary<string, int> disposition { get; set; }
         public List<ProbeSideData> side_data_list { get; set; }

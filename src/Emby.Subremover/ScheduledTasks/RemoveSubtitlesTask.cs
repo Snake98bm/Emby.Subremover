@@ -292,11 +292,6 @@ namespace Emby.Subremover.ScheduledTasks
                 _store.Save(state);
             }
 
-            // Also at the start: a run that is stopped or fails never reaches the clean-up at its end, and old backups
-            // then pile up for as long as no run finishes.
-            try { CleanOldBackups(options, state); }
-            catch (Exception ex) { _log.ErrorException("SubRemover: cleaning up old backups failed", ex); }
-
             if (recheckAll && !options.VideoStepsTestOnly)
             {
                 _log.Info("SubRemover: 'Re-check every video' is on - clearing the processed and restored lists");
@@ -329,6 +324,12 @@ namespace Emby.Subremover.ScheduledTasks
             }
             _log.Info("SubRemover: {0} video files to check", items.Count);
             FollowMovedVideos(history, items, options.VideoStepsTestOnly);
+            // Also at the start: a run that is stopped or fails never reaches the clean-up at its end, and old backups
+            // then pile up for as long as no run finishes. After moved videos are followed, so their backups aren't
+            // taken for gone.
+            if (options.VideoStepsTestOnly) FollowMovedVideos(state, items, false);
+            try { CleanOldBackups(options, state); }
+            catch (Exception ex) { _log.ErrorException("SubRemover: cleaning up old backups failed", ex); }
 
             var counts = Enum.GetValues(typeof(Outcome)).Cast<Outcome>().ToDictionary(o => o, o => 0);
             var limit = LimitFor(options, newVideosOnly: newVideos != null);
@@ -937,6 +938,24 @@ namespace Emby.Subremover.ScheduledTasks
         {
             if (path.EndsWith("/") || path.EndsWith("\\")) return path;
             return path + (path.Contains("/") ? "/" : "\\");
+        }
+
+        /// <summary>
+        /// Follows videos moved or renamed on the share (see <see cref="MovedVideos.Reconnect"/>) for the restore task and
+        /// "Clean up old backup files", so a moved video's backup is neither forgotten nor offered for deletion. Saves the
+        /// state when something moved. Call while holding <see cref="TaskGate"/>.
+        /// </summary>
+        internal static List<MovedVideos.Move> FollowMoves(ILibraryManager libraryManager, PluginOptions options, SubremoverState state,
+            StateStore store, SearchOcrStore searchOcr, ILogger log)
+        {
+            var paths = FindVideos(libraryManager, options, null, log).Select(i => i.Path).ToList();
+            var moves = MovedVideos.Reconnect(state, paths, File.Exists, MovedVideos.StampOrNull);
+            if (moves.Count == 0) return moves;
+            store.Save(state);
+            searchOcr?.ApplyMoves(moves);
+            log.Info($"SubRemover: {moves.Count} video{(moves.Count == 1 ? "" : "s")} moved since an earlier run; their records and backups now follow them" +
+                     string.Concat(moves.Take(10).Select(m => $"\n    {m.From} -> {m.To}")) + (moves.Count > 10 ? $"\n    and {moves.Count - 10} more" : ""));
+            return moves;
         }
 
         // Videos moved on the share keep their "already done" record, backup, "restored" mark and the subtitle files made
