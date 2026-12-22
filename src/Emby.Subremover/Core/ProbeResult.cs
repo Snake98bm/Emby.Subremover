@@ -52,6 +52,11 @@ namespace Emby.Subremover.Core
         public Dictionary<string, string> tags { get; set; }
     }
 
+    public class ProbeSideData
+    {
+        public string side_data_type { get; set; }
+    }
+
     public class ProbeStream
     {
         public int index { get; set; }
@@ -59,6 +64,10 @@ namespace Emby.Subremover.Core
         public string codec_name { get; set; }
         public Dictionary<string, string> tags { get; set; }
         public Dictionary<string, int> disposition { get; set; }
+        public List<ProbeSideData> side_data_list { get; set; }
+
+        public bool HasSideData(string type) =>
+            side_data_list != null && side_data_list.Any(d => string.Equals(d?.side_data_type, type, StringComparison.OrdinalIgnoreCase));
 
         public bool IsSubtitle => string.Equals(codec_type, "subtitle", StringComparison.OrdinalIgnoreCase);
 

@@ -258,7 +258,7 @@ namespace Emby.Subremover.ScheduledTasks
                 }
             }
 
-            var problem = Validate(options);
+            var problem = Validate(options, LibraryFolders(_libraryManager, options));
             if (problem != null)
             {
                 if (findTask != null) found = await findTask.ConfigureAwait(false);
@@ -639,7 +639,9 @@ namespace Emby.Subremover.ScheduledTasks
                 Skipped = counts[Outcome.SkippedAfterFailures],
                 NoSpace = counts[Outcome.NoSpace],
                 LogFile = runLog.FileName,
-                Find = found
+                Find = found,
+                // Most videos failed and the share is gone now: say so instead of only counting failures.
+                Problem = wholeRunProblem ? Unreachable(LibraryFolders(_libraryManager, options)) : null
             };
             _store.Save(state);
 
@@ -837,12 +839,30 @@ namespace Emby.Subremover.ScheduledTasks
             }
         }
 
-        private static string Validate(PluginOptions o)
+        internal static string Validate(PluginOptions o, IEnumerable<string> libraryFolders, Func<string, bool> folderExists = null)
         {
             if (string.IsNullOrWhiteSpace(o.Libraries)) return "no libraries selected";
+            var unreachable = Unreachable(libraryFolders, folderExists);
+            if (unreachable != null) return unreachable + ". Nothing was changed";
             if (o.RunRemoveTracks && PlannerSettings.ParseLanguages(o.KeepLanguages).Count == 0) return "no languages to keep - refusing to remove every subtitle";
             if (o.BackupMode == BackupMode.BackupFolder && !Directory.Exists(o.BackupFolder)) return "backup folder '" + o.BackupFolder + "' does not exist";
+            if (o.BackupMode == BackupMode.BackupFolder) return BackupPaths.OverlapProblem(o.BackupFolder, libraryFolders);
             return null;
+        }
+
+        /// <summary>
+        /// A plain problem when none of the ticked libraries' folders can be opened (the media share is down or its
+        /// sign-in failed): without it a run shows a green "0 changed" or thousands of failed videos.
+        /// </summary>
+        internal static string Unreachable(IEnumerable<string> libraryFolders, Func<string, bool> folderExists = null)
+        {
+            var folders = (libraryFolders ?? Enumerable.Empty<string>()).Where(f => !string.IsNullOrWhiteSpace(f)).ToList();
+            if (folders.Count == 0) return null;
+            folderExists = folderExists ?? (f => { try { return Directory.Exists(f) && Directory.EnumerateFileSystemEntries(f).Any(); } catch { return false; } });
+            var missing = folders.Where(f => !folderExists(f)).ToList();
+            if (missing.Count < folders.Count) return null;
+            return "the media folder" + (missing.Count == 1 ? "" : "s") + " cannot be reached (" + string.Join(", ", missing) +
+                   "); check that the share is up and that Emby can sign in to it";
         }
 
         private Dictionary<string, string> LibraryNames() =>
@@ -892,6 +912,8 @@ namespace Emby.Subremover.ScheduledTasks
             return items
                 .Where(i => !i.IsShortcut && !string.IsNullOrEmpty(i.Path))
                 .Where(i => PathFilter.Matches(i.Path, options.OnlyPathContains))
+                // Never a backup copy: a backup folder inside a library would otherwise be rewritten night after night.
+                .Where(i => options.BackupMode != BackupMode.BackupFolder || !BackupPaths.IsInside(i.Path, options.BackupFolder))
                 // Before File.Exists, so a run for a few new videos doesn't touch every file on the share.
                 .Where(i => onlyThese == null || onlyThese.Contains(i.Path))
                 .Where(i => FfmpegArgs.MuxerFor(i.Path) != null && File.Exists(i.Path))

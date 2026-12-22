@@ -30,8 +30,9 @@ namespace Emby.Subremover.Core
         /// </summary>
         public static ReplaceResult Replace(string original, string replacement, BackupMode mode, string backupFolder, SubremoverState state = null)
         {
-            var usual = BackupPaths.For(original, mode, backupFolder);
-            var keep = usual != null && File.Exists(usual) && !IsEarlierFilesBackup(state, original, usual) ? usual : null;
+            // A backup made before 1.6 sits straight under the backup folder; it is still this file's original.
+            var keep = new[] { BackupPaths.Legacy(original, mode, backupFolder), BackupPaths.For(original, mode, backupFolder) }
+                .FirstOrDefault(p => p != null && File.Exists(p) && !IsEarlierFilesBackup(state, original, p));
             var result = ReplaceVideo(original, replacement, mode, backupFolder, keep);
             if (state != null && result.OlderBackupTo != null)
                 lock (state) BackupLedger.NoteSetAside(state, original, result);
@@ -168,7 +169,10 @@ namespace Emby.Subremover.Core
         /// <summary>Deletes <paramref name="original"/>, backing it up first (restoring the backup brings it back).</summary>
         public static ReplaceResult Remove(string original, BackupMode mode, string backupFolder, SubremoverState state = null)
         {
-            var backup = BackupPaths.For(original, mode, backupFolder);
+            var legacy = BackupPaths.Legacy(original, mode, backupFolder);
+            var backup = legacy != null && File.Exists(legacy) && !IsEarlierFilesBackup(state, original, legacy)
+                ? legacy
+                : BackupPaths.For(original, mode, backupFolder);
             string olderFrom = null, olderTo = null;
             if (backup != null && File.Exists(backup) && IsEarlierFilesBackup(state, original, backup))
             {

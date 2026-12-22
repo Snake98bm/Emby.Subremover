@@ -668,6 +668,31 @@ namespace Emby.Subremover
             }
         }
 
+        /// <summary>The last video or audio packet near <paramref name="seconds"/>; Read is false when ffprobe couldn't say.</summary>
+        private (bool Read, double? Last) Tail(string path, ISet<int> media, double seconds, CancellationToken ct)
+        {
+            using (var limit = CancellationTokenSource.CreateLinkedTokenSource(ct))
+            {
+                limit.CancelAfter(MediaEndsByLimit);
+                try
+                {
+                    var result = _runner.RunFfprobe(RemuxVerifier.PacketsFromArgs(path, seconds), limit.Token).GetAwaiter().GetResult();
+                    if (!result.Success || !string.IsNullOrWhiteSpace(result.StdErr)) return (false, null);
+                    return (true, RemuxVerifier.LastMediaPacket(result.StdOut, media));
+                }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return (false, null); }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception) { return (false, null); }
+            }
+        }
+
+        /// <summary>The new file's picture and sound reach the length its header gives (see <see cref="RemuxVerifier.CheckNewFileWhole"/>).</summary>
+        private string CheckNewTail(string temp, ISet<int> newMedia, double newLength, Func<bool?> sameAsOriginal, CancellationToken ct)
+        {
+            var tail = Tail(temp, newMedia, newLength, ct);
+            return RemuxVerifier.CheckNewFileWhole(newLength, tail.Read, tail.Last, sameAsOriginal);
+        }
+
         private async Task<ProbeResult> Probe(string path, CancellationToken ct)
         {
             var result = await _runner.RunFfprobe(FfmpegArgs.Probe(path), ct).ConfigureAwait(false);
@@ -705,6 +730,9 @@ namespace Emby.Subremover
             {
                 // Someone else's file, or one cut short earlier: it never replaces the embedded track unless it's complete.
                 var existingProblem = OutputChecks.CheckSubtitleFile(job.OutputPath, job.Stream, isAss, compareCount);
+                // Someone else's file can only stand in for the track when it could be compared with the track's statistics.
+                if (existingProblem == null && !existingIsOurs && !OutputChecks.HasStatistics(job.Stream))
+                    existingProblem = "it can't be checked against the track (the video has no statistics for it)";
                 if (existingProblem == null)
                 {
                     _log.Info("SubRemover: {0} already exists and looks complete, not overwriting", job.OutputPath);
@@ -764,8 +792,23 @@ namespace Emby.Subremover
 
                 var after = await Probe(temp, ct).ConfigureAwait(false);
                 var media = new HashSet<int>(before.streams.Where(st => st.codec_type == "video" || st.codec_type == "audio").Select(st => st.index));
+                var removedIndexes = plan.Remove.Select(s => s.index).ToList();
+                var newMedia = new HashSet<int>(media.Select(i => FfmpegArgs.OutputIndex(i, removedIndexes)));
+                // Both files end alike near a point (a kept subtitle running on past the picture in both is fine).
+                bool? SameTailAt(double seconds)
+                {
+                    var o = Tail(path, media, seconds, ct);
+                    var n = Tail(temp, newMedia, seconds, ct);
+                    return RemuxVerifier.SameTail(o.Read, o.Last, n.Read, n.Last);
+                }
+                var endsBy = new Dictionary<double, bool?>();
                 var problem = RemuxVerifier.Verify(before, after, plan.Remove.Count, beforeBytes, new FileInfo(temp).Length,
-                                  seconds => MediaEndsBy(path, media, seconds, ct))
+                                  seconds => endsBy.TryGetValue(seconds, out var known) ? known
+                                      : endsBy[seconds] = MediaEndsBy(path, media, seconds, ct) ?? SameTailAt(seconds))
+                              ?? (after?.DurationSeconds is double newLength
+                                  ? CheckNewTail(temp, newMedia, newLength, () => SameTailAt(newLength), ct)
+                                  : null)
+                              ?? RemuxVerifier.CheckSideData(before, after, removedIndexes)
                               ?? (plan.NewDefault != null
                                   ? RemuxVerifier.CheckDefault(after, FfmpegArgs.OutputIndex(plan.NewDefault.index, plan.Remove.Select(s => s.index)))
                                   : null)

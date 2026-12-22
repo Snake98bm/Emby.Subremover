@@ -61,7 +61,8 @@ namespace Emby.Subremover.Core
             IDictionary<int, bool> setDefault = null, IDictionary<int, string> setLanguage = null, IEnumerable<int> notDefault = null)
         {
             var removed = removeStreamIndexes.OrderBy(i => i).ToList();
-            var args = new List<string> { "-hide_banner", "-nostdin", "-v", "error", "-y", "-i", input, "-map", "0" };
+            // -xerror: a read that fails part way (the share drops) ends ffmpeg with a failure instead of a short file.
+            var args = new List<string> { "-hide_banner", "-nostdin", "-v", "error", "-xerror", "-y", "-i", input, "-map", "0" };
             foreach (var index in removed)
             {
                 args.Add("-map");
@@ -84,6 +85,8 @@ namespace Emby.Subremover.Core
                 args.Add("-metadata:s:" + OutputIndex(language.Key, removed));
                 args.Add("language=" + language.Value);
             }
+            // MP4 and MOV drop Dolby Vision's configuration record unless ffmpeg may write unofficial boxes.
+            if (muxer == "mp4" || muxer == "mov") args.AddRange(new[] { "-strict", "unofficial" });
             args.AddRange(new[]
             {
                 "-max_muxing_queue_size", "4096", "-f", muxer, output
@@ -109,7 +112,7 @@ namespace Emby.Subremover.Core
         // The format is given explicitly because the output is written to a temporary name first.
         public static IList<string> Extract(string input, int streamIndex, string output, bool convertToSrt) => new List<string>
         {
-            "-hide_banner", "-nostdin", "-v", "error", "-y", "-i", input,
+            "-hide_banner", "-nostdin", "-v", "error", "-xerror", "-y", "-i", input,
             "-map", "0:" + streamIndex, "-c:s", convertToSrt ? "srt" : "copy", "-f", convertToSrt ? "srt" : "ass", output
         };
 
@@ -119,7 +122,8 @@ namespace Emby.Subremover.Core
         /// </summary>
         public static IList<string> ExtractToSrt(string input, IEnumerable<KeyValuePair<int, string>> outputs)
         {
-            var args = new List<string> { "-hide_banner", "-nostdin", "-v", "error", "-y", "-i", input };
+            // -xerror: a read that fails part way ends with a failure, never a short subtitle file that replaces the track.
+            var args = new List<string> { "-hide_banner", "-nostdin", "-v", "error", "-xerror", "-y", "-i", input };
             foreach (var o in outputs)
                 args.AddRange(new[] { "-map", "0:" + o.Key.ToString(System.Globalization.CultureInfo.InvariantCulture), "-c:s", "srt", "-f", "srt", o.Value });
             return args;
