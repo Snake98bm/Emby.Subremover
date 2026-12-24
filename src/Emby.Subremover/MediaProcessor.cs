@@ -34,7 +34,10 @@ namespace Emby.Subremover
         Gone,
 
         /// <summary>Its video file needs a change, but this run has changed as many as it may: a later run does it.</summary>
-        OverLimit
+        OverLimit,
+
+        /// <summary>Its media share went away while the run was going: the next run does it. Not a failure of the video.</summary>
+        ShareAway
     }
 
     public class MediaProcessor
