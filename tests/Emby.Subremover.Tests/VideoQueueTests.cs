@@ -93,6 +93,33 @@ public class VideoQueueTests : IDisposable
     }
 
     [Fact]
+    public async Task Once_a_share_is_away_no_more_of_its_videos_are_checked()
+    {
+        var away = false;
+        var skipped = 0;
+        var last = 0;
+        var queue = Queue();
+        var count = queue.Do;
+        queue.Do = async (v, c, failed) =>
+        {
+            if (failed != null) away = true;
+            await count(v, c, failed);
+        };
+        queue.Skip = v =>
+        {
+            if (!away || v.StartsWith("other")) return false;
+            skipped++;
+            return true;
+        };
+        queue.Position = n => last = n;
+        await queue.Run(new[] { "a", "broken", "b", "c", "other", "d" }, 1, CancellationToken.None).WaitAsync(Soon);
+        Assert.Equal(new[] { "a", "broken: unreadable", "other" }, _done);
+        Assert.Equal(3, skipped);
+        Assert.Equal(5, last);
+        Assert.DoesNotContain("b", _checks);
+    }
+
+    [Fact]
     public async Task Stopping_ends_the_wait_for_a_put_off_video()
     {
         RunSlots.Current = new RunSlots(1);

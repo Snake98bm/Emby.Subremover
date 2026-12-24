@@ -18,6 +18,12 @@ namespace Emby.Subremover.Core
         public Func<TItem, string> PathOf { get; set; }
         public Func<TItem, CancellationToken, Task<TChecked>> Check { get; set; }
 
+        /// <summary>
+        /// True for a video to leave out now (its media share went away). Asked just before it would be checked, and again
+        /// for one that was put off; once for each time it is left out.
+        /// </summary>
+        public Func<TItem, bool> Skip { get; set; }
+
         /// <summary>Whether doing what was found takes the video for itself and a heavy slot.</summary>
         public Func<TChecked, bool> NeedsSlot { get; set; }
 
@@ -30,7 +36,7 @@ namespace Emby.Subremover.Core
         /// <summary>Called for a video that is put off, once.</summary>
         public Action<TItem> PutOff { get; set; }
 
-        /// <summary>Called with the number of videos looked at, as each one's turn begins.</summary>
+        /// <summary>Called with the number of videos looked at or left out, as each one's turn begins.</summary>
         public Action<int> Position { get; set; }
 
         public async Task Run(IReadOnlyList<TItem> items, int atOnce, CancellationToken ct)
@@ -40,11 +46,17 @@ namespace Emby.Subremover.Core
                 var ahead = new Queue<(TItem Item, Task<TChecked> Check)>();
                 var putOff = new List<TItem>();
                 var next = 0;
+                var position = 0;
                 void CheckAhead()
                 {
                     while (ahead.Count < atOnce && next < items.Count)
                     {
                         var item = items[next++];
+                        if (Skip?.Invoke(item) == true)
+                        {
+                            position++;
+                            continue;
+                        }
                         ahead.Enqueue((item, Task.Run(() => Check(item, stopChecks.Token))));
                     }
                 }
@@ -52,7 +64,6 @@ namespace Emby.Subremover.Core
                 try
                 {
                     CheckAhead();
-                    var position = 0;
                     while (ahead.Count > 0)
                     {
                         ct.ThrowIfCancellationRequested();
@@ -63,10 +74,17 @@ namespace Emby.Subremover.Core
                         using (Show?.Invoke(item))
                         {
                             var (video, failed) = await Result(check).ConfigureAwait(false);
-                            CheckAhead();
-                            if (failed != null || !NeedsSlot(video))
+                            // Counted first: a share that went away is known then, and no more of its videos are started.
+                            if (failed != null)
                             {
                                 await Do(item, video, failed).ConfigureAwait(false);
+                                CheckAhead();
+                                continue;
+                            }
+                            CheckAhead();
+                            if (!NeedsSlot(video))
+                            {
+                                await Do(item, video, null).ConfigureAwait(false);
                                 continue;
                             }
                             using (var free = RunSlots.TryEnterCurrent(PathOf(item)))
@@ -88,6 +106,7 @@ namespace Emby.Subremover.Core
                         if (await DoOneThatCanGo(putOff, ct).ConfigureAwait(false)) continue;
                         var item = putOff[0];
                         putOff.RemoveAt(0);
+                        if (Skip?.Invoke(item) == true) continue;
                         using (await RunSlots.EnterCurrent(PathOf(item), true, ct).ConfigureAwait(false))
                             await DoAnew(item, ct).ConfigureAwait(false);
                     }
@@ -112,6 +131,7 @@ namespace Emby.Subremover.Core
                 {
                     if (free == null) continue;
                     putOff.RemoveAt(i);
+                    if (Skip?.Invoke(item) == true) return true;
                     await DoAnew(item, ct).ConfigureAwait(false);
                     return true;
                 }
