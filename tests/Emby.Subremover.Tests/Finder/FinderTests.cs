@@ -225,7 +225,8 @@ public sealed class SubtitleFinderTests : IDisposable
 
     /// <param name="canSave">What the "can a file be written here?" check answers; null for the real check.</param>
     private async Task<(SubtitleFinder Finder, List<SourceBudget> Budgets)> Run(IList<VideoRef> videos, int own = 20, int emby = 20, FinderSettings settings = null,
-        bool ownOnly = false, bool embyOnly = false, Func<string, string> canSave = null, CancellationToken? ct = null, Func<VideoRef, IList<string>> needs = null)
+        bool ownOnly = false, bool embyOnly = false, Func<string, string> canSave = null, CancellationToken? ct = null, Func<VideoRef, IList<string>> needs = null,
+        Func<string, bool> isThere = null)
     {
         var budgets = new List<SourceBudget>();
         if (!embyOnly) budgets.Add(new SourceBudget(_own, own));
@@ -234,7 +235,8 @@ public sealed class SubtitleFinderTests : IDisposable
         {
             ReadSpeech = (_, _) => Task.FromResult<(SpeechTrack, string)>((Film.Speech(_cues), null)),
             Pause = _ => Task.CompletedTask,
-            UtcNow = () => _now
+            UtcNow = () => _now,
+            IsThere = isThere
         };
         if (canSave != null) finder.CanSave = canSave;
         await finder.Run(videos, needs ?? (_ => new List<string> { "eng" }), null, ct ?? TestContext.Current.CancellationToken);
@@ -829,6 +831,20 @@ public sealed class SubtitleFinderTests : IDisposable
         Assert.Null(_record.WhyBlocked(video.Path, _own.Offers[video.Path][0]));
         Assert.Null(_record.WhyBlockedText(video.Path, entry.TextHash));
         Assert.Empty(Directory.GetFiles(_dir.Path, "*.srt"));
+    }
+
+    [Fact]
+    public async Task A_video_that_went_away_during_the_run_is_not_put_on_the_not_found_list()
+    {
+        // Dec 23 2026: the share dropped out between the download and saving it, and the video stayed listed after it moved.
+        var video = Video("Alpha");
+        _own.Offer(video.Path, "1", "Alpha.2020.1080p.BluRay.x264-GRP", srt: _good);
+        Block(OwnSubtitle("Alpha"));
+        var nothing = Video("Beta");
+        var (finder, _) = await Run(new[] { video, nothing }, canSave: _ => null, isThere: _ => false);
+
+        Assert.Empty(_state.Failures);
+        Assert.Equal((0, 0, 2), (finder.Totals.NotSaved, finder.Totals.NothingFound, finder.Totals.NotThere));
     }
 
     [Fact]

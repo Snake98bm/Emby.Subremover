@@ -34,6 +34,7 @@ namespace Emby.Subremover
         {
             _applicationHost = applicationHost;
             _libraryManager = libraryManager;
+            _goneErrors = new GoneFromEmby(libraryManager);
             _store = new OptionsStore(
                 applicationHost.Resolve<IApplicationPaths>().PluginConfigurationsPath,
                 SettingsFileName,
@@ -43,6 +44,9 @@ namespace Emby.Subremover
             OtherPlugin = new Core.OtherPluginRecord(applicationHost.Resolve<IApplicationPaths>().PluginConfigurationsPath, applicationHost.Resolve<IJsonSerializer>());
             _state = new StateStore(applicationHost.Resolve<IApplicationPaths>().PluginConfigurationsPath, applicationHost.Resolve<IJsonSerializer>());
             Instance = this;
+            // In the background: the first time it reads the run logs.
+            var settingsFolder = applicationHost.Resolve<IApplicationPaths>().PluginConfigurationsPath;
+            System.Threading.Tasks.Task.Run(() => WorkDone.Start(settingsFolder, _logDirectory));
             RunLog.KeepDays = () => Options.KeepLogDays;
             // SubFinder, moved into SubTools: finds subtitles for videos that have none, with SubFinder's own settings.
             Finder = new Finder.FinderModule(applicationHost, libraryManager);
@@ -254,8 +258,62 @@ namespace Emby.Subremover
         internal FailureLog FailureLog => new FailureLog(_applicationHost.Resolve<IApplicationPaths>().LogDirectoryPath);
 
         /// <summary>The videos on the Errors tab, most recent failure first.</summary>
-        internal List<KeyValuePair<string, FailedVideo>> FailedVideoList() =>
-            _state.Load().Failures.OrderByDescending(kv => kv.Value.LastUtc).ThenBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase).ToList();
+        internal List<KeyValuePair<string, FailedVideo>> FailedVideoList()
+        {
+            var failures = _state.Load().Failures;
+            var gone = _goneErrors.Among(failures.Keys);
+            if (gone.Count > 0) ForgetGone(gone);
+            return failures.Where(kv => !gone.Contains(kv.Key)).OrderByDescending(kv => kv.Value.LastUtc).ThenBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase).ToList();
+        }
+
+        private readonly GoneFromEmby _goneErrors;
+
+        // Off the list for good. While a task runs it holds the state in memory, so they are only left out of the list
+        // until the next look (or the end of that run) takes them off.
+        private void ForgetGone(ICollection<string> gone)
+        {
+            var worker = RemoveTaskWorker();
+            if ((worker != null && worker.State != TaskState.Idle) || !TaskGate.TryEnter()) return;
+            var dropped = new List<string>();
+            try
+            {
+                var state = _state.Load();
+                dropped.AddRange(gone.Where(p => FailedVideos.Forget(state, p)));
+                if (dropped.Count > 0) _state.Save(state);
+            }
+            catch (Exception) { return; }
+            finally { TaskGate.Exit(); }
+            foreach (var line in HistoryFold.LinesFor("FORGOTTEN ", dropped, GoneFromEmby.Why)) FailureLog.Write(line);
+        }
+
+        // ---- the boxes above the tabs
+
+        private readonly object _countsLock = new object();
+        private DateTime _errorsCountedUtc;
+        private int? _errorCount;
+
+        /// <summary>The numbers of the whole plugin, on top of what Find subtitles counted.</summary>
+        internal void AddCounts(Finder.FinderCountsDto dto)
+        {
+            var done = WorkDone.Load();
+            dto.TracksRemoved = done[WorkDone.TracksRemoved];
+            dto.VideosRewritten = done[WorkDone.VideosRewritten];
+            dto.OcrFiles = done[WorkDone.OcrFiles];
+            dto.AdLines = done[WorkDone.AdLines];
+            dto.TimingFixed = done[WorkDone.TimingFixed] + dto.Fixed;
+            dto.Since = done.SinceUtc?.ToLocalTime().ToString("d MMM yyyy", CultureInfo.InvariantCulture);
+            lock (_countsLock)
+            {
+                // The page asks every few seconds during a run, and the state file is large.
+                if (_errorCount == null || DateTime.UtcNow - _errorsCountedUtc > TimeSpan.FromSeconds(15))
+                {
+                    try { _errorCount = FailedVideoList().Count; }
+                    catch (Exception ex) { dto.Problem = (dto.Problem == null ? "" : dto.Problem + " ") + "The Errors list couldn't be read: " + ex.Message; }
+                    _errorsCountedUtc = DateTime.UtcNow;
+                }
+                dto.VideoErrors = _errorCount;
+            }
+        }
 
         /// <summary>
         /// "Retry now" / "Clear try count": forgets the failures of the chosen videos (only ones on the list: the paths
@@ -983,7 +1041,7 @@ namespace Emby.Subremover
             try
             {
                 var worker = RemoveTaskWorker();
-                return RunStatus.Describe(worker?.State, worker?.CurrentProgress, worker?.LastExecutionResult, _state.Load().LastRun, RemoveSubtitlesTask.Step);
+                return RunStatus.Describe(worker?.State, worker?.CurrentProgress, worker?.LastExecutionResult, _state.Load().LastRun, RemoveSubtitlesTask.Step, NowWorking.Lines());
             }
             catch (Exception ex)
             {

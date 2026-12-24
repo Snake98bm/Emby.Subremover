@@ -402,6 +402,15 @@ namespace Emby.Subremover.ScheduledTasks
             // Every failure of the run, for the one notification at its end.
             var failedForNotice = new List<(string Path, string Reason)>();
             var wholeRunProblem = false;
+            // A failure of a video that was moved or deleted while the run was going isn't one.
+            var gonePaths = LibraryFolders(_libraryManager, options);
+            Outcome UnlessGone(string path, Outcome outcome)
+            {
+                if (outcome != Outcome.Failed || !GoneVideos.LeftMeanwhile(path, gonePaths)) return outcome;
+                // One pre-built string: paths may contain braces.
+                _log.Info($"SubRemover: {path} was moved or deleted while this run was going; not counted as a failure");
+                return Outcome.Gone;
+            }
             void NoteOutcome(string path, Outcome outcome, string reason)
             {
                 if (options.VideoStepsTestOnly) return;
@@ -412,7 +421,7 @@ namespace Emby.Subremover.ScheduledTasks
                     failuresThisRun.Add((path, stamp, reason));
                     return;
                 }
-                if (outcome != Outcome.Changed && outcome != Outcome.NothingToDo) return;
+                if (outcome != Outcome.Changed && outcome != Outcome.NothingToDo && outcome != Outcome.AlreadyDone) return;
                 // It worked now (it's on the done list): its earlier failures no longer count.
                 bool forgot;
                 lock (state)
@@ -427,7 +436,8 @@ namespace Emby.Subremover.ScheduledTasks
                 if (failuresThisRun.Count == 0) return;
                 failedForNotice.AddRange(failuresThisRun.Select(f => (f.Path, f.Reason)));
                 var looked = checkedVideos.Count;
-                if (FailedVideos.LooksLikeWholeRunProblem(failuresThisRun.Count, looked))
+                // Also the few that failed later in a run like that (OCR after Find subtitles).
+                if (wholeRunProblem || FailedVideos.LooksLikeWholeRunProblem(failuresThisRun.Count, looked))
                 {
                     _log.Warn($"SubRemover: {failuresThisRun.Count} of the {looked} videos this run looked at failed. That looks like a problem " +
                               "with the share, the disk or ffmpeg rather than with the videos, so these failures don't count towards " +
@@ -439,6 +449,13 @@ namespace Emby.Subremover.ScheduledTasks
                 }
                 var max = options.MaxFailedAttempts;
                 var now = DateTime.UtcNow;
+                // The file couldn't even be looked at when it failed: its share was away, which says nothing about the video.
+                var away = failuresThisRun.RemoveAll(f => f.Stamp == null);
+                if (away > 0)
+                {
+                    _log.Warn($"SubRemover: {away} video{(away == 1 ? "" : "s")} failed while the file couldn't be reached (is the share up?); not counted against {(away == 1 ? "it" : "them")}, and not put on the Errors tab.");
+                    _failureLog.Write($"RUN      {away} video{(away == 1 ? "" : "s")} failed while the file couldn't be reached; not counted against {(away == 1 ? "it" : "them")} (share problem?). Log: {runLog.FileName}");
+                }
                 lock (state)
                 {
                     foreach (var f in failuresThisRun)
@@ -530,6 +547,7 @@ namespace Emby.Subremover.ScheduledTasks
                         string unexpected = null;
                         try
                         {
+                            using var working = NowWorking.Begin(NowWorking.Queue.Videos, "Checking", item.Path);
                             var video = await check.ConfigureAwait(false);
                             CheckAhead();
                             // Side by side: no other queue works on this video meanwhile, and a rewrite or OCR takes a heavy slot.
@@ -543,10 +561,11 @@ namespace Emby.Subremover.ScheduledTasks
                         catch (Exception ex)
                         {
                             CheckAhead();
-                            _log.ErrorException("SubRemover: unexpected error on {0}", ex, item.Path);
-                            outcome = Outcome.Failed;
+                            outcome = UnlessGone(item.Path, Outcome.Failed);
+                            if (outcome == Outcome.Failed) _log.ErrorException("SubRemover: unexpected error on {0}", ex, item.Path);
                             unexpected = "unexpected error: " + ex.Message;
                         }
+                        outcome = UnlessGone(item.Path, outcome);
                         var failReason = processor.TakeProblem(item.Path);
                         NoteOutcome(item.Path, outcome, failReason ?? unexpected);
                         if (outcome == Outcome.SkippedAfterFailures && !options.VideoStepsTestOnly)
@@ -556,14 +575,14 @@ namespace Emby.Subremover.ScheduledTasks
                         checkedVideos.Add(item.Path);
                         checkpoint?.Checked.Add(item.Path);
                         ToFiles(item.Path);
-                        if (lanes != null)
-                        {
-                            lanes.Videos = $"Rewrites {checkedBefore + position}/{total}";
-                            ShowLanes();
-                        }
                         if (DateTime.UtcNow - lastSaved > TimeSpan.FromSeconds(30)) SaveCheckpoint();
 
                         if (outcome == Outcome.Changed || outcome == Outcome.WouldChange) changes++;
+                        if (lanes != null)
+                        {
+                            lanes.Videos = RunLanes.VideosChecked(checkedBefore + position, total, changes, limit, options.VideoStepsTestOnly);
+                            ShowLanes();
+                        }
                         if (limit > 0 && changes >= limit)
                         {
                             _log.Info("SubRemover: reached the limit of {0} videos per run", limit);
@@ -603,9 +622,7 @@ namespace Emby.Subremover.ScheduledTasks
                 try
                 {
                     List<string> gone;
-                    lock (state) gone = GoneVideos.Forget(state, allPaths, LibraryFolders(_libraryManager, options), File.Exists,
-                        // a mount point that is there but empty (share not mounted on Linux/Docker) counts as away
-                        dir => Directory.Exists(dir) && Directory.EnumerateFileSystemEntries(dir).Any());
+                    lock (state) gone = GoneVideos.Forget(state, allPaths, LibraryFolders(_libraryManager, options), File.Exists, GoneVideos.FolderIsUp);
                     if (gone.Count > 0)
                     {
                         _store.Save(state);
@@ -623,7 +640,7 @@ namespace Emby.Subremover.ScheduledTasks
             {
                 if (findTask != null)
                 {
-                    lanes.Videos = "Rewrites done, waiting for Find subtitles";
+                    lanes.Videos = "Videos done, waiting for Find subtitles";
                     ShowLanes();
                     found = await findTask.ConfigureAwait(false);
                     findTask = null;
@@ -632,12 +649,12 @@ namespace Emby.Subremover.ScheduledTasks
                     {
                         lanes.Videos = "OCR after Find subtitles";
                         ShowLanes();
-                        await OcrAfterFind(processor, options, history, state, checkedVideos, itemByPath, (p, o, r) => { NoteOutcome(p, o, r); Recount(p, o); },
+                        await OcrAfterFind(processor, options, history, state, checkedVideos, itemByPath, (p, o, r) => { o = UnlessGone(p, o); NoteOutcome(p, o, r); Recount(p, o); },
                             limit > 0 ? Math.Max(0, limit - changes) : int.MaxValue, cancellationToken).ConfigureAwait(false);
                         CountFailures();
                     }
                 }
-                lanes.Videos = "Rewrites done";
+                lanes.Videos = "Videos done";
                 ShowLanes();
                 if (filesFeed != null)
                 {
@@ -686,6 +703,8 @@ namespace Emby.Subremover.ScheduledTasks
             runLog.Summary("SubRemover finished: {0} changed, {1} would change (test mode), {2} nothing to do, {3} already done, {4} failed, {5} skipped after failing before (Errors tab). Details: {6}",
                 counts[Outcome.Changed], counts[Outcome.WouldChange], counts[Outcome.NothingToDo], counts[Outcome.AlreadyDone], counts[Outcome.Failed],
                 counts[Outcome.SkippedAfterFailures], runLog.FileName);
+            if (counts[Outcome.Gone] > 0)
+                runLog.Summary("SubRemover: {0} video{1} moved or deleted while the run was going", counts[Outcome.Gone], counts[Outcome.Gone] == 1 ? " was" : "s were");
             if (counts[Outcome.NoSpace] > 0)
                 runLog.Summary("SubRemover: {0} video{1} left unchanged because there wasn't enough free disk space to rewrite {2}. Free some space; the next run tries again.",
                     counts[Outcome.NoSpace], counts[Outcome.NoSpace] == 1 ? " was" : "s were", counts[Outcome.NoSpace] == 1 ? "it" : "them");
@@ -801,6 +820,7 @@ namespace Emby.Subremover.ScheduledTasks
                 try
                 {
                     using (await RunSlots.EnterCurrent(path, true, ct).ConfigureAwait(false))
+                    using (NowWorking.Begin(NowWorking.Queue.Videos, "Checking", path))
                     {
                         var video = await processor.Check(item, options, history, _store, ct).ConfigureAwait(false);
                         outcome = await processor.Change(video, options, history, _store, ct).ConfigureAwait(false);
@@ -1035,6 +1055,7 @@ namespace Emby.Subremover.ScheduledTasks
                     using (RunSlots.EnterCurrent(video, false, ct).GetAwaiter().GetResult())
                     {
                         foreach (var srt in srts.Where(s => files.NeedsCheck(s, state)))
+                        using (NowWorking.Begin(NowWorking.Queue.SubtitleFiles, "Looking for ads in", srt))
                         {
                             looked++;
                             files.Clean(srt, video, state);
@@ -1111,6 +1132,7 @@ namespace Emby.Subremover.ScheduledTasks
                             {
                                 // Side by side: this video only, and one of the heavy NAS slots for reading its audio.
                                 using (await RunSlots.EnterCurrent(video, true, ct).ConfigureAwait(false))
+                                using (NowWorking.Begin(NowWorking.Queue.SubtitleFiles, "Checking subtitle timing of", video))
                                     await files.Check(video, state, true, ct).ConfigureAwait(false);
                             }
                             catch (OperationCanceledException)

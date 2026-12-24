@@ -113,22 +113,22 @@ namespace Emby.Subremover.Finder
         }
 
         /// <summary>
-        /// How many videos of the chosen libraries still need a subtitle in one of the wanted languages, going by the
+        /// The videos of the chosen libraries that still need a subtitle in one of the wanted languages, going by the
         /// subtitles Emby knows of (no folder is opened: on a network share that would take minutes). Null when no
         /// libraries or languages are chosen.
         /// </summary>
-        internal static int? CountStillNeeded(ILibraryManager libraryManager, FinderPluginOptions options, CancellationToken ct)
+        internal static List<string> StillNeeded(ILibraryManager libraryManager, FinderPluginOptions options, CancellationToken ct)
         {
             var languages = options.WantedLanguageList().ToList();
             if (string.IsNullOrWhiteSpace(options.Libraries) || languages.Count == 0) return null;
-            var count = 0;
+            var needed = new List<string>();
             foreach (var video in Find(libraryManager, options, null, null))
             {
                 ct.ThrowIfCancellationRequested();
                 if (!(video.Item is BaseItem)) continue;
-                if (SubtitleNeeds.Missing(languages, EmbyTracksOf(video), options.UntaggedCounts, options.PictureSubtitlesCount).Count > 0) count++;
+                if (SubtitleNeeds.Missing(languages, EmbyTracksOf(video), options.UntaggedCounts, options.PictureSubtitlesCount).Count > 0) needed.Add(video.Path);
             }
-            return count;
+            return needed;
         }
 
         /// <summary>

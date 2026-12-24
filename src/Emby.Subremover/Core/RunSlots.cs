@@ -76,7 +76,7 @@ namespace Emby.Subremover.Core
         }
     }
 
-    /// <summary>What each queue of a side-by-side run is doing, for the status line: "Find 40% · Rewrites 12/800 · Timing 3".</summary>
+    /// <summary>What each queue of a side-by-side run is doing, for the status line: "Find subtitles 40% · Videos checked: 12 of 800, 2 changed · Subtitle files checked: 11 of 12 videos".</summary>
     public sealed class RunLanes
     {
         public volatile string Find;
@@ -88,12 +88,21 @@ namespace Emby.Subremover.Core
         public void FileQueued() => Interlocked.Increment(ref _filesQueued);
         public void FileDone() => Interlocked.Increment(ref _filesDone);
 
+        private static string Number(int n) => n.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
+
+        /// <summary>
+        /// Every video is checked, and only a few need a change: both numbers, and the most a run may change when that is set.
+        /// </summary>
+        public static string VideosChecked(int done, int total, int changed, int limit, bool testOnly) =>
+            $"Videos checked: {Number(done)} of {Number(total)}, {Number(changed)} {(testOnly ? "would change" : "changed")}" +
+            (limit > 0 ? $" (stops at {Number(limit)})" : "");
+
         public string Describe()
         {
             var parts = new System.Collections.Generic.List<string>();
             if (!string.IsNullOrEmpty(Find)) parts.Add(Find);
             if (!string.IsNullOrEmpty(Videos)) parts.Add(Videos);
-            if (FilesOn) parts.Add($"Subtitle files {Volatile.Read(ref _filesDone)}/{Volatile.Read(ref _filesQueued)}");
+            if (FilesOn) parts.Add($"Subtitle files checked: {Number(Volatile.Read(ref _filesDone))} of {Number(Volatile.Read(ref _filesQueued))} videos");
             return parts.Count == 0 ? null : string.Join(" · ", parts);
         }
     }
