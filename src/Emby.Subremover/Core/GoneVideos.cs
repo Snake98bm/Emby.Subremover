@@ -24,7 +24,7 @@ namespace Emby.Subremover.Core
         {
             if (current.Count == 0) return new List<string>();        // a run that found no videos at all can't tell what left
             var now = new HashSet<string>(current, Paths);
-            var recorded = state.Processed.Keys.Concat(state.OcrWaiting.Keys).Concat(state.Failures.Keys).Concat(state.BetterWanted.Keys).Distinct(Paths);
+            var recorded = state.Processed.Keys.Concat(state.OcrWaiting.Keys).Concat(state.Failures.Keys).Concat(state.BetterWanted.Keys).Concat(state.WaitingForChange.Keys).Distinct(Paths);
             var gone = Find(recorded, now.Contains, libraryFolders, fileExists, folderExists);
             foreach (var path in gone)
             {
@@ -32,6 +32,7 @@ namespace Emby.Subremover.Core
                 state.OcrWaiting.Remove(path);
                 state.Failures.Remove(path);
                 state.BetterWanted.Remove(path);
+                state.WaitingForChange.Remove(path);
             }
             return gone;
         }

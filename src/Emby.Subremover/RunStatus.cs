@@ -47,7 +47,8 @@ namespace Emby.Subremover
             var text = $"Last run {When(lastRun.FinishedUtc)}{(lastRun.DryRun ? " (steps 2 and 3 only tested)" : "")}: {counts}, " +
                        $"{lastRun.NothingToDo + lastRun.AlreadyDone} already fine, {lastRun.Failed} failed" +
                        (lastRun.Skipped > 0 ? $", {lastRun.Skipped} skipped after failing before (Errors tab)" : "") +
-                       (lastRun.NoSpace > 0 ? $", {lastRun.NoSpace} left unchanged: not enough free disk space" : "") + $".{find} Log: {lastRun.LogFile}";
+                       (lastRun.NoSpace > 0 ? $", {lastRun.NoSpace} left unchanged: not enough free disk space" : "") +
+                       (lastRun.OverLimit > 0 ? $", {lastRun.OverLimit} left for later runs (Max videos to change per run)" : "") + $".{find} Log: {lastRun.LogFile}";
             return new StatusItem(Caption, text, lastRun.Failed > 0 || lastRun.NoSpace > 0 ? ItemStatus.Warning : ItemStatus.Succeeded);
         }
 

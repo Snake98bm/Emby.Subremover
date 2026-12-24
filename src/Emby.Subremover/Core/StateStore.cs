@@ -88,6 +88,9 @@ namespace Emby.Subremover.Core
 
         /// <summary>Videos left unchanged because the disk didn't have room to rewrite them.</summary>
         public int NoSpace { get; set; }
+
+        /// <summary>Videos that need a change to the video file, left for a later run by "Max videos to change per run".</summary>
+        public int OverLimit { get; set; }
         public string LogFile { get; set; }
 
         /// <summary>Set when the run stopped before checking any videos, e.g. no libraries selected.</summary>
@@ -161,6 +164,12 @@ namespace Emby.Subremover.Core
         /// </summary>
         public Dictionary<string, BetterWantedVideo> BetterWanted { get; set; } = new Dictionary<string, BetterWantedVideo>(StringComparer.OrdinalIgnoreCase);
 
+        /// <summary>
+        /// Videos whose file needs a change, as they were then, that "Max videos to change per run" left for a later run.
+        /// Once a run has reached its limit it passes these over without reading them again.
+        /// </summary>
+        public Dictionary<string, FileStamp> WaitingForChange { get; set; } = new Dictionary<string, FileStamp>(StringComparer.OrdinalIgnoreCase);
+
         public bool OcrFileIsCurrent(string path, OcrModels chosen) =>
             OcrFiles.TryGetValue(path, out var record) && OcrVersion.IsCurrent(record, chosen);
 
@@ -180,6 +189,7 @@ namespace Emby.Subremover.Core
             Processed.Clear();
             // Every video is planned again, which finds the waiting ones anew.
             OcrWaiting.Clear();
+            WaitingForChange.Clear();
             SettingsSignature = signature;
             return hadProcessed;
         }
@@ -190,6 +200,7 @@ namespace Emby.Subremover.Core
             Restored.Clear();
             Failures.Clear();
             OcrWaiting.Clear();
+            WaitingForChange.Clear();
         }
 
         /// <summary>
@@ -208,6 +219,7 @@ namespace Emby.Subremover.Core
                 MadeFiles = MadeFiles,
                 OcrFiles = new Dictionary<string, OcrRecord>(OcrFiles, StringComparer.OrdinalIgnoreCase),
                 OcrWaiting = new Dictionary<string, OcrWaitingVideo>(OcrWaiting, StringComparer.OrdinalIgnoreCase),
+                WaitingForChange = new Dictionary<string, FileStamp>(WaitingForChange, StringComparer.OrdinalIgnoreCase),
                 // Test mode skips what a real run would skip; it never adds to the list.
                 Failures = new Dictionary<string, FailedVideo>(Failures, StringComparer.OrdinalIgnoreCase)
             };
@@ -282,6 +294,8 @@ namespace Emby.Subremover.Core
                     b.OffFiles = b.OffFiles ?? new List<string>();
                     b.Why = b.Why ?? new List<string>();
                 }
+                state.WaitingForChange = new Dictionary<string, FileStamp>(state.WaitingForChange ?? new Dictionary<string, FileStamp>(), StringComparer.OrdinalIgnoreCase);
+                foreach (var key in state.WaitingForChange.Where(w => w.Value == null).Select(w => w.Key).ToList()) state.WaitingForChange.Remove(key);
                 state.AdChecked = new Dictionary<string, FileStamp>(state.AdChecked ?? new Dictionary<string, FileStamp>(), StringComparer.OrdinalIgnoreCase);
                 state.TimingChecked = new Dictionary<string, FileStamp>(state.TimingChecked ?? new Dictionary<string, FileStamp>(), StringComparer.OrdinalIgnoreCase);
                 state.Failures = new Dictionary<string, FailedVideo>(state.Failures ?? new Dictionary<string, FailedVideo>(), StringComparer.OrdinalIgnoreCase);

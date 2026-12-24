@@ -367,8 +367,7 @@ namespace Emby.Subremover.ScheduledTasks
                     firstOutcome[path] = now;
                 }
             }
-            var limit = LimitFor(options, newVideosOnly: newVideos != null);
-            var changes = 0;
+            var limit = new ChangeLimit(LimitFor(options, newVideosOnly: newVideos != null));
 
             var total = items.Count;
             if (continuing)
@@ -376,7 +375,9 @@ namespace Emby.Subremover.ScheduledTasks
                 var done = new HashSet<string>(checkpoint.Checked, StringComparer.OrdinalIgnoreCase);
                 foreach (var kv in checkpoint.Counts)
                     if (Enum.TryParse(kv.Key, out Outcome o)) counts[o] = kv.Value;
-                changes = counts[Outcome.Changed] + counts[Outcome.WouldChange];
+                limit = new ChangeLimit(limit.Max,
+                    checkpoint.VideosRewritten >= 0 ? checkpoint.VideosRewritten : counts[Outcome.Changed] + counts[Outcome.WouldChange],
+                    counts[Outcome.OverLimit]);
                 processor.Totals.CopyFrom(checkpoint.Totals);
                 if (checkpoint.VideosDone)
                 {
@@ -392,6 +393,7 @@ namespace Emby.Subremover.ScheduledTasks
                 }
             }
 
+            processor.Limit = limit;
             var checkedBefore = total - items.Count;
             var checkedVideos = new List<string>();
             var lastSaved = DateTime.UtcNow;
@@ -478,6 +480,7 @@ namespace Emby.Subremover.ScheduledTasks
             {
                 if (checkpoint == null) return;
                 checkpoint.Counts = counts.ToDictionary(kv => kv.Key.ToString(), kv => kv.Value);
+                checkpoint.VideosRewritten = limit.Changed;
                 lock (processor.Totals) checkpoint.Totals = processor.Totals.Copy();
                 try { _checkpoints.Save(checkpoint); } catch (Exception ex) { _log.Debug($"SubRemover: couldn't note the run's progress: {ex.Message}"); }
                 lastSaved = DateTime.UtcNow;
@@ -539,17 +542,23 @@ namespace Emby.Subremover.ScheduledTasks
                     while (ahead.Count > 0)
                     {
                         cancellationToken.ThrowIfCancellationRequested();
-                        progress.Report(PercentDone(checkedBefore + position, total, changes, limit));
+                        progress.Report(PercentDone(checkedBefore + position, total));
                         var (item, check) = ahead.Dequeue();
                         position++;
 
                         Outcome outcome;
                         string unexpected = null;
+                        var rewrites = false;
                         try
                         {
                             using var working = NowWorking.Begin(NowWorking.Queue.Videos, "Checking", item.Path);
                             var video = await check.ConfigureAwait(false);
                             CheckAhead();
+                            rewrites = video.RewritesVideo;
+                            // The limit is for video files only: this one waits, the checking and the subtitle files go on.
+                            if (video.Outcome == Outcome.OverLimit || (rewrites && limit.Reached))
+                                outcome = processor.LeaveForLater(video, options, history, _store);
+                            else
                             // Side by side: no other queue works on this video meanwhile, and a rewrite or OCR takes a heavy slot.
                             using (await RunSlots.EnterCurrent(item.Path, video.Outcome == null, cancellationToken).ConfigureAwait(false))
                                 outcome = await processor.Change(video, options, history, _store, cancellationToken).ConfigureAwait(false);
@@ -577,16 +586,18 @@ namespace Emby.Subremover.ScheduledTasks
                         ToFiles(item.Path);
                         if (DateTime.UtcNow - lastSaved > TimeSpan.FromSeconds(30)) SaveCheckpoint();
 
-                        if (outcome == Outcome.Changed || outcome == Outcome.WouldChange) changes++;
+                        if (outcome == Outcome.OverLimit) limit.CountWaiting();
+                        else if (rewrites && (outcome == Outcome.Changed || outcome == Outcome.WouldChange))
+                        {
+                            limit.CountChanged();
+                            // One pre-built string, like the other lines here.
+                            if (limit.Reached)
+                                _log.Info($"SubRemover: {limit.Max} video files changed, the most for one run. Going on with checking the other videos and their subtitle files; video files that need a change wait for the next run.");
+                        }
                         if (lanes != null)
                         {
-                            lanes.Videos = RunLanes.VideosChecked(checkedBefore + position, total, changes, limit, options.VideoStepsTestOnly);
+                            lanes.Videos = RunLanes.VideosChecked(checkedBefore + position, total, limit, options.VideoStepsTestOnly);
                             ShowLanes();
-                        }
-                        if (limit > 0 && changes >= limit)
-                        {
-                            _log.Info("SubRemover: reached the limit of {0} videos per run", limit);
-                            break;
                         }
                     }
                 }
@@ -606,7 +617,7 @@ namespace Emby.Subremover.ScheduledTasks
                     }
                 }
             }
-            // Steps 2 and 3 are through (or stopped at the limit): a run cut off from here on goes straight on with steps 4
+            // Steps 2 and 3 are through: a run cut off from here on goes straight on with steps 4
             // and 5. The checkpoint goes once those are done too. A run for new videos never loaded it, so an interrupted
             // full run keeps its place.
             if (checkpoint != null)
@@ -650,7 +661,7 @@ namespace Emby.Subremover.ScheduledTasks
                         lanes.Videos = "OCR after Find subtitles";
                         ShowLanes();
                         await OcrAfterFind(processor, options, history, state, checkedVideos, itemByPath, (p, o, r) => { o = UnlessGone(p, o); NoteOutcome(p, o, r); Recount(p, o); },
-                            limit > 0 ? Math.Max(0, limit - changes) : int.MaxValue, cancellationToken).ConfigureAwait(false);
+                            limit, cancellationToken).ConfigureAwait(false);
                         CountFailures();
                     }
                 }
@@ -692,6 +703,7 @@ namespace Emby.Subremover.ScheduledTasks
                 Failed = counts[Outcome.Failed],
                 Skipped = counts[Outcome.SkippedAfterFailures],
                 NoSpace = counts[Outcome.NoSpace],
+                OverLimit = counts[Outcome.OverLimit],
                 LogFile = runLog.FileName,
                 Find = found,
                 // Most videos failed and the share is gone now: say so instead of only counting failures.
@@ -705,6 +717,9 @@ namespace Emby.Subremover.ScheduledTasks
                 counts[Outcome.SkippedAfterFailures], runLog.FileName);
             if (counts[Outcome.Gone] > 0)
                 runLog.Summary("SubRemover: {0} video{1} moved or deleted while the run was going", counts[Outcome.Gone], counts[Outcome.Gone] == 1 ? " was" : "s were");
+            if (counts[Outcome.OverLimit] > 0)
+                runLog.Summary("SubRemover: {0} video{1} a change to the video file and wait{2} for later runs (Max videos to change per run: {3})",
+                    counts[Outcome.OverLimit], counts[Outcome.OverLimit] == 1 ? " needs" : "s need", counts[Outcome.OverLimit] == 1 ? "s" : "", limit.Max);
             if (counts[Outcome.NoSpace] > 0)
                 runLog.Summary("SubRemover: {0} video{1} left unchanged because there wasn't enough free disk space to rewrite {2}. Free some space; the next run tries again.",
                     counts[Outcome.NoSpace], counts[Outcome.NoSpace] == 1 ? " was" : "s were", counts[Outcome.NoSpace] == 1 ? "it" : "them");
@@ -731,19 +746,12 @@ namespace Emby.Subremover.ScheduledTasks
         }
 
         /// <summary>
-        /// How far this run is, for "Running – N% done". A run with "Videos to change per run" ends when that many are
-        /// changed, long before every video is checked: its progress is the share of that limit, not the share of all
-        /// videos (which stood at a few percent for the whole run). Whichever is further counts, so the number never
-        /// goes back while videos done earlier are passed over.
+        /// How far this run is, for "Running – N% done": the share of all videos. "Max videos to change per run" doesn't
+        /// end a run, so it doesn't count here.
         /// </summary>
         /// <param name="checkedSoFar">Videos checked, with those an interrupted run had already checked.</param>
-        /// <param name="limit">Videos the run may change; 0 for no limit.</param>
-        internal static double PercentDone(int checkedSoFar, int total, int changes, int limit)
-        {
-            var ofAll = 100.0 * checkedSoFar / Math.Max(1, total);
-            var ofLimit = limit > 0 ? 100.0 * changes / limit : 0;
-            return Math.Max(0, Math.Min(100, Math.Max(ofAll, ofLimit)));
-        }
+        internal static double PercentDone(int checkedSoFar, int total) =>
+            Math.Max(0, Math.Min(100, 100.0 * checkedSoFar / Math.Max(1, total)));
 
         /// <returns>How many videos a run may change; 0 is no limit. A run for new videos does all of them.</returns>
         internal static int LimitFor(PluginOptions options, bool newVideosOnly) => newVideosOnly ? 0 : options.MaxItemsPerRun;
@@ -801,7 +809,7 @@ namespace Emby.Subremover.ScheduledTasks
         /// checked again with what it found, so those it gave up on get their OCR in this run, not the next.
         /// </summary>
         private async Task OcrAfterFind(MediaProcessor processor, PluginOptions options, SubremoverState history, SubremoverState state,
-            IList<string> checkedVideos, IDictionary<string, BaseItem> itemByPath, Action<string, Outcome, string> noteOutcome, int changesLeft,
+            IList<string> checkedVideos, IDictionary<string, BaseItem> itemByPath, Action<string, Outcome, string> noteOutcome, ChangeLimit limit,
             CancellationToken ct)
         {
             List<string> waiting;
@@ -812,8 +820,6 @@ namespace Emby.Subremover.ScheduledTasks
             foreach (var path in waiting)
             {
                 ct.ThrowIfCancellationRequested();
-                // "Videos to change per run" counts these too; the rest get their OCR in the next run.
-                if (done >= changesLeft) break;
                 if (!itemByPath.TryGetValue(path, out var item)) continue;
                 Outcome outcome;
                 string unexpected = null;
@@ -823,7 +829,12 @@ namespace Emby.Subremover.ScheduledTasks
                     using (NowWorking.Begin(NowWorking.Queue.Videos, "Checking", path))
                     {
                         var video = await processor.Check(item, options, history, _store, ct).ConfigureAwait(false);
-                        outcome = await processor.Change(video, options, history, _store, ct).ConfigureAwait(false);
+                        // "Max videos to change per run" counts these too, when the video file itself changes.
+                        var held = video.Outcome == Outcome.OverLimit || (video.RewritesVideo && limit.Reached);
+                        outcome = held
+                            ? processor.LeaveForLater(video, options, history, _store)
+                            : await processor.Change(video, options, history, _store, ct).ConfigureAwait(false);
+                        if (video.RewritesVideo && (outcome == Outcome.Changed || outcome == Outcome.WouldChange)) limit.CountChanged();
                     }
                 }
                 catch (OperationCanceledException)

@@ -23,6 +23,9 @@ namespace Emby.Subremover.Core
         /// <summary>Outcome counts so far, by outcome name.</summary>
         public Dictionary<string, int> Counts { get; set; } = new Dictionary<string, int>();
 
+        /// <summary>Video files changed so far, for "Max videos to change per run"; -1 in one saved before 1.6.3.</summary>
+        public int VideosRewritten { get; set; } = -1;
+
         public RunTotals Totals { get; set; } = new RunTotals();
 
         /// <summary>Step 1 (Find subtitles) finished in this run: a continued run doesn't do it again.</summary>

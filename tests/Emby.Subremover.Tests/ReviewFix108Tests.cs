@@ -462,16 +462,13 @@ public sealed class ReviewFix108Tests : IDisposable
     // ---- "Running – N% done" is this run's progress ----
 
     [Theory]
-    [InlineData(40, 4000, 0, 5, 1)]       // passing over videos done earlier: the share of all videos
-    [InlineData(160, 4000, 1, 5, 20)]     // one of the five this run may change
-    [InlineData(165, 4000, 4, 5, 80)]
-    [InlineData(166, 4000, 5, 5, 100)]    // the limit is reached: the run is over
-    [InlineData(2000, 4000, 0, 0, 50)]    // no limit: the share of all videos
-    [InlineData(3900, 4000, 1, 5, 97.5)]  // nearly through the list: whichever is further
-    [InlineData(0, 0, 0, 0, 0)]
-    public void Percent_done_is_the_share_of_what_this_run_will_do(int checkedSoFar, int total, int changes, int limit, double expected)
+    [InlineData(40, 4000, 1)]
+    [InlineData(2000, 4000, 50)]
+    [InlineData(4000, 4000, 100)]
+    [InlineData(0, 0, 0)]
+    public void Percent_done_is_the_share_of_what_this_run_will_do(int checkedSoFar, int total, double expected)
     {
-        Assert.Equal(expected, RemoveSubtitlesTask.PercentDone(checkedSoFar, total, changes, limit), 3);
+        Assert.Equal(expected, RemoveSubtitlesTask.PercentDone(checkedSoFar, total), 3);
     }
 
     // ---- Free space is checked before a video is rewritten ----

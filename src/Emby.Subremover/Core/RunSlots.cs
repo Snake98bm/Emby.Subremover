@@ -93,9 +93,12 @@ namespace Emby.Subremover.Core
         /// <summary>
         /// Every video is checked, and only a few need a change: both numbers, and the most a run may change when that is set.
         /// </summary>
-        public static string VideosChecked(int done, int total, int changed, int limit, bool testOnly) =>
-            $"Videos checked: {Number(done)} of {Number(total)}, {Number(changed)} {(testOnly ? "would change" : "changed")}" +
-            (limit > 0 ? $" (stops at {Number(limit)})" : "");
+        /// <remarks>The limit holds back changes to video files only: the checking goes on, and the line says so.</remarks>
+        public static string VideosChecked(int done, int total, ChangeLimit limit, bool testOnly) =>
+            $"Videos checked: {Number(done)} of {Number(total)}, {Number(limit.Changed)} {(testOnly ? "would change" : "changed")}" +
+            (limit.Max <= 0 ? ""
+                : !limit.Reached ? $" (at most {Number(limit.Max)} per run)"
+                : $" (the most for one run; still checking{(limit.Waiting > 0 ? $", {Number(limit.Waiting)} left for later runs" : "")})");
 
         public string Describe()
         {
