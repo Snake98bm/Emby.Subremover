@@ -522,100 +522,86 @@ namespace Emby.Subremover.ScheduledTasks
             // Several videos are checked at once (low priority, "Videos to check at once"); changes happen one at a time,
             // in order, here.
             var atOnce = Math.Max(1, Math.Min(8, options.VideosAtOnce));
-            using (var stopChecks = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+            var position = 0;
+            void ShowChecked()
             {
-                var ahead = new Queue<(BaseItem Item, Task<MediaProcessor.Checked> Check)>();
-                var next = 0;
-                void CheckAhead()
+                if (lanes == null) return;
+                lanes.Videos = RunLanes.VideosChecked(checkedBefore + position, total, limit, options.VideoStepsTestOnly);
+                ShowLanes();
+            }
+
+            // The video is through steps 2 and 3: counted, noted for a continued run, and on to its subtitle files.
+            void Finished(BaseItem item, Outcome outcome, bool rewrites, Exception unexpected)
+            {
+                outcome = UnlessGone(item.Path, outcome);
+                if (unexpected != null && outcome == Outcome.Failed) _log.ErrorException("SubRemover: unexpected error on {0}", unexpected, item.Path);
+                NoteOutcome(item.Path, outcome, processor.TakeProblem(item.Path) ?? (unexpected == null ? null : "unexpected error: " + unexpected.Message));
+                if (outcome == Outcome.SkippedAfterFailures && !options.VideoStepsTestOnly)
+                    _failureLog.Write($"SKIPPED  {item.Path}: {SkipReason(state, item.Path)}. Log: {runLog.FileName}");
+                counts[outcome]++;
+                lock (firstOutcome) firstOutcome[item.Path] = outcome;
+                checkedVideos.Add(item.Path);
+                checkpoint?.Checked.Add(item.Path);
+                ToFiles(item.Path);
+                if (DateTime.UtcNow - lastSaved > TimeSpan.FromSeconds(30)) SaveCheckpoint();
+
+                if (outcome == Outcome.OverLimit) limit.CountWaiting();
+                else if (rewrites && (outcome == Outcome.Changed || outcome == Outcome.WouldChange))
                 {
-                    while (ahead.Count < atOnce && next < items.Count)
-                    {
-                        var item = items[next++];
-                        ahead.Enqueue((item, Task.Run(() => processor.Check(item, options, history, _store, stopChecks.Token))));
-                    }
+                    limit.CountChanged();
+                    // One pre-built string, like the other lines here.
+                    if (limit.Reached)
+                        _log.Info($"SubRemover: {limit.Max} video files changed, the most for one run. Going on with checking the other videos and their subtitle files; video files that need a change wait for the next run.");
                 }
+                ShowChecked();
+            }
 
-                try
+            // The limit is for video files only: such a video waits for a later run, the checking and the subtitle files go on.
+            bool Leaves(MediaProcessor.Checked video) => video.Outcome == Outcome.OverLimit || (video.RewritesVideo && limit.Reached);
+
+            var queue = new VideoQueue<BaseItem, MediaProcessor.Checked>
+            {
+                PathOf = item => item.Path,
+                Check = (item, ct) => processor.Check(item, options, history, _store, ct),
+                // Side by side: no other queue works on this video meanwhile, and a rewrite or OCR takes a heavy slot.
+                NeedsSlot = video => video.Outcome == null && !Leaves(video),
+                Show = item => NowWorking.Begin(NowWorking.Queue.Videos, "Checking", item.Path),
+                Position = n =>
                 {
-                    CheckAhead();
-                    var position = 0;
-                    while (ahead.Count > 0)
-                    {
-                        cancellationToken.ThrowIfCancellationRequested();
-                        progress.Report(PercentDone(checkedBefore + position, total));
-                        var (item, check) = ahead.Dequeue();
-                        position++;
-
-                        Outcome outcome;
-                        string unexpected = null;
-                        var rewrites = false;
+                    progress.Report(PercentDone(checkedBefore + n - 1, total));
+                    position = n;
+                },
+                PutOff = item =>
+                {
+                    // One pre-built string: paths may contain braces.
+                    _log.Info($"SubRemover: {item.Path} gets its change later in this run: another step is reading it, or every heavy NAS slot is taken");
+                    ShowChecked();
+                },
+                Do = async (item, video, failed) =>
+                {
+                    var outcome = Outcome.Failed;
+                    if (failed == null)
                         try
                         {
-                            using var working = NowWorking.Begin(NowWorking.Queue.Videos, "Checking", item.Path);
-                            var video = await check.ConfigureAwait(false);
-                            CheckAhead();
-                            rewrites = video.RewritesVideo;
-                            // The limit is for video files only: this one waits, the checking and the subtitle files go on.
-                            if (video.Outcome == Outcome.OverLimit || (rewrites && limit.Reached))
-                                outcome = processor.LeaveForLater(video, options, history, _store);
-                            else
-                            // Side by side: no other queue works on this video meanwhile, and a rewrite or OCR takes a heavy slot.
-                            using (await RunSlots.EnterCurrent(item.Path, video.Outcome == null, cancellationToken).ConfigureAwait(false))
-                                outcome = await processor.Change(video, options, history, _store, cancellationToken).ConfigureAwait(false);
+                            outcome = Leaves(video)
+                                ? processor.LeaveForLater(video, options, history, _store)
+                                : await processor.Change(video, options, history, _store, cancellationToken).ConfigureAwait(false);
                         }
-                        catch (OperationCanceledException)
-                        {
-                            throw;
-                        }
-                        catch (Exception ex)
-                        {
-                            CheckAhead();
-                            outcome = UnlessGone(item.Path, Outcome.Failed);
-                            if (outcome == Outcome.Failed) _log.ErrorException("SubRemover: unexpected error on {0}", ex, item.Path);
-                            unexpected = "unexpected error: " + ex.Message;
-                        }
-                        outcome = UnlessGone(item.Path, outcome);
-                        var failReason = processor.TakeProblem(item.Path);
-                        NoteOutcome(item.Path, outcome, failReason ?? unexpected);
-                        if (outcome == Outcome.SkippedAfterFailures && !options.VideoStepsTestOnly)
-                            _failureLog.Write($"SKIPPED  {item.Path}: {SkipReason(state, item.Path)}. Log: {runLog.FileName}");
-                        counts[outcome]++;
-                        lock (firstOutcome) firstOutcome[item.Path] = outcome;
-                        checkedVideos.Add(item.Path);
-                        checkpoint?.Checked.Add(item.Path);
-                        ToFiles(item.Path);
-                        if (DateTime.UtcNow - lastSaved > TimeSpan.FromSeconds(30)) SaveCheckpoint();
-
-                        if (outcome == Outcome.OverLimit) limit.CountWaiting();
-                        else if (rewrites && (outcome == Outcome.Changed || outcome == Outcome.WouldChange))
-                        {
-                            limit.CountChanged();
-                            // One pre-built string, like the other lines here.
-                            if (limit.Reached)
-                                _log.Info($"SubRemover: {limit.Max} video files changed, the most for one run. Going on with checking the other videos and their subtitle files; video files that need a change wait for the next run.");
-                        }
-                        if (lanes != null)
-                        {
-                            lanes.Videos = RunLanes.VideosChecked(checkedBefore + position, total, limit, options.VideoStepsTestOnly);
-                            ShowLanes();
-                        }
-                    }
+                        catch (OperationCanceledException) { throw; }
+                        catch (Exception ex) { failed = ex; }
+                    Finished(item, outcome, video?.RewritesVideo == true, failed);
                 }
-                catch (OperationCanceledException)
-                {
-                    // Stopped: keep where it got to for next time.
-                    SaveCheckpoint();
-                    CountFailures();
-                    throw;
-                }
-                finally
-                {
-                    stopChecks.Cancel();
-                    foreach (var pending in ahead)
-                    {
-                        try { await pending.Check.ConfigureAwait(false); } catch (Exception) { }
-                    }
-                }
+            };
+            try
+            {
+                await queue.Run(items, atOnce, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // Stopped: keep where it got to for next time.
+                SaveCheckpoint();
+                CountFailures();
+                throw;
             }
             // Steps 2 and 3 are through: a run cut off from here on goes straight on with steps 4
             // and 5. The checkpoint goes once those are done too. A run for new videos never loaded it, so an interrupted
@@ -1143,7 +1129,7 @@ namespace Emby.Subremover.ScheduledTasks
                             try
                             {
                                 // Side by side: this video only, and one of the heavy NAS slots for reading its audio.
-                                using (await RunSlots.EnterCurrentForTiming(video, ct).ConfigureAwait(false))
+                                using (await RunSlots.EnterCurrentForAudio(video, ct).ConfigureAwait(false))
                                 using (NowWorking.Begin(NowWorking.Queue.SubtitleFiles, "Checking subtitle timing of", video))
                                     await files.Check(video, state, true, ct).ConfigureAwait(false);
                             }

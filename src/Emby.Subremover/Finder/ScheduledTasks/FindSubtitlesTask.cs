@@ -365,7 +365,7 @@ namespace Emby.Subremover.Finder.ScheduledTasks
                 // In a side-by-side SubTools run, reading a video's audio waits for that video and a heavy NAS slot.
                 ReadSpeech = async (video, token) =>
                 {
-                    using (await Emby.Subremover.Core.RunSlots.EnterCurrent(video.Path, true, token).ConfigureAwait(false))
+                    using (await Emby.Subremover.Core.RunSlots.EnterCurrentForAudio(video.Path, token).ConfigureAwait(false))
                         return await speech.Read(video.Path, token).ConfigureAwait(false);
                 },
                 FailureLog = FailureLogFile(),
