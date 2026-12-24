@@ -104,7 +104,7 @@ namespace Emby.Subremover
                 "With steps side by side: how many of the jobs that read or write whole videos may run at the same time, across " +
                 "all queues: rewriting a video, OCR, and reading a video's audio to check subtitle timing (also Find subtitles' " +
                 "timing check of a download). Downloads and the other small jobs don't count. Two keeps a network share from " +
-                "being swamped; raise it on a fast disk. No two queues ever work on the same video at once."),
+                "being swamped; raise it on a fast disk. With two or more, timing checks leave one free until every video is checked. No two queues ever work on the same video at once."),
             (SettingsTabId.Run, "Show in the server sidebar menu",
                 "Lists SubRemover in the Server section of the sidebar, next to Dashboard and Libraries. It's always under Plugins too. After changing it, click Save " +
                 "and then hold Ctrl and press F5 (on a Mac: Cmd+Shift+R). That reloads the Emby page fully; a plain F5 can " +

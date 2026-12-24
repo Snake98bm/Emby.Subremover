@@ -666,6 +666,7 @@ namespace Emby.Subremover.ScheduledTasks
                     }
                 }
                 lanes.Videos = "Videos done";
+                RunSlots.Current?.VideosDone();
                 ShowLanes();
                 if (filesFeed != null)
                 {
@@ -1142,7 +1143,7 @@ namespace Emby.Subremover.ScheduledTasks
                             try
                             {
                                 // Side by side: this video only, and one of the heavy NAS slots for reading its audio.
-                                using (await RunSlots.EnterCurrent(video, true, ct).ConfigureAwait(false))
+                                using (await RunSlots.EnterCurrentForTiming(video, ct).ConfigureAwait(false))
                                 using (NowWorking.Begin(NowWorking.Queue.SubtitleFiles, "Checking subtitle timing of", video))
                                     await files.Check(video, state, true, ct).ConfigureAwait(false);
                             }
