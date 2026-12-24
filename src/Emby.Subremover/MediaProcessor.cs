@@ -498,6 +498,7 @@ namespace Emby.Subremover
             {
                 bool ours;
                 lock (state) ours = state.MadeFileSet().Contains(job.OutputPath);
+                NowWorking.VideoStep(path, "Saving a subtitle from");
                 var extracted = await Extract(path, job, before.FrameCountsAreCurrent, ours, ct).ConfigureAwait(false);
                 if (extracted == ExtractOutcome.Failed) return Outcome.Failed;
                 if (extracted == ExtractOutcome.KeepTrackInVideo && plan.Remove.Remove(job.Stream)) plan.Keep.Add(job.Stream);
@@ -514,6 +515,7 @@ namespace Emby.Subremover
             foreach (var job in plan.Ocr)
             {
                 job.Models = options.OcrModel;
+                NowWorking.VideoStep(path, "Reading picture subtitles (OCR) of");
                 var problem = await SubtitleOcr.Run(_runner, _tessdata, path, job, ct).ConfigureAwait(false);
                 if (problem == null)
                 {
@@ -558,6 +560,7 @@ namespace Emby.Subremover
             if (plan.NeedsRemux)
             {
                 var notes = BackupNotes.Describe(path, plan, made, options.OcrModel);
+                NowWorking.VideoStep(path, plan.Remove.Count > 0 ? "Removing subtitles from" : "Rewriting");
                 if (!await RemuxAndSwap(path, before, plan, options, state, notes, ct, checkedStamp, store).ConfigureAwait(false)) return Outcome.Failed;
                 lock (Totals) Totals.AddRemux(plan);
                 WorkDone.Add(WorkDone.VideosRewritten);

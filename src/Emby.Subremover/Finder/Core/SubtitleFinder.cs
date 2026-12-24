@@ -246,6 +246,7 @@ namespace Emby.Subremover.Finder.Core
                 (_log as RunLog)?.StartCapture();
                 _stopVideo = false;
                 _asked = false;
+                using (Emby.Subremover.Core.NowWorking.Begin(Emby.Subremover.Core.NowWorking.Queue.Find, "Finding a subtitle for", video.Path))
                 foreach (var language in languages)
                 {
                     ct.ThrowIfCancellationRequested();

@@ -547,6 +547,7 @@ namespace Emby.Subremover.ScheduledTasks
                         string unexpected = null;
                         try
                         {
+                            using var working = NowWorking.Begin(NowWorking.Queue.Videos, "Checking", item.Path);
                             var video = await check.ConfigureAwait(false);
                             CheckAhead();
                             // Side by side: no other queue works on this video meanwhile, and a rewrite or OCR takes a heavy slot.
@@ -574,14 +575,14 @@ namespace Emby.Subremover.ScheduledTasks
                         checkedVideos.Add(item.Path);
                         checkpoint?.Checked.Add(item.Path);
                         ToFiles(item.Path);
-                        if (lanes != null)
-                        {
-                            lanes.Videos = $"Rewrites {checkedBefore + position}/{total}";
-                            ShowLanes();
-                        }
                         if (DateTime.UtcNow - lastSaved > TimeSpan.FromSeconds(30)) SaveCheckpoint();
 
                         if (outcome == Outcome.Changed || outcome == Outcome.WouldChange) changes++;
+                        if (lanes != null)
+                        {
+                            lanes.Videos = RunLanes.VideosChecked(checkedBefore + position, total, changes, limit, options.VideoStepsTestOnly);
+                            ShowLanes();
+                        }
                         if (limit > 0 && changes >= limit)
                         {
                             _log.Info("SubRemover: reached the limit of {0} videos per run", limit);
@@ -639,7 +640,7 @@ namespace Emby.Subremover.ScheduledTasks
             {
                 if (findTask != null)
                 {
-                    lanes.Videos = "Rewrites done, waiting for Find subtitles";
+                    lanes.Videos = "Videos done, waiting for Find subtitles";
                     ShowLanes();
                     found = await findTask.ConfigureAwait(false);
                     findTask = null;
@@ -653,7 +654,7 @@ namespace Emby.Subremover.ScheduledTasks
                         CountFailures();
                     }
                 }
-                lanes.Videos = "Rewrites done";
+                lanes.Videos = "Videos done";
                 ShowLanes();
                 if (filesFeed != null)
                 {
@@ -819,6 +820,7 @@ namespace Emby.Subremover.ScheduledTasks
                 try
                 {
                     using (await RunSlots.EnterCurrent(path, true, ct).ConfigureAwait(false))
+                    using (NowWorking.Begin(NowWorking.Queue.Videos, "Checking", path))
                     {
                         var video = await processor.Check(item, options, history, _store, ct).ConfigureAwait(false);
                         outcome = await processor.Change(video, options, history, _store, ct).ConfigureAwait(false);
@@ -1053,6 +1055,7 @@ namespace Emby.Subremover.ScheduledTasks
                     using (RunSlots.EnterCurrent(video, false, ct).GetAwaiter().GetResult())
                     {
                         foreach (var srt in srts.Where(s => files.NeedsCheck(s, state)))
+                        using (NowWorking.Begin(NowWorking.Queue.SubtitleFiles, "Looking for ads in", srt))
                         {
                             looked++;
                             files.Clean(srt, video, state);
@@ -1129,6 +1132,7 @@ namespace Emby.Subremover.ScheduledTasks
                             {
                                 // Side by side: this video only, and one of the heavy NAS slots for reading its audio.
                                 using (await RunSlots.EnterCurrent(video, true, ct).ConfigureAwait(false))
+                                using (NowWorking.Begin(NowWorking.Queue.SubtitleFiles, "Checking subtitle timing of", video))
                                     await files.Check(video, state, true, ct).ConfigureAwait(false);
                             }
                             catch (OperationCanceledException)

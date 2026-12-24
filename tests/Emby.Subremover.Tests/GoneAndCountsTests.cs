@@ -107,4 +107,20 @@ public class GoneAndCountsTests : IDisposable
         WorkDone.Start(_folder, logs);          // the next start doesn't count the logs again
         Assert.Equal(35, WorkDone.Load()[WorkDone.TracksRemoved]);
     }
+
+    [Fact]
+    public void The_status_lists_the_file_each_queue_has_in_hand()
+    {
+        using (NowWorking.Begin(NowWorking.Queue.SubtitleFiles, "Checking subtitle timing of", Movies + "C.mkv"))
+        using (NowWorking.Begin(NowWorking.Queue.Videos, "Checking", Movies + "B.mkv"))
+        using (NowWorking.Begin(NowWorking.Queue.Find, "Finding a subtitle for", Movies + "A.mkv"))
+        {
+            NowWorking.VideoStep(Movies + "B.mkv", "Removing subtitles from");
+            NowWorking.VideoStep(Movies + "A.mkv", "Rewriting");      // not in the video queue
+            var status = RunStatus.Describe(MediaBrowser.Model.Tasks.TaskState.Running, 40, null, null, "Find subtitles 7%", NowWorking.Lines());
+            Assert.Equal("Running – 40% done (Find subtitles 7%)\nFinding a subtitle for: A.mkv\nRemoving subtitles from: B.mkv\nChecking subtitle timing of: C.mkv", status.StatusText);
+            Assert.Equal("\nFinding a subtitle for: A.mkv", NowWorking.Lines(NowWorking.Queue.Find));
+        }
+        Assert.Equal("", NowWorking.Lines());
+    }
 }

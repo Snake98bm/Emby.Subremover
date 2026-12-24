@@ -277,10 +277,11 @@ namespace Emby.Subremover.Finder
                 var blocked = Blocked();
                 if (blocked != null) return Status("Status", "Finding subtitles is off here: " + blocked, "Warning");
                 var worker = Worker();
+                var now = Emby.Subremover.Core.NowWorking.Lines(Emby.Subremover.Core.NowWorking.Queue.Find);
                 if (worker?.State == TaskState.Running)
-                    return Status("Status", worker.CurrentProgress.HasValue ? $"Running – {Math.Round(worker.CurrentProgress.Value)}% of the list looked at" : "Running", "InProgress");
+                    return Status("Status", (worker.CurrentProgress.HasValue ? $"Running – {Math.Round(worker.CurrentProgress.Value)}% of the list looked at" : "Running") + now, "InProgress");
                 if (worker?.State == TaskState.Cancelling) return Status("Status", "Stopping…", "Warning");
-                if (FindSubtitlesTask.Busy) return Status("Status", "Running, as the first step of a SubTools run (Run tab).", "InProgress");
+                if (FindSubtitlesTask.Busy) return Status("Status", "Running, as the first step of a SubTools run (Run tab)." + now, "InProgress");
 
                 var last = StateStore.Load().LastRun;
                 var result = worker?.LastExecutionResult;

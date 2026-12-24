@@ -94,11 +94,12 @@ public class SideBySideTests
     [Fact]
     public void The_status_line_shows_every_queue()
     {
-        var lanes = new RunLanes { Find = "Find subtitles 40%", Videos = "Rewrites 12/800", FilesOn = true };
+        var lanes = new RunLanes { Find = "Find subtitles 40%", Videos = RunLanes.VideosChecked(187, 6919, 4, 10, false), FilesOn = true };
         lanes.FileQueued();
         lanes.FileQueued();
         lanes.FileDone();
-        Assert.Equal("Find subtitles 40% · Rewrites 12/800 · Subtitle files 1/2", lanes.Describe());
+        Assert.Equal("Find subtitles 40% · Videos checked: 187 of 6,919, 4 changed (stops at 10) · Subtitle files checked: 1 of 2 videos", lanes.Describe());
+        Assert.Equal("Videos checked: 5 of 800, 0 would change", RunLanes.VideosChecked(5, 800, 0, 0, true));
         Assert.Null(new RunLanes().Describe());
     }
 }

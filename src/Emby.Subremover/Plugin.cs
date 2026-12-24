@@ -1041,7 +1041,7 @@ namespace Emby.Subremover
             try
             {
                 var worker = RemoveTaskWorker();
-                return RunStatus.Describe(worker?.State, worker?.CurrentProgress, worker?.LastExecutionResult, _state.Load().LastRun, RemoveSubtitlesTask.Step);
+                return RunStatus.Describe(worker?.State, worker?.CurrentProgress, worker?.LastExecutionResult, _state.Load().LastRun, RemoveSubtitlesTask.Step, NowWorking.Lines());
             }
             catch (Exception ex)
             {

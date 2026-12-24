@@ -14,11 +14,12 @@ namespace Emby.Subremover
             new StatusItem(Caption, $"Started at {nowLocal:HH:mm}. Reopen this page to see progress and the result.", ItemStatus.InProgress);
 
         /// <param name="step">What a running run is doing right now ("finding subtitles"), or null.</param>
-        public static StatusItem Describe(TaskState? state, double? progress, TaskResult lastTaskResult, RunSummary lastRun, string step = null)
+        /// <param name="now">The files being worked on, each on a line of its own (<see cref="NowWorking.Lines"/>).</param>
+        public static StatusItem Describe(TaskState? state, double? progress, TaskResult lastTaskResult, RunSummary lastRun, string step = null, string now = null)
         {
             if (state == TaskState.Running)
                 return new StatusItem(Caption, (progress.HasValue ? $"Running – {Math.Round(progress.Value)}% done" : "Running") +
-                                               (string.IsNullOrEmpty(step) ? "" : $" ({step})"), ItemStatus.InProgress);
+                                               (string.IsNullOrEmpty(step) ? "" : $" ({step})") + now, ItemStatus.InProgress);
 
             if (state == TaskState.Cancelling)
                 return new StatusItem(Caption, "Stopping…", ItemStatus.Warning);
