@@ -327,7 +327,7 @@ namespace Emby.Subremover
         internal SubtitleAdRules AdRules() => new SubtitleAdRules(SubtitleAdText, RemoveSubtitleCredits, RemoveCaptionCredits);
 
         [DisplayName("Max videos to change per run")]
-        [Description("0 = no limit. Use 1–5 while testing.")]
+        [Description("Only counts changed video files: after that many, the run still checks the rest, removes ads and fixes timing. 0 = no limit. Use 1–5 while testing.")]
         [MinValue(0)]
         [MaxValue(100000)]
         public int MaxItemsPerRun { get; set; } = 5;

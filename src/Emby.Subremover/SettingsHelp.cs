@@ -68,8 +68,10 @@ namespace Emby.Subremover
             (SettingsTabId.Run, "Libraries to process",
                 "Only videos in the ticked libraries are checked."),
             (SettingsTabId.Run, "Max videos to change per run",
-                "A run stops after changing this many videos. 0 means no limit. Use 1 to 5 while testing; each change can take several " +
-                "minutes over the network. Runs for new videos don't use it: they do every new video."),
+                "A run changes at most this many video files. After that it goes on: it still checks the other videos, finds subtitles, " +
+                "saves and reads (OCR) subtitles that need no change to the video file, removes ads and fixes timing. The other video " +
+                "files that need a change wait for the next runs. 0 means no limit. Use 1 to 5 while testing; each change can take " +
+                "several minutes over the network. Runs for new videos don't use it: they do every new video."),
             (SettingsTabId.Run, "Only process paths containing",
                 "Only videos whose full path contains this text are checked; capitals don't matter. 'My Movie (2020)' matches only that " +
                 "movie, '\\Movies\\' only your Movies folder. For several, separate them with ';' (not commas, titles contain those): " +

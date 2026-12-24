@@ -31,7 +31,10 @@ namespace Emby.Subremover
         NoSpace,
 
         /// <summary>Moved or deleted while the run was going: nothing to do any more, and no failure.</summary>
-        Gone
+        Gone,
+
+        /// <summary>Its video file needs a change, but this run has changed as many as it may: a later run does it.</summary>
+        OverLimit
     }
 
     public class MediaProcessor
@@ -62,6 +65,11 @@ namespace Emby.Subremover
         /// Find subtitles isn't in use: then no OCR waits for it.
         /// </summary>
         public FindFirstInfo FindFirst { get; set; }
+
+        /// <summary>"Max videos to change per run"; null when the run has none.</summary>
+        public ChangeLimit Limit { get; set; }
+
+        private bool LimitReached => Limit?.Reached == true;
 
         /// <summary>Why <paramref name="path"/> failed in this run, if it did; forgotten once taken.</summary>
         public string TakeProblem(string path) => _problems.TryRemove(path, out var p) ? p : null;
@@ -196,6 +204,15 @@ namespace Emby.Subremover
                 return Checked.Finished(Outcome.SkippedAfterFailures);
             }
 
+            // Known from an earlier run to need a change to the video file, and this run may change no more: not read again
+            // (over the network that takes a while, every night, for each video that waits).
+            if (LimitReached)
+            {
+                bool stillWaits;
+                lock (state) stillWaits = state.WaitingForChange.TryGetValue(path, out var noted) && noted.Matches(stamp);
+                if (stillWaits) return Checked.Finished(Outcome.OverLimit);
+            }
+
             var before = await Probe(path, ct).ConfigureAwait(false);
             if (before == null) return Checked.Finished(Outcome.Failed);
 
@@ -250,7 +267,8 @@ namespace Emby.Subremover
             var whole = options.VideoStepsPartlyTest ? MakePlan(full) : plan;
 
             // The video is about to be rewritten: the last chance for a perfect (hash) match. A download is planned with.
-            if (whole.NeedsRemux && options.DownloadHashMatchedSubtitles && _hashSubtitles != null && IsOriginal(path, state)
+            // Not once the limit is reached: then nothing is rewritten in this run.
+            if (whole.NeedsRemux && !LimitReached && options.DownloadHashMatchedSubtitles && _hashSubtitles != null && IsOriginal(path, state)
                 && !_hashSubtitles.AlreadyChecked(path))
             {
                 var languages = HashMatchedSubtitles.LanguagesToSearch(settings.KeepLanguages,
@@ -285,6 +303,7 @@ namespace Emby.Subremover
 
             // One pre-built string: paths may contain braces.
             var tested = options.VideoStepsPartlyTest ? DescribeTestedPart(path, whole, options) : null;
+            if (!plan.NeedsRemux) lock (state) state.WaitingForChange.Remove(path);
             if (!plan.HasWork)
             {
                 if (whole.OcrHeld.Count > 0) _log.Info("SubRemover: {0}", DescribeHeld(path, whole));
@@ -303,7 +322,8 @@ namespace Emby.Subremover
                 return new Checked { Outcome = tested != null ? Outcome.WouldChange : Outcome.NothingToDo, Guessed = guessed };
             }
 
-            LogPlan(path, plan, options.VideoStepsTestOnly);
+            // One that will be left for a later run gets its own line instead (LeaveForLater).
+            if (!plan.NeedsRemux || !LimitReached) LogPlan(path, plan, options.VideoStepsTestOnly);
             if (tested != null) _log.Info(tested);
             if (options.VideoStepsTestOnly) return new Checked { Outcome = Outcome.WouldChange, Plan = plan, Guessed = guessed };
             return new Checked { Item = item, Path = path, Before = before, Plan = plan, Guessed = guessed, Stamp = stamp };
@@ -394,6 +414,8 @@ namespace Emby.Subremover
             }
             if (video.Outcome != null) return video.Outcome.Value;
             var path = video.Path;
+            // Its turn now. Should this fail, the next run looks at it anew.
+            lock (state) state.WaitingForChange.Remove(path);
 
             // AudioRemover rewrites videos the same way; two rewrites of one file at once would lose one of them.
             if (OtherToolIsWorkingOn(path))
@@ -431,6 +453,28 @@ namespace Emby.Subremover
             }
         }
 
+        /// <summary>
+        /// "Max videos to change per run" is reached: notes that this video still needs its change, so later runs don't
+        /// read it again before it is its turn. Nothing of the plan is done: its subtitle files belong with the change.
+        /// </summary>
+        public Outcome LeaveForLater(Checked video, PluginOptions options, SubremoverState state, StateStore store)
+        {
+            // Already noted by an earlier run.
+            if (video.Outcome == Outcome.OverLimit) return Outcome.OverLimit;
+            // Test mode has no path or stamp here: it notes nothing.
+            if (!options.VideoStepsTestOnly && video.Path != null && video.Stamp != null)
+            {
+                lock (state)
+                {
+                    state.WaitingForChange[video.Path] = video.Stamp;
+                    store.Save(state);
+                }
+                // One pre-built string: paths may contain braces.
+                _log.Info($"SubRemover: {video.Path} needs a change to the video file; left for a later run (this run already changed {Limit?.Max})");
+            }
+            return Outcome.OverLimit;
+        }
+
         /// <summary>What checking a video found: either the outcome already, or the plan to apply.</summary>
         public sealed class Checked
         {
@@ -445,6 +489,9 @@ namespace Emby.Subremover
 
             /// <summary>The video's size and date when it was checked: a file replaced since is left for the next run.</summary>
             public FileStamp Stamp { get; set; }
+
+            /// <summary>The video file itself would be rewritten, not only subtitle files saved next to it.</summary>
+            public bool RewritesVideo => Plan?.NeedsRemux == true;
 
             public static Checked Finished(Outcome outcome) => new Checked { Outcome = outcome };
         }
