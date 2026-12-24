@@ -92,6 +92,36 @@ public class SideBySideTests
     }
 
     [Fact]
+    public async Task Timing_leaves_a_heavy_slot_free_until_every_video_is_checked()
+    {
+        var slots = new RunSlots(2);
+        var reading = await slots.EnterForTiming("/m/a.mkv", CancellationToken.None);
+        var second = slots.EnterForTiming("/m/b.mkv", CancellationToken.None);
+        Assert.False(second.IsCompleted);
+        // The video queue gets its slot at once, though timing is still reading and another video waits for timing.
+        var change = slots.Enter("/m/b.mkv", true, CancellationToken.None);
+        Assert.True(change.IsCompleted);
+        (await change).Dispose();
+        Assert.False(second.IsCompleted);
+
+        slots.VideosDone();
+        slots.VideosDone();
+        using (await second) Assert.Equal(2, slots.HeavyRunning);
+        reading.Dispose();
+        reading.Dispose();
+        Assert.Equal(0, slots.HeavyRunning);
+    }
+
+    [Fact]
+    public async Task With_one_heavy_slot_timing_still_gets_it()
+    {
+        var slots = new RunSlots(1);
+        using (await slots.EnterForTiming("/m/a.mkv", CancellationToken.None)) Assert.Equal(1, slots.HeavyRunning);
+        slots.VideosDone();
+        Assert.Equal(0, slots.HeavyRunning);
+    }
+
+    [Fact]
     public void The_status_line_shows_every_queue()
     {
         var lanes = new RunLanes { Find = "Find subtitles 40%", Videos = RunLanes.VideosChecked(187, 6919, new ChangeLimit(10, 4), false), FilesOn = true };
