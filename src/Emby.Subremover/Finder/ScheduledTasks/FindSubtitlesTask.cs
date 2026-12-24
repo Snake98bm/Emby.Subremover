@@ -300,6 +300,17 @@ namespace Emby.Subremover.Finder.ScheduledTasks
             if (!options.TestMode && retry == null && only == null)
             {
                 var followed = record.FollowMoves(paths, File.Exists) + Failures.FollowMoves(state, paths, File.Exists);
+                // Moved or deleted, and no longer in Emby: off the Not found list. After moves are followed.
+                var listed = new HashSet<string>(paths, StringComparer.OrdinalIgnoreCase);
+                var left = paths.Count == 0 ? new List<string>() : Emby.Subremover.Core.GoneVideos.Find(state.Failures.Keys.ToList(),
+                    p => listed.Contains(p) || _libraryManager.FindByPath(p, false) != null,
+                    GoneFromEmby.Folders(_libraryManager), File.Exists, Emby.Subremover.Core.GoneVideos.FolderIsUp);
+                foreach (var p in left) Failures.Forget(state, p);
+                if (left.Count > 0)
+                {
+                    log.Info($"SubFinder: {left.Count} video{(left.Count == 1 ? "" : "s")} taken off the Not found list: {GoneFromEmby.Why}");
+                    foreach (var line in Emby.Subremover.Core.HistoryFold.LinesFor("FORGOTTEN ", left, GoneFromEmby.Why)) FailureLogFile().Write(line);
+                }
                 if (followed > 0) log.Info($"SubFinder: {followed} moved or renamed video{(followed == 1 ? "" : "s")} kept their download record");
             }
             if (options.NextUpFirst)
@@ -347,6 +358,7 @@ namespace Emby.Subremover.Finder.ScheduledTasks
                 AdRules = options.RemoveAds ? AdRules() : null
             };
 
+            var stillNeeded = options.TestMode ? null : FinderModule.Instance?.StillNeeded;
             var speech = new SpeechReader(FfmpegRunner.FromEmby(_ffmpeg));
             var finder = new SubtitleFinder(sources, record, state, settings, log, log.FileName)
             {
@@ -358,9 +370,13 @@ namespace Emby.Subremover.Finder.ScheduledTasks
                 },
                 FailureLog = FailureLogFile(),
                 SuccessLog = new EventLog(_logDirectory, EventLog.SuccessesName),
-                SaveState = () => store.Save(state),
+                SaveState = () => { store.Save(state); stillNeeded?.Save(); },
+                IsThere = File.Exists,
                 Saved = (video, path) =>
                 {
+                    // In the count at once: with another language still missing it stays on the list.
+                    stillNeeded?.Set(video.Path, SubtitleNeeds.Missing(languages, VideoList.TracksOf(video), options.UntaggedCounts, options.PictureSubtitlesCount).Count > 0);
+
                     // So Emby lists the new subtitle without waiting for a library scan.
                     if (video.Item is BaseItem item)
                         _providerManager.QueueRefresh(item.InternalId, new MetadataRefreshOptions(_fileSystem)
@@ -381,6 +397,7 @@ namespace Emby.Subremover.Finder.ScheduledTasks
                 if (only != null && video.Item is BaseItem added && added.GetMediaStreams().Count == 0)
                     throw new InvalidOperationException("Emby hasn't read its tracks yet");
                 var missing = SubtitleNeeds.Missing(languages, VideoList.TracksOf(video), options.UntaggedCounts, options.PictureSubtitlesCount);
+                stillNeeded?.Set(video.Path, missing.Count > 0);
                 if (better == null || !better.TryGetValue(video.Path, out var off)) return missing;
                 var files = SubtitleNeeds.FilesWithPathsNextTo(video.Path).Select(f => (f.Path, f.Track.Language, f.Track.IsForced));
                 var again = Emby.Subremover.Core.BetterSubtitles.StillWanted(off, languages, files)
@@ -396,6 +413,7 @@ namespace Emby.Subremover.Finder.ScheduledTasks
             }
             finally
             {
+                stillNeeded?.Save();
                 // Also when the run was stopped: what the accounts said last is what the Run tab shows.
                 foreach (var s in sources)
                 {

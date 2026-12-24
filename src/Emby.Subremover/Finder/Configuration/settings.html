@@ -86,9 +86,10 @@
         #subToolsFinderPage .sr-helpbox dt { font-weight: 600; margin-top: 1em; }
         #subToolsFinderPage .sr-helpbox dd { margin: .25em 0 0; opacity: .78; line-height: 1.5; font-size: .93em; }
         #subToolsFinderPage .sr-savebar { display: flex; gap: .8em; align-items: center; flex-wrap: wrap; padding: 1em 0; margin-top: 2em; }
-        #subToolsFinderPage .sr-counts { display: flex; flex-wrap: wrap; gap: .8em; margin: 0 0 1.2em; }
+        #subToolsFinderPage .sr-counts { display: grid; grid-template-columns: repeat(auto-fit, minmax(13em, 1fr)); max-width: 62em; gap: .8em; margin: 0 0 1.2em; }
+        @media (max-width: 40em) { #subToolsFinderPage .sr-counts { grid-template-columns: 1fr 1fr; } }
         #subToolsFinderPage .sr-counts:empty { display: none; }
-        #subToolsFinderPage .sr-count { border: 1px solid var(--sr-line); border-radius: 8px; padding: .6em 1em; min-width: 9em; background: rgba(128,128,128,.05); color: inherit; font: inherit; text-align: left; }
+        #subToolsFinderPage .sr-count { display: flex; flex-direction: column; justify-content: flex-start; border: 1px solid var(--sr-line); border-radius: 8px; padding: .6em 1em;  background: rgba(128,128,128,.05); color: inherit; font: inherit; text-align: left; }
         #subToolsFinderPage button.sr-count { cursor: pointer; }
         #subToolsFinderPage button.sr-count:hover { border-color: var(--sr-accent); }
         #subToolsFinderPage .sr-count-num { display: block; font-size: 1.6em; font-weight: 600; line-height: 1.2; }
@@ -108,9 +109,9 @@
       <div class="sr-status err" id="srLoadError" role="alert"></div>
       <div class="sr-status err" id="srBanner" role="alert" style="font-weight:600"></div>
 
+      <div class="sr-counts" id="srCounts" role="status"></div>
       <div class="sr-tabs" role="tablist" id="srToolTabs"></div>
       <p class="sr-lead" id="srFindLead"></p>
-      <div class="sr-counts" id="srCounts" role="status"></div>
       <div class="sr-tabs sr-subtabs" role="tablist" id="srTabs"></div>
 
       <form id="srForm" autocomplete="off">

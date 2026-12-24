@@ -28,7 +28,10 @@ namespace Emby.Subremover
         SkippedAfterFailures,
 
         /// <summary>Left alone for now: not enough free disk space to rewrite it. Not a failure of the video.</summary>
-        NoSpace
+        NoSpace,
+
+        /// <summary>Moved or deleted while the run was going: nothing to do any more, and no failure.</summary>
+        Gone
     }
 
     public class MediaProcessor
@@ -516,6 +519,7 @@ namespace Emby.Subremover
                 {
                     _log.Info("SubRemover: OCR {0} -> {1}", job.Stream.Describe(), job.OutputPath);
                     lock (Totals) Totals.AddOcr(job.OutputPath);
+                    WorkDone.Add(WorkDone.OcrFiles);
                     made.Add(new MadeFile { Path = job.OutputPath, Ocr = true });
                     if (job.SearchRecord != null)
                     {
@@ -556,6 +560,8 @@ namespace Emby.Subremover
                 var notes = BackupNotes.Describe(path, plan, made, options.OcrModel);
                 if (!await RemuxAndSwap(path, before, plan, options, state, notes, ct, checkedStamp, store).ConfigureAwait(false)) return Outcome.Failed;
                 lock (Totals) Totals.AddRemux(plan);
+                WorkDone.Add(WorkDone.VideosRewritten);
+                WorkDone.Add(WorkDone.TracksRemoved, plan.Remove.Count);
             }
 
             lock (state)

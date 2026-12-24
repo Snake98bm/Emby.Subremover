@@ -150,6 +150,55 @@ define([], function () {
             if (id === 'SubtitleFiles') { loadBuiltIn(); loadBetter(); }
         }
 
+        // ---------------------------------------------------------------- counts above the tabs
+
+        var countsTimer = null;
+
+        function goFinderTab(id) {
+            try { sessionStorage.setItem('subFinderTab', id); } catch (e) { }
+            if (!dirty) { window.location.href = FINDER_PAGE; return; }
+            save().then(function (ok) { if (ok) window.location.href = FINDER_PAGE; });
+        }
+
+        // The same boxes stand above the tabs on both of SubTools' pages; a click opens the tab with the details.
+        function countTile(label, value, note, cls, tabName, open) {
+            var parts = [
+                h('span', { class: 'sr-count-num', text: value == null ? '–' : Number(value).toLocaleString() }),
+                h('span', { class: 'sr-count-label', text: label }),
+                note ? h('span', { class: 'sr-count-note', text: note }) : null
+            ];
+            return open
+                ? h('button', { type: 'button', class: 'sr-count' + (cls ? ' ' + cls : ''), title: 'Open the ' + tabName + ' tab', onclick: open }, parts)
+                : h('div', { class: 'sr-count' + (cls ? ' ' + cls : '') }, parts);
+        }
+
+        function showCounts(c) {
+            var box = el('srCounts');
+            if (!box || !c) return;
+            box.innerHTML = '';
+            var since = c.Since ? 'since ' + c.Since : null;
+            var add = function (label, value, note, cls, tabName, open) { box.appendChild(countTile(label, value, note, cls, tabName, open)); };
+            add('Still need a subtitle', c.StillNeeded, c.StillNeededNote);
+            add('Subtitles found', c.Found, null, '', 'Found', function () { goFinderTab('Successes'); });
+            add('Subtitles not found', c.Errors, c.Errors === 1 ? 'video' : 'videos', c.Errors > 0 ? 'err' : '', 'Not found', function () { goFinderTab('Errors'); });
+            add('Subtitle timing fixed', c.TimingFixed, 'moved to fit the speech', '', 'Subtitle files', function () { showTab('SubtitleFiles'); });
+            add('Subtitles removed', c.TracksRemoved, 'from ' + Number(c.VideosRewritten || 0).toLocaleString() + (c.VideosRewritten === 1 ? ' video' : ' videos') + (since ? ', ' + since : ''), '', 'Remove subtitles', function () { showTab('Subtitles'); });
+            add('Subtitles made by OCR', c.OcrFiles, since, '', 'OCR', function () { showTab('Ocr'); });
+            add('Subtitle ads removed', c.AdLines, since, '', 'Subtitle files', function () { showTab('SubtitleFiles'); });
+            add('Errors', c.VideoErrors, 'videos that failed', c.VideoErrors > 0 ? 'err' : '', 'Errors', function () { showTab('Errors'); });
+            if (c.Problem) box.appendChild(h('div', { class: 'sr-count-note', text: c.Problem }));
+        }
+
+        // While "Still need a subtitle" is being counted, looks again every few seconds.
+        function refreshCounts() {
+            clearTimeout(countsTimer);
+            if (hidden) return;
+            getJson('SubTools/Finder/Counts').then(function (c) {
+                showCounts(c);
+                if (c && c.Counting && !hidden) countsTimer = setTimeout(refreshCounts, 3000);
+            }, function () { });
+        }
+
         // ---------------------------------------------------------------- settings
 
         function conditionMet(c) {
@@ -1500,6 +1549,7 @@ define([], function () {
                 loaded = true;
                 dirty = false;
                 draw();
+                refreshCounts();
                 setSaveStatus('');
                 pollIfRunning(p.Status);
                 // A Find subtitles only run that is going: its line follows it.
@@ -1575,6 +1625,7 @@ define([], function () {
             findTimer = setTimeout(function () {
                 getJson('SubTools/Finder/Status').then(function (r) {
                     showFindOnly(r);
+                    refreshCounts();
                     pollFindOnly(r.Status);
                 }, function () { pollFindOnly(status); });
             }, 4000);
@@ -1601,6 +1652,7 @@ define([], function () {
                 getJson('SubRemover/Status').then(function (s) {
                     var box = el('srRunStatus');
                     if (box) showStatus(box, s);
+                    refreshCounts();
                     pollIfRunning(s);
                 }, function () { pollIfRunning(status); });
             }, 4000);
@@ -1617,6 +1669,7 @@ define([], function () {
             clearTimeout(adTimer);
             clearTimeout(timingTimer);
             clearTimeout(updateTimer);
+            clearTimeout(countsTimer);
         });
     };
 });

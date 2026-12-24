@@ -855,6 +855,7 @@ namespace Emby.Subremover.Core
                 rec.Status = BuiltInStatus.Fixed;
                 rec.Note = $"wrote a corrected copy, {Path.GetFileName(target)} (every cue {SrtTimes.Describe(m.Result.OffsetMs)}); the video is unchanged";
                 Interlocked.Increment(ref BuiltInFixed);
+                WorkDone.Add(WorkDone.TimingFixed);
                 Note(target, state);
                 try { NewFileWritten?.Invoke(videoPath); } catch (Exception) { }
             }
@@ -894,6 +895,7 @@ namespace Emby.Subremover.Core
                 }
                 SubtitleAdFiles.RecordBackup(state, sub.Path, replaced, string.Format(ShiftNote, SrtTimes.Describe(sub.Result.OffsetMs)));
                 Interlocked.Increment(ref Shifted);
+                WorkDone.Add(WorkDone.TimingFixed);
                 Note(sub.Path, state);
                 return (replaced.BackupPath != null ? $" (backup: {replaced.BackupPath})" : " (no backup kept)") +
                        (UnixPermissions.IsWarning(replaced.Message) ? " - " + replaced.Message : "");

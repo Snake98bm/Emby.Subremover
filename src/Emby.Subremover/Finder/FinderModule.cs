@@ -45,7 +45,15 @@ namespace Emby.Subremover.Finder
             _logDirectory = paths.LogDirectoryPath;
             _logger = applicationHost.Resolve<ILogManager>().GetLogger(Name);
             _store = new OptionsStore(_configFolder, "SubFinder", _json, _logger);
-            _stillNeeded = new BackgroundCount(ct => VideoList.CountStillNeeded(_libraryManager, Options, ct));
+            StillNeeded = new StillNeededList(_configFolder);
+            _stillNeeded = new BackgroundCount(ct =>
+            {
+                var videos = VideoList.StillNeeded(_libraryManager, Options, ct);
+                // A run that began meanwhile keeps the list up to date by itself; the end of it counts again.
+                if (!IsRunning) StillNeeded.Replace(videos, DateTime.UtcNow);
+                return videos?.Count;
+            });
+            _goneNotFound = new GoneFromEmby(libraryManager);
             Instance = this;
             RunLog.KeepDays = () => Options.KeepLogDays;
         }
@@ -467,6 +475,9 @@ namespace Emby.Subremover.Finder
         private readonly BackgroundCount _stillNeeded;
         private static readonly TimeSpan StillNeededMaxAge = TimeSpan.FromMinutes(30);
 
+        /// <summary>The videos last counted as needing a subtitle: kept over restarts, and brought up to date by runs.</summary>
+        internal StillNeededList StillNeeded { get; }
+
         /// <summary>Videos still needing a subtitle, subtitles found, and videos on the Errors tab.</summary>
         internal FinderCountsDto Counts()
         {
@@ -475,7 +486,7 @@ namespace Emby.Subremover.Finder
             try
             {
                 var state = StateStore.Load();
-                dto.Errors = state.Failures.Count;
+                dto.Errors = FailedVideoList(state).Count;
                 // A run that ended since the last count changed what's needed.
                 if (state.LastRun != null)
                 {
@@ -493,28 +504,35 @@ namespace Emby.Subremover.Finder
             }
             catch (Exception ex) { dto.Problem = (dto.Problem == null ? "" : dto.Problem + " ") + "The list of subtitles found couldn't be read: " + ex.Message; }
 
-            // Not counted while a run is going: the number changes with every subtitle it saves. Counted again after.
+            try { Emby.Subremover.Plugin.Instance?.AddCounts(dto); }
+            catch (Exception ex) { dto.Problem = (dto.Problem == null ? "" : dto.Problem + " ") + ex.Message; }
+
+            // The last number stays, also over a restart. A run takes videos off (and puts them on) as it goes; it is
+            // counted anew once the run has ended.
+            dto.StillNeeded = StillNeeded.Count;
             var rescan = Rescan;
             if (rescan != null && (rescan.Busy || !_lastRunEndUtc.HasValue || rescan.FinishedUtc > _lastRunEndUtc))
             {
                 // "Rescan media": every video's folder was looked in, so it beats Emby's list until a run changes things.
-                dto.StillNeeded = rescan.Busy ? (int?)null : rescan.Paths.Count;
                 dto.Counting = rescan.Busy;
                 dto.StillNeededNote = rescan.Busy ? $"rescanning media… {rescan.Done} of {rescan.Total}"
                     : rescan.Problem != null ? "rescan stopped: " + rescan.Problem
-                    : "rescanned " + When(rescan.FinishedUtc.Value);
+                    : "rescanned " + When(rescan.FinishedUtc.Value) + (running ? ", updated by this run" : "");
                 return dto;
             }
             var still = _stillNeeded.Get(DateTime.UtcNow, StillNeededMaxAge, mayStart: !running);
-            dto.StillNeeded = still.Value;
             dto.Counting = still.Counting;
-            dto.StillNeededNote = still.Counting ? (still.Value.HasValue ? "counting again…" : "counting…")
-                : still.Problem != null ? "couldn't count: " + still.Problem
-                : !still.CountedUtc.HasValue ? (running ? "counted after this run" : "")
-                : still.Value == null ? "choose libraries and languages first"
-                : "counted " + When(still.CountedUtc.Value) + (running ? ", before this run" : "");
+            dto.StillNeededNote = StillNeededNote(dto.StillNeeded, StillNeeded.CountedUtc, still, running);
             return dto;
         }
+
+        internal static string StillNeededNote(int? value, DateTime? countedUtc, CountSnapshot count, bool running) =>
+            count.Counting ? (value.HasValue ? "counting again…" : "counting…")
+            : value.HasValue && countedUtc.HasValue ? "counted " + When(countedUtc.Value) +
+                (running ? ", updated by this run" : count.Problem != null ? "; couldn't count again: " + count.Problem : "")
+            : count.Problem != null ? "couldn't count: " + count.Problem
+            : running ? "counted after this run"
+            : count.CountedUtc.HasValue ? "choose libraries and languages first" : "";
 
         // ---- "Rescan media": which videos need a subtitle, looking in every video's folder; nothing is searched or downloaded
 
@@ -568,6 +586,7 @@ namespace Emby.Subremover.Finder
                             job.Paths.Add(video.Path);
                         Interlocked.Increment(ref job.Done);
                     }
+                    StillNeeded.Replace(job.Paths, DateTime.UtcNow);
                 }
                 catch (Exception ex)
                 {
@@ -652,8 +671,37 @@ namespace Emby.Subremover.Finder
             return at != 0 && DateTime.UtcNow.Ticks - at < TimeSpan.FromMinutes(2).Ticks;
         }
 
-        internal List<KeyValuePair<string, FailedVideo>> FailedVideoList() =>
-            StateStore.Load().Failures.OrderByDescending(kv => kv.Value.LastUtc).ThenBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase).ToList();
+        internal List<KeyValuePair<string, FailedVideo>> FailedVideoList() => FailedVideoList(StateStore.Load());
+
+        private readonly GoneFromEmby _goneNotFound;
+
+        /// <summary>The Not found list without the videos that were moved or deleted and are no longer in Emby.</summary>
+        private List<KeyValuePair<string, FailedVideo>> FailedVideoList(FinderStateFile state)
+        {
+            var gone = _goneNotFound.Among(state.Failures.Keys);
+            var listed = state.Failures.Where(kv => !gone.Contains(kv.Key)).OrderByDescending(kv => kv.Value.LastUtc)
+                .ThenBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase).ToList();
+            if (listed.Count < state.Failures.Count) ForgetGone(gone);
+            return listed;
+        }
+
+        // Off the list for good. A run holds the state in memory, so meanwhile they are only left out of the list.
+        private void ForgetGone(ICollection<string> gone)
+        {
+            if (WorkerBusy || !FindSubtitlesTask.TryBegin()) return;
+            var dropped = new List<string>();
+            try
+            {
+                var store = StateStore;
+                var state = store.Load();
+                dropped.AddRange(gone.Where(p => Failures.Forget(state, p)));
+                if (dropped.Count > 0) store.Save(state);
+            }
+            catch (Exception) { return; }
+            finally { FindSubtitlesTask.End(); }
+            var log = FailureLog;
+            foreach (var line in Emby.Subremover.Core.HistoryFold.LinesFor("FORGOTTEN ", dropped, GoneFromEmby.Why)) log.Write(line);
+        }
 
         internal FinderStatusDto RetryFailed(IEnumerable<string> paths, bool runNow)
         {

@@ -160,7 +160,8 @@ namespace Emby.Subremover.Finder
                 "ticked subtitle files and marks them as bad, so the next run downloads a different one for those videos."),
 
             (SettingsTabId.Errors, "Not found",
-                "Videos that still have no subtitle after SubFinder tried. 'Downloads failed the checks': every download for it was " +
+                "Videos that still have no subtitle after SubFinder tried. One that was moved or deleted and is no longer in Emby " +
+                "comes off by itself. 'Downloads failed the checks': every download for it was " +
                 "rejected; after the number of runs you set, it's skipped until you retry it or its file changes. 'Couldn't be saved': " +
                 "a subtitle can't be written next to the video, because the folder is read-only or full. SubFinder finds that out " +
                 "before it downloads, so no download is used, and it carries on by itself once a file can be saved there. " +

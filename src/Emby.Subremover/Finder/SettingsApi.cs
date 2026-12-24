@@ -179,8 +179,22 @@ namespace Emby.Subremover.Finder
         /// <summary>Of <see cref="Found"/>, the subtitles whose timing was moved to fit the video before they were saved.</summary>
         public int Fixed { get; set; }
 
-        /// <summary>Videos on the Errors tab.</summary>
+        /// <summary>Videos on the Not found tab.</summary>
         public int Errors { get; set; }
+
+        // ---- the other steps, over all runs since Since
+
+        public long TracksRemoved { get; set; }
+        public long VideosRewritten { get; set; }
+        public long OcrFiles { get; set; }
+        public long AdLines { get; set; }
+
+        /// <summary>Subtitles moved to fit the speech: those found (<see cref="Fixed"/>) and those of the timing step.</summary>
+        public long TimingFixed { get; set; }
+
+        /// <summary>Videos on SubTools' own Errors tab; null when that couldn't be read.</summary>
+        public int? VideoErrors { get; set; }
+        public string Since { get; set; }
         public string Problem { get; set; }
     }
 

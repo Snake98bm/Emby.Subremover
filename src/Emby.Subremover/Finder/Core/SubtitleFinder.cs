@@ -122,6 +122,20 @@ namespace Emby.Subremover.Finder.Core
         /// <summary>Called for each subtitle kept, so Emby can be told about the new file.</summary>
         public Action<VideoRef, string> Saved { get; set; }
 
+        /// <summary>
+        /// Whether a video's file can be seen now; asked before a video is put on the Not found list. One that was moved or
+        /// deleted since the run began, or whose share dropped out, didn't fail. Null: not asked.
+        /// </summary>
+        public Func<string, bool> IsThere { get; set; }
+
+        private bool HasLeft(VideoRef video)
+        {
+            if (IsThere == null || IsThere(video.Path)) return false;
+            Totals.NotThere++;
+            _log.Info($"SubFinder: {video.Path} isn't there any more (moved, deleted, or its share is away); not put on the Not found list");
+            return true;
+        }
+
         public EventLog FailureLog { get; set; }
         public EventLog SuccessLog { get; set; }
 
@@ -566,7 +580,8 @@ namespace Emby.Subremover.Finder.Core
                     {
                         // The subtitle was good; it couldn't be written. Another download would end the same way and
                         // cost one more of the day's, so this video is left, and it isn't counted as failing the checks.
-                        NotSaved(video, language, langName, stamp, why, spent: true);
+                        if (HasLeft(video)) _stopVideo = true;
+                        else NotSaved(video, language, langName, stamp, why, spent: true);
                         return speech;
                     }
                     rejections.Add(why);
@@ -580,6 +595,7 @@ namespace Emby.Subremover.Finder.Core
                 return speech;
             }
 
+            if ((downloads > 0 || cantSave != null || offered == 0) && HasLeft(video)) return speech;
             if (downloads > 0)
             {
                 Totals.FailedChecks++;

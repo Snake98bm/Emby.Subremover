@@ -425,6 +425,8 @@ namespace Emby.Subremover
                 "Nothing is sent until an Emby notification has that event ticked, and nothing in Test mode. The same failures " +
                 "are on this tab whether or not a message was sent."),
             (SettingsTabId.Errors, "Videos that failed",
+                "A video that was moved or deleted and is no longer in Emby comes off this list by itself, and one that failed only " +
+                "because its share was away isn't put on it. With the share away nothing is taken off. " +
                 "Every video that failed in a recent run: how many runs in a row, the reason the last time, and each attempt with " +
                 "a link to that run's log. 'Retry now' forgets the failures and starts a run for just the ticked videos (no limit " +
                 "per run); 'Clear try count' only forgets them, so the next scheduled run tries them again. Neither works while " +

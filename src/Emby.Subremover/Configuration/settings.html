@@ -86,6 +86,16 @@
         #subRemoverSettingsPage .sr-helpbox dt { font-weight: 600; margin-top: 1em; }
         #subRemoverSettingsPage .sr-helpbox dd { margin: .25em 0 0; opacity: .78; line-height: 1.5; font-size: .93em; }
         #subRemoverSettingsPage .sr-savebar { display: flex; gap: .8em; align-items: center; flex-wrap: wrap; padding: 1em 0; margin-top: 2em; }
+        #subRemoverSettingsPage .sr-counts { display: grid; grid-template-columns: repeat(auto-fit, minmax(13em, 1fr)); max-width: 62em; gap: .8em; margin: 0 0 1.2em; }
+        @media (max-width: 40em) { #subRemoverSettingsPage .sr-counts { grid-template-columns: 1fr 1fr; } }
+        #subRemoverSettingsPage .sr-counts:empty { display: none; }
+        #subRemoverSettingsPage .sr-count { display: flex; flex-direction: column; justify-content: flex-start; border: 1px solid var(--sr-line); border-radius: 8px; padding: .6em 1em;  background: rgba(128,128,128,.05); color: inherit; font: inherit; text-align: left; }
+        #subRemoverSettingsPage button.sr-count { cursor: pointer; }
+        #subRemoverSettingsPage button.sr-count:hover { border-color: var(--sr-accent); }
+        #subRemoverSettingsPage .sr-count-num { display: block; font-size: 1.6em; font-weight: 600; line-height: 1.2; }
+        #subRemoverSettingsPage .sr-count-label { display: block; font-size: .9em; opacity: .8; }
+        #subRemoverSettingsPage .sr-count-note { display: block; font-size: .8em; opacity: .6; margin-top: .15em; }
+        #subRemoverSettingsPage .sr-count.err .sr-count-num { color: #e57373; }
       </style>
 
       <div class="sr-head">
@@ -99,6 +109,7 @@
       <div class="sr-status err" id="srLoadError" role="alert"></div>
       <div class="sr-status err" id="srBanner" role="alert" style="font-weight:600"></div>
 
+      <div class="sr-counts" id="srCounts" role="status"></div>
       <div class="sr-tabs" role="tablist" id="srTabs"></div>
 
       <form id="srForm" autocomplete="off">

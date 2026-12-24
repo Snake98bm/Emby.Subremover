@@ -98,14 +98,15 @@ define([], function () {
 
         var countsTimer = null;
 
-        function countTile(label, value, note, tab, cls, tabName) {
+        // The same boxes stand above the tabs on both of SubTools' pages; a click opens the tab with the details.
+        function countTile(label, value, note, cls, tabName, open) {
             var parts = [
                 h('span', { class: 'sr-count-num', text: value == null ? '–' : Number(value).toLocaleString() }),
                 h('span', { class: 'sr-count-label', text: label }),
                 note ? h('span', { class: 'sr-count-note', text: note }) : null
             ];
-            return tab
-                ? h('button', { type: 'button', class: 'sr-count' + (cls ? ' ' + cls : ''), title: 'Open the ' + tabName + ' tab', onclick: function () { showTab(tab); } }, parts)
+            return open
+                ? h('button', { type: 'button', class: 'sr-count' + (cls ? ' ' + cls : ''), title: 'Open the ' + tabName + ' tab', onclick: open }, parts)
                 : h('div', { class: 'sr-count' + (cls ? ' ' + cls : '') }, parts);
         }
 
@@ -113,11 +114,16 @@ define([], function () {
             var box = el('srCounts');
             if (!box || !c) return;
             box.innerHTML = '';
-            box.appendChild(countTile('Still need a subtitle', c.StillNeeded, c.StillNeededNote, null));
-            box.appendChild(countTile('Found', c.Found, null, 'Successes', '', 'Found'));
-            // Of the found ones, those whose timing was moved to fit the video (also on the Found tab).
-            box.appendChild(countTile('Fixed', c.Fixed, 'timing moved to fit', 'Successes', '', 'Found'));
-            box.appendChild(countTile('Not found', c.Errors, null, 'Errors', c.Errors > 0 ? 'err' : '', 'Not found'));
+            var since = c.Since ? 'since ' + c.Since : null;
+            var add = function (label, value, note, cls, tabName, open) { box.appendChild(countTile(label, value, note, cls, tabName, open)); };
+            add('Still need a subtitle', c.StillNeeded, c.StillNeededNote);
+            add('Subtitles found', c.Found, null, '', 'Found', function () { showTab('Successes'); });
+            add('Subtitles not found', c.Errors, c.Errors === 1 ? 'video' : 'videos', c.Errors > 0 ? 'err' : '', 'Not found', function () { showTab('Errors'); });
+            add('Subtitle timing fixed', c.TimingFixed, 'moved to fit the speech', '', 'Subtitle files', function () { goToolTab('SubtitleFiles'); });
+            add('Subtitles removed', c.TracksRemoved, 'from ' + Number(c.VideosRewritten || 0).toLocaleString() + (c.VideosRewritten === 1 ? ' video' : ' videos') + (since ? ', ' + since : ''), '', 'Remove subtitles', function () { goToolTab('Subtitles'); });
+            add('Subtitles made by OCR', c.OcrFiles, since, '', 'OCR', function () { goToolTab('Ocr'); });
+            add('Subtitle ads removed', c.AdLines, since, '', 'Subtitle files', function () { goToolTab('SubtitleFiles'); });
+            add('Errors', c.VideoErrors, 'videos that failed', c.VideoErrors > 0 ? 'err' : '', 'Errors', function () { goToolTab('Errors'); });
             if (c.Problem) box.appendChild(h('div', { class: 'sr-count-note', text: c.Problem }));
         }
 
@@ -351,6 +357,13 @@ define([], function () {
         }
 
         var TOOLS_PAGE = '#!/configurationpage?name=SubRemoverSettings';
+
+        // From a box above the tabs to one of SubTools' own tabs, saving on the way like the tab links.
+        function goToolTab(id) {
+            openToolTab(id);
+            if (!dirty) { window.location.href = TOOLS_PAGE; return; }
+            save().then(function (ok) { if (ok) window.location.href = TOOLS_PAGE; });
+        }
 
         // A link to one of SubTools' own tabs. Changes not saved yet are saved on the way there, not lost.
         function toolTabLink(id, attrs) {
