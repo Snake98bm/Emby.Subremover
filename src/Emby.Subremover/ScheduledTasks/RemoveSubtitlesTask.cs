@@ -406,9 +406,14 @@ namespace Emby.Subremover.ScheduledTasks
             var wholeRunProblem = false;
             // A failure of a video that was moved or deleted while the run was going isn't one.
             var gonePaths = LibraryFolders(_libraryManager, options);
-            Outcome UnlessGone(string path, Outcome outcome)
+            // One pre-built string: paths may contain braces.
+            var share = new ShareWatch(gonePaths, line => _log.Error("SubRemover: " + line));
+            // Nor is one of a video whose share went away: the rest of that share waits for the next run.
+            Outcome UnlessGone(string path, Outcome outcome, Exception error = null)
             {
-                if (outcome != Outcome.Failed || !GoneVideos.LeftMeanwhile(path, gonePaths)) return outcome;
+                if (outcome != Outcome.Failed) return outcome;
+                if (share.FailedByShare(path, error)) return Outcome.ShareAway;
+                if (!GoneVideos.LeftMeanwhile(path, gonePaths)) return outcome;
                 // One pre-built string: paths may contain braces.
                 _log.Info($"SubRemover: {path} was moved or deleted while this run was going; not counted as a failure");
                 return Outcome.Gone;
@@ -502,7 +507,7 @@ namespace Emby.Subremover.ScheduledTasks
                     }
                 var feed = filesFeed;
                 var filesToken = lanesStop.Token;
-                filesTask = Task.Run(() => SubtitleFilesQueue(options, state, feed, lanes, filesToken));
+                filesTask = Task.Run(() => SubtitleFilesQueue(options, state, feed, lanes, share, filesToken));
             }
             void ToFiles(string path)
             {
@@ -526,11 +531,18 @@ namespace Emby.Subremover.ScheduledTasks
             {
                 var ahead = new Queue<(BaseItem Item, Task<MediaProcessor.Checked> Check)>();
                 var next = 0;
+                var leftOut = 0;
                 void CheckAhead()
                 {
                     while (ahead.Count < atOnce && next < items.Count)
                     {
                         var item = items[next++];
+                        if (share.IsAway(item.Path))
+                        {
+                            leftOut++;
+                            counts[Outcome.ShareAway]++;
+                            continue;
+                        }
                         ahead.Enqueue((item, Task.Run(() => processor.Check(item, options, history, _store, stopChecks.Token))));
                     }
                 }
@@ -542,7 +554,7 @@ namespace Emby.Subremover.ScheduledTasks
                     while (ahead.Count > 0)
                     {
                         cancellationToken.ThrowIfCancellationRequested();
-                        progress.Report(PercentDone(checkedBefore + position, total));
+                        progress.Report(PercentDone(checkedBefore + position + leftOut, total));
                         var (item, check) = ahead.Dequeue();
                         position++;
 
@@ -569,13 +581,24 @@ namespace Emby.Subremover.ScheduledTasks
                         }
                         catch (Exception ex)
                         {
+                            // First, so no more of a share that went away are started.
+                            outcome = UnlessGone(item.Path, Outcome.Failed, ex);
                             CheckAhead();
-                            outcome = UnlessGone(item.Path, Outcome.Failed);
                             if (outcome == Outcome.Failed) _log.ErrorException("SubRemover: unexpected error on {0}", ex, item.Path);
                             unexpected = "unexpected error: " + ex.Message;
                         }
-                        outcome = UnlessGone(item.Path, outcome);
+                        if (unexpected == null)
+                        {
+                            outcome = UnlessGone(item.Path, outcome);
+                            if (outcome != Outcome.ShareAway) share.Worked(item.Path);
+                        }
                         var failReason = processor.TakeProblem(item.Path);
+                        if (outcome == Outcome.ShareAway)
+                        {
+                            // Not among the checked videos: its subtitle files can't be reached either.
+                            counts[outcome]++;
+                            continue;
+                        }
                         NoteOutcome(item.Path, outcome, failReason ?? unexpected);
                         if (outcome == Outcome.SkippedAfterFailures && !options.VideoStepsTestOnly)
                             _failureLog.Write($"SKIPPED  {item.Path}: {SkipReason(state, item.Path)}. Log: {runLog.FileName}");
@@ -596,7 +619,7 @@ namespace Emby.Subremover.ScheduledTasks
                         }
                         if (lanes != null)
                         {
-                            lanes.Videos = RunLanes.VideosChecked(checkedBefore + position, total, limit, options.VideoStepsTestOnly);
+                            lanes.Videos = RunLanes.VideosChecked(checkedBefore + position + leftOut, total, limit, options.VideoStepsTestOnly);
                             ShowLanes();
                         }
                     }
@@ -660,8 +683,8 @@ namespace Emby.Subremover.ScheduledTasks
                     {
                         lanes.Videos = "OCR after Find subtitles";
                         ShowLanes();
-                        await OcrAfterFind(processor, options, history, state, checkedVideos, itemByPath, (p, o, r) => { o = UnlessGone(p, o); NoteOutcome(p, o, r); Recount(p, o); },
-                            limit, cancellationToken).ConfigureAwait(false);
+                        await OcrAfterFind(processor, options, history, state, checkedVideos, itemByPath, (p, o, r) => { NoteOutcome(p, o, r); Recount(p, o); },
+                            limit, UnlessGone, share, cancellationToken).ConfigureAwait(false);
                         CountFailures();
                     }
                 }
@@ -683,7 +706,7 @@ namespace Emby.Subremover.ScheduledTasks
             }
             else
             {
-                var subtitleVideos = checkpoint != null ? checkpoint.Checked.ToList() : checkedVideos;
+                var subtitleVideos = (checkpoint != null ? checkpoint.Checked.ToList() : checkedVideos).Where(share.CanReach);
                 if (options.RemoveSubtitleAds || options.FixSubtitleTiming) Step = "cleaning up subtitle files";
                 if (options.RemoveSubtitleAds) RemoveSubtitleAds(options, state, subtitleVideos, cancellationToken);
                 if (options.FixSubtitleTiming) await FixSubtitleTiming(options, state, subtitleVideos, cancellationToken).ConfigureAwait(false);
@@ -707,8 +730,10 @@ namespace Emby.Subremover.ScheduledTasks
                 OverLimit = counts[Outcome.OverLimit],
                 LogFile = runLog.FileName,
                 Find = found,
+                StoppedEarly = share.Problem != null,
                 // Most videos failed and the share is gone now: say so instead of only counting failures.
-                Problem = wholeRunProblem ? Unreachable(LibraryFolders(_libraryManager, options)) : null
+                Problem = share.Problem != null ? share.Problem + $"; {counts[Outcome.ShareAway]} videos are left for the next run"
+                    : wholeRunProblem ? Unreachable(LibraryFolders(_libraryManager, options)) : null
             };
             _store.Save(state);
 
@@ -718,6 +743,8 @@ namespace Emby.Subremover.ScheduledTasks
                 counts[Outcome.SkippedAfterFailures], runLog.FileName);
             if (counts[Outcome.Gone] > 0)
                 runLog.Summary("SubRemover: {0} video{1} moved or deleted while the run was going", counts[Outcome.Gone], counts[Outcome.Gone] == 1 ? " was" : "s were");
+            if (counts[Outcome.ShareAway] > 0)
+                runLog.Summary("SubRemover: {0} video{1} left for the next run because the media share went away", counts[Outcome.ShareAway], counts[Outcome.ShareAway] == 1 ? " was" : "s were");
             if (counts[Outcome.OverLimit] > 0)
                 runLog.Summary("SubRemover: {0} video{1} a change to the video file and wait{2} for later runs (Max videos to change per run: {3})",
                     counts[Outcome.OverLimit], counts[Outcome.OverLimit] == 1 ? " needs" : "s need", counts[Outcome.OverLimit] == 1 ? "s" : "", limit.Max);
@@ -727,7 +754,8 @@ namespace Emby.Subremover.ScheduledTasks
             _log.Info(processor.Totals.Describe(options.VideoStepsTestOnly));
             if (options.NotifyOnErrors && !options.VideoStepsTestOnly)
             {
-                var (title, text) = ErrorNotice.Build(failedForNotice, wholeRunProblem, counts[Outcome.NoSpace], runLog.FileName);
+                var (title, text) = ErrorNotice.Build(failedForNotice, wholeRunProblem, counts[Outcome.NoSpace], runLog.FileName,
+                    share.Problem == null ? null : share.Problem + $"; {counts[Outcome.ShareAway]} videos are left for the next run");
                 ErrorNotice.Send(_notifications, _log, title, text);
             }
             }
@@ -811,7 +839,7 @@ namespace Emby.Subremover.ScheduledTasks
         /// </summary>
         private async Task OcrAfterFind(MediaProcessor processor, PluginOptions options, SubremoverState history, SubremoverState state,
             IList<string> checkedVideos, IDictionary<string, BaseItem> itemByPath, Action<string, Outcome, string> noteOutcome, ChangeLimit limit,
-            CancellationToken ct)
+            Func<string, Outcome, Exception, Outcome> unlessGone, ShareWatch share, CancellationToken ct)
         {
             List<string> waiting;
             lock (state) waiting = checkedVideos.Where(p => state.OcrWaiting.ContainsKey(p)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
@@ -822,6 +850,8 @@ namespace Emby.Subremover.ScheduledTasks
             {
                 ct.ThrowIfCancellationRequested();
                 if (!itemByPath.TryGetValue(path, out var item)) continue;
+                // It keeps waiting for its OCR.
+                if (!share.CanReach(path)) continue;
                 Outcome outcome;
                 string unexpected = null;
                 try
@@ -844,10 +874,11 @@ namespace Emby.Subremover.ScheduledTasks
                 }
                 catch (Exception ex)
                 {
-                    _log.ErrorException("SubRemover: unexpected error on {0}", ex, path);
-                    outcome = Outcome.Failed;
+                    outcome = unlessGone(path, Outcome.Failed, ex);
+                    if (outcome == Outcome.Failed) _log.ErrorException("SubRemover: unexpected error on {0}", ex, path);
                     unexpected = "unexpected error: " + ex.Message;
                 }
+                if (unexpected == null) outcome = unlessGone(path, outcome, null);
                 noteOutcome(path, outcome, processor.TakeProblem(path) ?? unexpected);
                 if (outcome == Outcome.Changed || outcome == Outcome.WouldChange) done++;
             }
@@ -858,7 +889,7 @@ namespace Emby.Subremover.ScheduledTasks
         /// Side by side, steps 4 and 5 as their own queue: each video as steps 2 and 3 hand it on, ads first, then timing
         /// (a video's ads are cleaned before its timing is measured, while the next video's ads are already being done).
         /// </summary>
-        private async Task SubtitleFilesQueue(PluginOptions options, SubremoverState state, BlockingCollection<string> feed, RunLanes lanes, CancellationToken ct)
+        private async Task SubtitleFilesQueue(PluginOptions options, SubremoverState state, BlockingCollection<string> feed, RunLanes lanes, ShareWatch share, CancellationToken ct)
         {
             IEnumerable<string> Counted(IEnumerable<string> videos)
             {
@@ -870,7 +901,17 @@ namespace Emby.Subremover.ScheduledTasks
                 }
             }
 
-            var videosIn = feed.GetConsumingEnumerable();
+            // A video whose share went away is passed over by both steps; the next run comes back to it.
+            IEnumerable<string> Reachable(IEnumerable<string> videos)
+            {
+                foreach (var video in videos)
+                {
+                    if (share.CanReach(video)) yield return video;
+                    else lanes.FileDone();
+                }
+            }
+
+            var videosIn = Reachable(feed.GetConsumingEnumerable());
             if (options.RemoveSubtitleAds && options.FixSubtitleTiming)
             {
                 var toTiming = new BlockingCollection<string>();
@@ -881,7 +922,7 @@ namespace Emby.Subremover.ScheduledTasks
                 });
                 try
                 {
-                    await FixSubtitleTiming(options, state, Counted(toTiming.GetConsumingEnumerable()), ct).ConfigureAwait(false);
+                    await FixSubtitleTiming(options, state, Counted(Reachable(toTiming.GetConsumingEnumerable())), ct).ConfigureAwait(false);
                 }
                 finally
                 {

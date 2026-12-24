@@ -116,6 +116,8 @@ namespace Emby.Subremover.ScheduledTasks
             int checkedBefore = 0, changedAlready = 0, builtIn = 0, haveFiles = 0, searched = 0, matched = 0, files = 0, failed = 0, position = 0;
             string stoppedAt = null;
             var limitReached = false;
+            // One pre-built string: paths may contain braces.
+            var share = new ShareWatch(RemoveSubtitlesTask.LibraryFolders(_libraryManager, options), line => log.Error("SubRemover: " + line));
 
             // Carry on where a stopped run with the same settings got to.
             var task = ProgressName(countOnly);
@@ -166,6 +168,7 @@ namespace Emby.Subremover.ScheduledTasks
                         try
                         {
                             var probe = await Probe(video.Path, log, stop.Token).ConfigureAwait(false);
+                            if (probe == null && share.FailedByShare(video.Path)) { stop.Cancel(); return; }
                             if (probe == null) { Interlocked.Increment(ref failed); MarkDone(video.Path); return; }
                             var text = probe.streams.Where(s => s.IsSubtitle && SubtitlePlanner.IsTextCodec(s.codec_name)).Select(s => s.Language).ToList();
                             var languages = HashMatchedSubtitles.LanguagesToSearch(keep, text, ExistingSubtitles.Find(video.Path, new string[0]).Keys);
@@ -190,6 +193,8 @@ namespace Emby.Subremover.ScheduledTasks
                         }
                         catch (Exception ex)
                         {
+                            // The share went away: stop here, the next run carries on from this place.
+                            if (share.FailedByShare(video.Path, ex)) { stop.Cancel(); return; }
                             Interlocked.Increment(ref failed);
                             log.ErrorException("SubRemover: unexpected error on {0}", ex, video.Path);
                             MarkDone(video.Path);
@@ -205,7 +210,7 @@ namespace Emby.Subremover.ScheduledTasks
                 await Task.WhenAll(running).ConfigureAwait(false);
             }
             // Stopped (by hand, the daily limit or a failed search): keep where it got to for the next run.
-            if (ct.IsCancellationRequested || stoppedAt != null || limitReached) SaveProgress();
+            if (ct.IsCancellationRequested || stoppedAt != null || limitReached || share.Problem != null) SaveProgress();
             else _progress.Delete(task);
             ct.ThrowIfCancellationRequested();
             progress.Report(100);
@@ -216,7 +221,8 @@ namespace Emby.Subremover.ScheduledTasks
             return $"{(countOnly ? "Count" : "Download")} finished {DateTime.Now:d MMM HH:mm}: {found}. " +
                    $"Skipped: {builtIn} with a built-in text subtitle, {haveFiles} with subtitle files already, " +
                    $"{changedAlready} already changed (no match possible)" + (countOnly ? "" : $", {checkedBefore} done before") + "." +
-                   (limitReached ? $" Stopped early: today's limit of {options.HashDownloadsPerDay} downloads is used up - run it again tomorrow to carry on." :
+                   (share.Problem != null ? $" Stopped early: {share.Problem} - run it again when the share is back to carry on." :
+                    limitReached ? $" Stopped early: today's limit of {options.HashDownloadsPerDay} downloads is used up - run it again tomorrow to carry on." :
                     stoppedAt != null ? $" Stopped early: the search failed at {stoppedAt} (often the provider's daily limit) - run it again later to carry on." : "") +
                    (failed > 0 && stoppedAt == null ? $" {failed} couldn't be read." : "");
         }
