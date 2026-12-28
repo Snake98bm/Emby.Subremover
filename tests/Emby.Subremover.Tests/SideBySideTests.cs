@@ -95,8 +95,8 @@ public class SideBySideTests
     public async Task Timing_leaves_a_heavy_slot_free_until_every_video_is_checked()
     {
         var slots = new RunSlots(2);
-        var reading = await slots.EnterForTiming("/m/a.mkv", CancellationToken.None);
-        var second = slots.EnterForTiming("/m/b.mkv", CancellationToken.None);
+        var reading = await slots.EnterForAudio("/m/a.mkv", CancellationToken.None);
+        var second = slots.EnterForAudio("/m/b.mkv", CancellationToken.None);
         Assert.False(second.IsCompleted);
         // The video queue gets its slot at once, though timing is still reading and another video waits for timing.
         var change = slots.Enter("/m/b.mkv", true, CancellationToken.None);
@@ -116,9 +116,33 @@ public class SideBySideTests
     public async Task With_one_heavy_slot_timing_still_gets_it()
     {
         var slots = new RunSlots(1);
-        using (await slots.EnterForTiming("/m/a.mkv", CancellationToken.None)) Assert.Equal(1, slots.HeavyRunning);
+        using (await slots.EnterForAudio("/m/a.mkv", CancellationToken.None)) Assert.Equal(1, slots.HeavyRunning);
         slots.VideosDone();
         Assert.Equal(0, slots.HeavyRunning);
+    }
+
+    [Fact]
+    public async Task The_video_queue_never_waits_for_a_video_or_a_slot_in_use()
+    {
+        var slots = new RunSlots(2);
+        // Find subtitles reads one video, timing wants another: one of them, and a slot stays free.
+        var find = await slots.EnterForAudio("/m/a.mkv", CancellationToken.None);
+        var timing = slots.EnterForAudio("/m/b.mkv", CancellationToken.None);
+        Assert.False(timing.IsCompleted);
+        Assert.Null(slots.TryEnter("/m/a.mkv"));
+        // A failed try holds nothing.
+        Assert.Equal(1, slots.HeavyRunning);
+        using (var change = slots.TryEnter("/m/c.mkv"))
+        {
+            Assert.NotNull(change);
+            Assert.Null(slots.TryEnter("/m/d.mkv"));
+        }
+        using (var d = slots.TryEnter("/m/d.mkv")) Assert.NotNull(d);
+        find.Dispose();
+        (await timing).Dispose();
+        using (var a = slots.TryEnter("/m/a.mkv")) Assert.NotNull(a);
+        Assert.Equal(0, slots.HeavyRunning);
+        Assert.NotNull(RunSlots.TryEnterCurrent("/m/a.mkv"));
     }
 
     [Fact]

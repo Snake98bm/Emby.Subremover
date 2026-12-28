@@ -57,8 +57,8 @@ namespace Emby.Subremover.Core
             () => (ffmpeg.FfmpegConfiguration.EnvironmentVariables ?? Array.Empty<EnvironmentVariableSetting>())
                 .Select(v => new KeyValuePair<string, string>(v.VariableName, v.Value)));
 
-        /// <param name="watchFile">With <paramref name="stallAfter"/>: the file ffmpeg writes. ffmpeg is stopped once neither it
-        /// grew nor anything was printed for that long (a hung share or file), and the result says so.</param>
+        /// <param name="watchFile">With <paramref name="stallAfter"/>: the file ffmpeg writes. ffmpeg is stopped once it read
+        /// nothing, the file didn't grow and nothing was printed for that long (a hung share or file), and the result says so.</param>
         public Task<ProcessResult> RunFfmpeg(IList<string> args, CancellationToken ct, string workingDirectory = null,
             string watchFile = null, TimeSpan? stallAfter = null) =>
             Run(_ffmpegPath(), args, ct, workingDirectory, watchFile, stallAfter);
@@ -191,6 +191,9 @@ namespace Emby.Subremover.Core
                             try { if (watchFile != null && File.Exists(watchFile)) size = new FileInfo(watchFile).Length; } catch { }
                             long seen;
                             lock (stdout) lock (stderr) seen = size + stdout.Length + stderr.Length;
+                            // Still reading counts too: ffmpeg holds back up to 256 KB of output, more than a whole
+                            // subtitle file, so while it reads a big video from a slow share the file stays at 0 bytes.
+                            seen += ProcessReads.Bytes(proc);
                             if (seen != lastSeen) { lastSeen = seen; lastChange = DateTime.UtcNow; return; }
                             if (DateTime.UtcNow - lastChange < stallAfter.Value) return;
                         }
@@ -213,7 +216,7 @@ namespace Emby.Subremover.Core
                         ExitCode = -1, StdOut = string.Empty,
                         StdErr = (totalLimit
                                      ? $"it ran for {stallAfter.Value.TotalMinutes:0} minutes without finishing, so it was stopped"
-                                     : $"nothing was written for {stallAfter.Value.TotalMinutes:0} minutes, so it was stopped") +
+                                     : $"nothing was read or written for {stallAfter.Value.TotalMinutes:0} minutes, so it was stopped") +
                                  " (the share or the file may be stuck). " + stderr.ToString().Trim()
                     };
                 return new ProcessResult { ExitCode = proc.ExitCode, StdOut = stdout.ToString(), StdErr = stderr.ToString().Trim() };

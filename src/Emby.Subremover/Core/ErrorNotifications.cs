@@ -34,18 +34,22 @@ namespace Emby.Subremover.Core
         /// <param name="failed">Videos that failed in this run, with why.</param>
         /// <param name="wholeRun">True when so many failed that it looks like a share, disk or ffmpeg problem.</param>
         /// <param name="noSpace">Videos left alone because the disk was too full.</param>
+        /// <param name="shareProblem">Which media share went away during the run, or null.</param>
         /// <returns>Null when there's nothing to report.</returns>
-        public static (string Title, string Text) Build(IReadOnlyList<(string Path, string Reason)> failed, bool wholeRun, int noSpace, string logFile)
+        public static (string Title, string Text) Build(IReadOnlyList<(string Path, string Reason)> failed, bool wholeRun, int noSpace, string logFile, string shareProblem = null)
         {
             failed = failed ?? new List<(string, string)>();
-            if (failed.Count == 0 && noSpace == 0) return (null, null);
+            if (failed.Count == 0 && noSpace == 0 && shareProblem == null) return (null, null);
 
             var parts = new List<string>();
+            if (shareProblem != null) parts.Add("the media share went away");
             if (failed.Count > 0) parts.Add($"{failed.Count} video{(failed.Count == 1 ? "" : "s")} failed");
             if (noSpace > 0) parts.Add($"{noSpace} skipped for lack of disk space");
             var title = "SubTools: " + string.Join(", ", parts);
 
             var sb = new StringBuilder();
+            if (shareProblem != null)
+                sb.AppendLine($"The run stopped early: {shareProblem}. Check that the share is up and that Emby can sign in to it.").AppendLine();
             if (wholeRun)
                 sb.AppendLine("So many videos failed in one run that it looks like a problem with the share, the disk or ffmpeg rather than with the videos. Check that the library's share can be read and written.").AppendLine();
             foreach (var f in failed.Take(MaxListed))

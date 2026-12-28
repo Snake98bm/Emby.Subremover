@@ -39,7 +39,9 @@ namespace Emby.Subremover
             var find = string.IsNullOrEmpty(lastRun.Find) ? "" : " Find subtitles: " + lastRun.Find;
             // The first step may have run before the problem with the others was found.
             if (lastRun.Problem != null)
-                return new StatusItem(Caption, $"Didn't run at {When(lastRun.FinishedUtc)}: {lastRun.Problem}" + (find.Length > 0 ? "." + find : ""), ItemStatus.Failed);
+                return new StatusItem(Caption, (lastRun.StoppedEarly
+                    ? $"Last run stopped early at {When(lastRun.FinishedUtc)}: {lastRun.Problem}. {lastRun.Changed} changed before that. Log: {lastRun.LogFile}"
+                    : $"Didn't run at {When(lastRun.FinishedUtc)}: {lastRun.Problem}") + (find.Length > 0 ? "." + find : ""), ItemStatus.Failed);
 
             var counts = lastRun.DryRun
                 ? $"{lastRun.WouldChange} would change"

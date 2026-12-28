@@ -52,4 +52,12 @@ public class ErrorNotificationTests
         Assert.Equal("plugins", t.CategoryId);
         Assert.Equal("SubTools run had errors", t.Name);
     }
+
+    [Fact]
+    public void A_share_that_went_away_is_reported_even_when_no_video_failed()
+    {
+        var (title, text) = ErrorNotice.Build(new List<(string, string)>(), false, 0, "log.txt", "the library folder X could not be reached any more");
+        Assert.Contains("media share went away", title);
+        Assert.Contains("library folder X", text);
+    }
 }

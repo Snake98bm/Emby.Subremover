@@ -277,7 +277,7 @@ namespace Emby.Subremover
         public bool FindBetterWhenOff { get; set; } = true;
 
         [DisplayName("...check the subtitles built into videos too")]
-        [Description("Measures each video's own text subtitle tracks against the speech as well, and keeps a record of each one (in sync, off by how much, or needs more than a shift): see the list below. A track that is off by one amount gets a corrected .srt next to the video, unless a file in its language is already in sync. The video itself is never changed. Picture subtitles (PGS, DVD) can't be measured. With this on, .srt files extracted from a video are measured too: a copy of an off track is off as well.")]
+        [Description("Measures each video's own text subtitle tracks against the speech as well, and keeps a record of each one (in sync, off by how much, or needs more than a shift): see the list below. A track that is off by one amount gets a corrected .srt next to the video, unless a file in its language is already in sync. The video itself is never changed. Tracks in languages you don't keep are left out. Picture subtitles (PGS, DVD) can't be measured. With this on, .srt files extracted from a video are measured too: a copy of an off track is off as well.")]
         public bool CheckBuiltInSubtitleTiming { get; set; } = true;
 
         [DisplayName("...skip .srt files extracted from the video's own subtitles")]

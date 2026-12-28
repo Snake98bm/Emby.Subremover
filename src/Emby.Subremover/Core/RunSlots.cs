@@ -12,9 +12,9 @@ namespace Emby.Subremover.Core
     /// audio would fail, or read half a file);</item>
     /// <item>"Heavy NAS jobs at once": rewrites, OCR and audio reads for timing, across all queues.</item>
     /// </list>
-    /// Audio reads for timing take from half an hour to two hours each on a slow share, so they leave one heavy slot free
-    /// while videos are being checked: with every slot reading audio, the checking stood still behind the first video that
-    /// needed a slot.
+    /// Reading a video's audio (the timing step, and Find subtitles' check of a download) takes from half an hour to two
+    /// hours on a slow share. All audio reads together leave one heavy slot free while videos are being checked, and the
+    /// video queue never waits here for a video or a slot: it asks (<see cref="TryEnter"/>) and comes back to the video later.
     /// A video's lock is always taken before a heavy slot, so two queues can't wait on each other.
     /// Null outside such a run: then nothing is shared and nothing waits.
     /// </summary>
@@ -23,14 +23,14 @@ namespace Emby.Subremover.Core
         private readonly ConcurrentDictionary<string, SemaphoreSlim> _videos =
             new ConcurrentDictionary<string, SemaphoreSlim>(StringComparer.OrdinalIgnoreCase);
         private readonly SemaphoreSlim _heavy;
-        private readonly SemaphoreSlim _timing;
+        private readonly SemaphoreSlim _audio;
         private int _videosDone;
 
         public RunSlots(int heavyJobsAtOnce)
         {
             HeavyJobsAtOnce = Math.Max(1, Math.Min(8, heavyJobsAtOnce));
             _heavy = new SemaphoreSlim(HeavyJobsAtOnce, HeavyJobsAtOnce);
-            _timing = new SemaphoreSlim(Math.Max(1, HeavyJobsAtOnce - 1), HeavyJobsAtOnce);
+            _audio = new SemaphoreSlim(Math.Max(1, HeavyJobsAtOnce - 1), HeavyJobsAtOnce);
         }
 
         public int HeavyJobsAtOnce { get; }
@@ -60,32 +60,48 @@ namespace Emby.Subremover.Core
         }
 
         /// <summary>
-        /// A heavy slot for reading a video's audio (timing), leaving one free for the video queue while that one runs.
+        /// A heavy slot for reading a video's audio (timing, Find subtitles), leaving one free for the video queue while that one runs.
         /// With a single heavy slot there is nothing to leave free.
         /// </summary>
-        public async Task<IDisposable> EnterForTiming(string path, CancellationToken ct)
+        public async Task<IDisposable> EnterForAudio(string path, CancellationToken ct)
         {
-            await _timing.WaitAsync(ct).ConfigureAwait(false);
+            await _audio.WaitAsync(ct).ConfigureAwait(false);
             try
             {
-                return new Release(_timing, null, await Enter(path, true, ct).ConfigureAwait(false));
+                return new Release(_audio, null, await Enter(path, true, ct).ConfigureAwait(false));
             }
             catch
             {
-                _timing.Release();
+                _audio.Release();
                 throw;
             }
         }
 
-        /// <summary>Every video is checked: timing may use all heavy slots now.</summary>
-        public void VideosDone()
+        /// <summary>
+        /// The video's lock and a heavy slot when both are free this moment; null, holding nothing, when one isn't.
+        /// </summary>
+        public IDisposable TryEnter(string path)
         {
-            if (HeavyJobsAtOnce > 1 && Interlocked.Exchange(ref _videosDone, 1) == 0) _timing.Release();
+            var video = _videos.GetOrAdd(path ?? "", _ => new SemaphoreSlim(1, 1));
+            if (!video.Wait(0)) return null;
+            if (_heavy.Wait(0)) return new Release(video, _heavy);
+            video.Release();
+            return null;
         }
 
-        /// <summary><see cref="EnterForTiming"/> on <see cref="Current"/>, or nothing to wait for outside a side-by-side run.</summary>
-        public static Task<IDisposable> EnterCurrentForTiming(string path, CancellationToken ct) =>
-            Current?.EnterForTiming(path, ct) ?? Task.FromResult<IDisposable>(new Release(null, null));
+        /// <summary><see cref="TryEnter"/> on <see cref="Current"/>; outside a side-by-side run everything is free.</summary>
+        public static IDisposable TryEnterCurrent(string path) =>
+            Current is RunSlots slots ? slots.TryEnter(path) : new Release(null, null);
+
+        /// <summary>Every video is checked: audio reads may use all heavy slots now.</summary>
+        public void VideosDone()
+        {
+            if (HeavyJobsAtOnce > 1 && Interlocked.Exchange(ref _videosDone, 1) == 0) _audio.Release();
+        }
+
+        /// <summary><see cref="EnterForAudio"/> on <see cref="Current"/>, or nothing to wait for outside a side-by-side run.</summary>
+        public static Task<IDisposable> EnterCurrentForAudio(string path, CancellationToken ct) =>
+            Current?.EnterForAudio(path, ct) ?? Task.FromResult<IDisposable>(new Release(null, null));
 
         /// <summary><see cref="Enter"/> on <see cref="Current"/>, or nothing to wait for outside a side-by-side run.</summary>
         public static Task<IDisposable> EnterCurrent(string path, bool heavy, CancellationToken ct) =>
