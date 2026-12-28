@@ -1133,6 +1133,7 @@ namespace Emby.Subremover.ScheduledTasks
                     _log.Warn($"SubRemover: the record of built-in subtitle timing ({BuiltInTimingStore.FileName}) couldn't be read ({builtIn.LoadProblem}); every video's built-in subtitles are measured again");
             }
             files.BuiltIn = builtIn;
+            files.KeepOnly = MediaProcessor.SettingsFrom(options);
             files.NewFileWritten = _refresh;
             files.Begin(state);
             var lastSaved = DateTime.UtcNow;

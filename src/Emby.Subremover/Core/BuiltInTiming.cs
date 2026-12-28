@@ -71,6 +71,17 @@ namespace Emby.Subremover.Core
             return byNumber.Values.Where(t => t.Index >= 0).ToList();
         }
 
+        /// <summary>
+        /// Whether a track is one the keep settings keep by its language: a kept language, no language when those are
+        /// kept, or forced when forced is kept in any language. With no settings or no languages, every track is.
+        /// </summary>
+        public static bool IsKept(string language, string special, PlannerSettings keep)
+        {
+            if (keep == null || keep.KeepLanguages.Count == 0) return true;
+            var lang = string.IsNullOrEmpty(language) ? "und" : Languages.Normalize(language);
+            return keep.KeepLanguages.Contains(lang) || (lang == "und" && keep.KeepUndefined) || (special == "forced" && keep.KeepForcedAnyLanguage);
+        }
+
         // "\"Spanish \\\"SDH\\\"\"" -> Spanish "SDH"
         private static string Unquote(string value)
         {
@@ -129,6 +140,8 @@ namespace Emby.Subremover.Core
         public const string Picture = "picture";
         /// <summary>Off, but left alone: shared .srt names, commentary, or the file name is taken.</summary>
         public const string LeftAlone = "left-alone";
+        /// <summary>Its language isn't one of the languages to keep: not measured.</summary>
+        public const string NotKept = "not-kept";
         /// <summary>Couldn't be read or written.</summary>
         public const string Failed = "failed";
 
@@ -326,6 +339,7 @@ namespace Emby.Subremover.Core
         public int Failed { get; set; }
         public int Picture { get; set; }
         public int TooFew { get; set; }
+        public int NotKept { get; set; }
 
         /// <summary>Corrected copies that were written and are no longer there (among <see cref="Fixed"/>).</summary>
         public int CopyGone { get; set; }
@@ -369,6 +383,7 @@ namespace Emby.Subremover.Core
                         case BuiltInStatus.WouldFix: report.WouldFix++; break;
                         case BuiltInStatus.Picture: report.Picture++; break;
                         case BuiltInStatus.TooFew: report.TooFew++; break;
+                        case BuiltInStatus.NotKept: report.NotKept++; break;
                         case BuiltInStatus.Failed: report.Failed++; break;
                         default: report.Off++; break;
                     }
@@ -423,6 +438,7 @@ namespace Emby.Subremover.Core
                 case BuiltInStatus.Drifts: return "Off by different amounts in different parts (another cut or frame rate): a shift can't fix it";
                 case BuiltInStatus.NoMatch: return "No clear match with the speech";
                 case BuiltInStatus.TooFew: return "Too few lines to measure";
+                case BuiltInStatus.NotKept: return "Not checked: its language isn't one you keep" + (file.Length > 0 ? $" (corrected copy written earlier: {file})" : "");
                 case BuiltInStatus.Picture: return "Picture subtitle: its timing can't be read";
                 case BuiltInStatus.LeftAlone: return $"{Capital(off)}; {t.Note}";
                 case BuiltInStatus.Failed: return "Couldn't check: " + t.Note;

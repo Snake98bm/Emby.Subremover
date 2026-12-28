@@ -14,3 +14,13 @@ When the share dropped out during a run (a NAS or router restarting, for example
 SubTools now notices that the library folder can't be reached any more. It writes one line and leaves the rest of that share's videos, and their subtitle files, for the next run. Libraries on other drives or shares go on as usual. The status on the settings page says the run stopped early and why, and so does the "SubTools run had errors" notification.
 
 Counting or downloading hash-matched subtitles stops the same way and carries on from that place the next time.
+
+## Built-in subtitles in languages you don't keep are left out of the timing check
+
+The timing check wrote a corrected `.srt` for any built-in subtitle that was off, also in languages you don't keep. It now looks only at the languages under **Subtitle languages to keep** (plus undefined and forced tracks when you keep those). Add a language later, and its tracks are checked in the next run.
+
+Corrected copies that an earlier version wrote in other languages are left where they are.
+
+## Slow extractions are no longer stopped by mistake
+
+Extracting a subtitle was stopped after 30 minutes when its file hadn't grown. ffmpeg holds the text back until it has read the whole video, so a big video on a busy NAS could fail with "nothing was written for 30 minutes" while all was well. SubTools now also looks at whether the video is still being read, and stops only when that stands still too.

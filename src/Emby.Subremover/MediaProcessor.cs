@@ -710,10 +710,11 @@ namespace Emby.Subremover
         /// <summary>How long the "does the picture end there" ffprobe may take: a damaged file can keep it reading for minutes.</summary>
         private static readonly TimeSpan MediaEndsByLimit = TimeSpan.FromMinutes(2);
 
-        /// <summary>A rewrite whose new file hasn't grown for this long is stuck (hung share or file): stopped, the video failed.</summary>
+        /// <summary>A rewrite that has read and written nothing for this long is stuck (hung share or file): stopped, the video failed.</summary>
         internal static readonly TimeSpan RewriteStall = TimeSpan.FromMinutes(10);
 
-        /// <summary>A subtitle file grows in large steps (ffmpeg writes in blocks), so its extraction gets longer.</summary>
+        /// <summary>The same for extracting a subtitle. Longer: where the reads can't be seen (not Windows or Linux), only the
+        /// file's size says whether ffmpeg gets on, and it often stays at 0 bytes until the end.</summary>
         internal static readonly TimeSpan ExtractStall = TimeSpan.FromMinutes(30);
 
         // Do the original's video and audio end where the new file ends? Null when ffprobe can't say (errors, no packets,

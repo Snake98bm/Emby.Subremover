@@ -260,4 +260,68 @@ public class BuiltInTimingTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    /// <summary>Emby's ffmpeg, or the test is skipped.</summary>
+    internal static FfmpegRunner Runner()
+    {
+        var folder = FindFfmpegFolder();
+        if (folder == null) Assert.Skip("Emby's ffmpeg not found in tools/ffmpeg (or SUBREMOVER_FFMPEG_DIR)");
+        var exe = OperatingSystem.IsWindows() ? ".exe" : "";
+        return new FfmpegRunner(() => Path.Combine(folder, "ffmpeg" + exe), () => Path.Combine(folder, "ffprobe" + exe));
+    }
+
+    private static PlannerSettings Keep(string languages, bool undefined = true, bool forced = false) =>
+        new() { KeepLanguages = PlannerSettings.ParseLanguages(languages), KeepUndefined = undefined, KeepForcedAnyLanguage = forced };
+
+    [Fact]
+    public void Only_tracks_in_kept_languages_are_measured()
+    {
+        Assert.True(BuiltInTracks.IsKept("eng", null, Keep("en")));
+        Assert.False(BuiltInTracks.IsKept("kor", null, Keep("eng")));
+        Assert.True(BuiltInTracks.IsKept("und", null, Keep("eng")));
+        Assert.False(BuiltInTracks.IsKept("und", null, Keep("eng", undefined: false)));
+        Assert.False(BuiltInTracks.IsKept("kor", "forced", Keep("eng")));
+        Assert.True(BuiltInTracks.IsKept("kor", "forced", Keep("eng", forced: true)));
+        // Nothing chosen: every track.
+        Assert.True(BuiltInTracks.IsKept("kor", null, Keep("")));
+        Assert.True(BuiltInTracks.IsKept("kor", null, null));
+    }
+
+    // Tremors, Dec 28 2026: a corrected Korean copy was written although only English is kept.
+    [Fact]
+    public async Task No_copy_is_written_in_a_language_that_isnt_kept()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (dir, video, _, runner) = await MakeVideo(ct, 3200);
+        try
+        {
+            var state = new SubremoverState();
+            var store = new BuiltInTimingStore(null, null);
+            SubtitleTimingFiles Fix(string keep) => new(runner, false, true, false, BackupMode.NextToOriginal, null, new NullLogger()) { BuiltIn = store, KeepOnly = Keep(keep) };
+
+            // The English track is the one that is off; only Spanish is kept.
+            var spanish = Fix("spa");
+            spanish.Begin(state);
+            await spanish.Check(video, state, true, ct);
+            Assert.Empty(Directory.GetFiles(dir, "*.srt"));
+            Assert.Equal(BuiltInStatus.NotKept, store.Get(video).Tracks.Single(t => t.Language == "eng").Status);
+            Assert.Equal(BuiltInStatus.Good, store.Get(video).Tracks.Single(t => t.Language == "spa").Status);
+            Assert.Equal((1, 1, 0), (spanish.BuiltInChecked, spanish.BuiltInNotKept, spanish.BuiltInFixed));
+            Assert.Empty(BuiltInTimingReport.Build(store.All(), "problems").Items);
+
+            // Neither language kept: the audio isn't read at all.
+            store.Remove(video);
+            var neither = Fix("fre");
+            neither.Begin(state);
+            await neither.Check(video, state, true, ct);
+            Assert.Equal((0, 2), (neither.VideosChecked, neither.BuiltInNotKept));
+
+            // English is kept from now on: measured, though the video is the same.
+            var english = Fix("eng");
+            english.Begin(state);
+            await english.Check(video, state, true, ct);
+            Assert.True(File.Exists(Path.Combine(dir, "My Movie (2016).eng.srt")));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }

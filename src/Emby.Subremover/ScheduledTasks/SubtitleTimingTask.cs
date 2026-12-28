@@ -145,6 +145,7 @@ namespace Emby.Subremover.ScheduledTasks
                     log.Warn($"SubRemover: the record of built-in subtitle timing ({BuiltInTimingStore.FileName}) couldn't be read ({builtIn.LoadProblem}); every video's built-in subtitles are measured again");
             }
             files.BuiltIn = builtIn;
+            files.KeepOnly = MediaProcessor.SettingsFrom(options);
             files.RemeasureBuiltIn = startOver;
             files.NewFileWritten = _refresh;
             files.Begin(state);
@@ -176,7 +177,7 @@ namespace Emby.Subremover.ScheduledTasks
                 files.BuiltInVideos = saved.Count("builtInVideos"); files.BuiltInChecked = saved.Count("builtInChecked");
                 files.BuiltInGood = saved.Count("builtInGood"); files.BuiltInFixed = saved.Count("builtInFixed");
                 files.BuiltInCovered = saved.Count("builtInCovered"); files.BuiltInOff = saved.Count("builtInOff");
-                files.BuiltInPicture = saved.Count("builtInPicture");
+                files.BuiltInPicture = saved.Count("builtInPicture"); files.BuiltInNotKept = saved.Count("builtInNotKept");
             }
             else saved = new TaskProgress { Key = key, StartedUtc = DateTime.UtcNow, LogFile = (log as RunLog)?.FileName };
             saved.Total = videos.Count;
@@ -192,7 +193,7 @@ namespace Emby.Subremover.ScheduledTasks
                         ["wayOffDeleted"] = files.WayOffDeleted, ["skippedCopies"] = files.SkippedCopies,
                         ["builtInVideos"] = files.BuiltInVideos, ["builtInChecked"] = files.BuiltInChecked, ["builtInGood"] = files.BuiltInGood,
                         ["builtInFixed"] = files.BuiltInFixed, ["builtInCovered"] = files.BuiltInCovered, ["builtInOff"] = files.BuiltInOff,
-                        ["builtInPicture"] = files.BuiltInPicture
+                        ["builtInPicture"] = files.BuiltInPicture, ["builtInNotKept"] = files.BuiltInNotKept
                     };
                     _progress.Save(task, saved);
                     if (plan != null) _plans.Save(plan);

@@ -150,6 +150,12 @@ namespace Emby.Subremover.Core
         /// </summary>
         public BuiltInTimingStore BuiltIn { get; set; }
 
+        /// <summary>
+        /// The languages to keep: a built-in track in another language isn't measured and gets no corrected copy, as
+        /// nobody here reads it. Null: every track is measured.
+        /// </summary>
+        public PlannerSettings KeepOnly { get; set; }
+
         /// <summary>"Start over": measure every video's built-in tracks again, even ones recorded before.</summary>
         public bool RemeasureBuiltIn { get; set; }
 
@@ -173,6 +179,15 @@ namespace Emby.Subremover.Core
         public int BuiltInCovered;
         public int BuiltInOff;
         public int BuiltInPicture;
+
+        /// <summary>Tracks not measured because their language isn't kept (<see cref="KeepOnly"/>).</summary>
+        public int BuiltInNotKept;
+
+        private bool IsKept(BuiltInTrack t) => BuiltInTracks.IsKept(t.Language, t.Special, KeepOnly);
+
+        // Left out before because its language wasn't kept, and it is now: the list of languages changed.
+        private bool NowKept(string videoPath) =>
+            BuiltIn.Get(videoPath)?.Tracks.Any(t => t.Status == BuiltInStatus.NotKept && BuiltInTracks.IsKept(t.Language, t.Special, KeepOnly)) == true;
 
         private bool IsSkippedCopy(string path, SubremoverState state)
         {
@@ -256,7 +271,7 @@ namespace Emby.Subremover.Core
             }
             // Built-in tracks: measured when the video is new or changed since its tracks were recorded.
             var videoStamp = BuiltIn != null ? MovedVideos.StampOrNull(videoPath) : null;
-            var checkBuiltIn = videoStamp != null && (RemeasureBuiltIn || BuiltIn.NeedsCheck(videoPath, videoStamp, !_countOnly));
+            var checkBuiltIn = videoStamp != null && (RemeasureBuiltIn || BuiltIn.NeedsCheck(videoPath, videoStamp, !_countOnly) || NowKept(videoPath));
             if (paths.Count == 0 && !checkBuiltIn)
             {
                 if (_countOnly) Plan?.Remove(videoPath);
@@ -277,8 +292,8 @@ namespace Emby.Subremover.Core
                 }
                 else
                 {
-                    textTracks = tracks.Where(t => t.IsText).ToList();
-                    // No text tracks: nothing to measure, only recorded (a picture track can't be read without OCR).
+                    textTracks = tracks.Where(t => t.IsText && IsKept(t)).ToList();
+                    // No text tracks in a kept language: nothing to measure, only recorded (a picture track can't be read without OCR).
                     if (textTracks.Count == 0)
                     {
                         var line = RecordBuiltIn(videoPath, videoStamp, tracks, new Dictionary<int, BuiltInMeasure>(), new List<MeasuredSubtitle>(), null, state);
@@ -744,6 +759,15 @@ namespace Emby.Subremover.Core
                     Interlocked.Increment(ref BuiltInPicture);
                     said = "picture subtitle, its timing can't be read";
                 }
+                else if (!IsKept(t))
+                {
+                    rec.Status = BuiltInStatus.NotKept;
+                    Interlocked.Increment(ref BuiltInNotKept);
+                    // A corrected copy written before (1.6.4 and older wrote one in every language) stays known.
+                    rec.File = earlier?.Tracks.FirstOrDefault(x => x.Index == t.Index && x.Language == t.Language
+                        && (x.Status == BuiltInStatus.Fixed || x.Status == BuiltInStatus.NotKept))?.File;
+                    said = "not measured, its language isn't one you keep";
+                }
                 else if (!measured.TryGetValue(t.Index, out var m) || m.Problem != null)
                 {
                     rec.Status = BuiltInStatus.Failed;
@@ -1020,7 +1044,8 @@ namespace Emby.Subremover.Core
             (BuiltInVideos > 0
                 ? $"; built-in subtitles of {BuiltInVideos} videos: {BuiltInChecked} text tracks measured, {BuiltInGood} in sync, " +
                   $"{BuiltInFixed} off and {(_countOnly ? "would get" : "got")} a corrected .srt, {BuiltInCovered} off but a file in their language is in sync, " +
-                  $"{BuiltInOff} off in a way a shift can't fix or left alone" + (BuiltInPicture > 0 ? $", {BuiltInPicture} picture tracks not readable" : "")
+                  $"{BuiltInOff} off in a way a shift can't fix or left alone" + (BuiltInPicture > 0 ? $", {BuiltInPicture} picture tracks not readable" : "") +
+                  (BuiltInNotKept > 0 ? $", {BuiltInNotKept} not measured (not a language you keep)" : "")
                 : "") +
             (MarkedForFinder > 0 ? $"; {MarkedForFinder} videos with no subtitle in sync in a language {(_countOnly ? "would be" : "were")} marked for Find subtitles to look for a better one" : "") +
             (Failed > 0 ? $", {Failed} couldn't be read or changed" : "");

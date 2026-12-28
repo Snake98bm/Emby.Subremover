@@ -725,6 +725,7 @@ define([], function () {
             if (r.Failed) parts.push(n(r.Failed, 'couldn\'t be checked', 'couldn\'t be checked'));
             if (r.Picture) parts.push(n(r.Picture, 'is a picture subtitle, which can\'t be measured', 'are picture subtitles, which can\'t be measured'));
             if (r.TooFew) parts.push(n(r.TooFew, 'is too short to measure', 'are too short to measure'));
+            if (r.NotKept) parts.push(n(r.NotKept, 'is in a language you don\'t keep, so it isn\'t measured', 'are in languages you don\'t keep, so they aren\'t measured'));
             var head = 'Checked ' + n(r.Tracks, 'track', 'tracks') + ' in ' + n(r.Videos, 'video', 'videos') + '.';
             if (!parts.length) return head;
             if (parts.length === 1) return head + ' ' + (r.Tracks === 1 ? 'It ' : 'All ') + parts[0].replace(/^\d+ /, '') + '.';
