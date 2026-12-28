@@ -191,7 +191,7 @@ namespace Emby.Subremover.Finder.ScheduledTasks
                 // A real run by SubTools: the daily start of its own isn't needed while these keep coming.
                 // Through the whole list, for real: every video it looks for has had its turn.
                 if (retry == null && only == null && !options.TestMode && summary.Problem == null && string.IsNullOrEmpty(summary.Stopped))
-                    state.LastFullPassStartedUtc = startedUtc;
+                    state.LastFullPassStartedUtc = summary.ListStartedUtc ?? startedUtc;
                 // Not a run for a few new videos: that one didn't go through the list.
                 if (asStep && only == null && !options.TestMode && summary.Problem == null) state.LastStepUtc = summary.FinishedUtc;
                 store.Save(state);
@@ -341,6 +341,19 @@ namespace Emby.Subremover.Finder.ScheduledTasks
                          $"the other {before - videos.Count} already have one");
             }
 
+            // Where a search that was cut off left off. Not for a test run, a retry or a few new videos: those do their own list.
+            var place = options.TestMode || retry != null || only != null ? null
+                : new FindPlace(_configFolder, FindPlaceKey(options, languages));
+            if (place != null)
+            {
+                place.KeepOnly(paths);
+                videos = place.Arrange(videos, DateTime.UtcNow, out var fresh, out var toGo, out var again);
+                if (fresh + again > 0)
+                    log.Info($"SubFinder: the last search was cut off, so this one carries on where it stopped: {toGo} video{(toGo == 1 ? "" : "s")} still to do" +
+                             (fresh > 0 ? $"; {fresh} had their turn in the past {FindPlace.Fresh.TotalHours:0} hours" : "") +
+                             (again > 0 ? $"; {again} had theirs longer ago and get another after that" : ""));
+            }
+
             var settings = new FinderSettings
             {
                 TestMode = options.TestMode,
@@ -370,6 +383,7 @@ namespace Emby.Subremover.Finder.ScheduledTasks
                 },
                 FailureLog = FailureLogFile(),
                 SuccessLog = new EventLog(_logDirectory, EventLog.SuccessesName),
+                Place = place,
                 SaveState = () => { store.Save(state); stillNeeded?.Save(); },
                 IsThere = File.Exists,
                 Saved = (video, path) =>
@@ -410,10 +424,13 @@ namespace Emby.Subremover.Finder.ScheduledTasks
             try
             {
                 await finder.Run(videos, Needs, progress, ct).ConfigureAwait(false);
+                if (finder.Totals.Stopped == null) place?.Finished(videos.Select(v => v.Path));
+                finder.Totals.ListStartedUtc = finder.EarliestTurnUtc;
             }
             finally
             {
                 stillNeeded?.Save();
+                place?.Save();
                 // Also when the run was stopped: what the accounts said last is what the Run tab shows.
                 foreach (var s in sources)
                 {
@@ -428,6 +445,12 @@ namespace Emby.Subremover.Finder.ScheduledTasks
             }
             return finder.Totals;
         }
+
+        // What decides whether a video needs a subtitle and where it's looked for: when that changes, every video gets its turn again.
+        internal static string FindPlaceKey(FinderPluginOptions options, IEnumerable<string> languages) => string.Join("|",
+            string.Join(",", languages), options.UntaggedCounts, options.PictureSubtitlesCount,
+            options.UseOwnAccount, options.UseEmbyAccount, options.SubDlReady, options.SubSourceReady,
+            options.HashOnly, options.AllowHearingImpaired, options.AllowMachineTranslated);
 
         // One list of ad lines for both tools: "Text to remove" on the Subtitle files tab, with its two credit settings.
         private static SubtitleAdRules AdRules()

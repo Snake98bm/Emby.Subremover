@@ -84,7 +84,8 @@ namespace Emby.Subremover
             (SettingsTabId.Run, "Continue an interrupted run where it stopped",
                 "A run notes every few videos how far it got. If it's stopped, or Emby restarts in the middle, the next run with the " +
                 "same settings (Test mode included) skips the videos already checked and finishes the rest; its log says where it " +
-                "picked up. Changing a setting, or 'Re-check every video', starts over. Runs for new videos always do their own list."),
+                "picked up. Find subtitles keeps its own place: it carries on with the videos that didn't have their turn yet, and then " +
+                "looks again at the ones it did more than 20 hours ago, with the new day's downloads. Changing a setting, or 'Re-check every video', starts over. Runs for new videos always do their own list."),
             (SettingsTabId.Run, "...start it again when Emby starts",
                 "After Emby restarts, an interrupted run is started again by itself about 3 minutes later. Off: it waits for the next " +
                 "Run now or scheduled run."),
