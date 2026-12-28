@@ -99,6 +99,11 @@ namespace Emby.Subremover.Finder.Core
         // Whether a source was asked about the video in hand: only those count towards the most videos for one run.
         private bool _asked;
 
+        // How the turn of the video in hand ended: a source has something for it but no downloads left, or a source that
+        // used the hour's requests wasn't asked (then it hasn't had its turn yet).
+        private bool _waits;
+        private bool _missedSource;
+
         /// <summary>A source's searches, or its downloads, that may fail one after the other before it's left alone for the run.</summary>
         public const int FailuresInARowLimit = 3;
 
@@ -138,6 +143,12 @@ namespace Emby.Subremover.Finder.Core
 
         public EventLog FailureLog { get; set; }
         public EventLog SuccessLog { get; set; }
+
+        /// <summary>Which videos had their turn, so a search that is cut off carries on from there. Null: not kept.</summary>
+        public FindPlace Place { get; set; }
+
+        /// <summary>The earliest turn among the videos passed over because they had theirs just before this run; null for none.</summary>
+        public DateTime? EarliestTurnUtc { get; private set; }
 
         /// <summary>Saves the state now and then, so a stopped run loses nothing.</summary>
         public Action SaveState { get; set; }
@@ -204,6 +215,27 @@ namespace Emby.Subremover.Finder.Core
                     break;
                 }
 
+                if (!again && Place != null)
+                {
+                    Place.Reached(video.Path);
+                    if (Place.HadTurn(video.Path, UtcNow(), out var turnUtc, out var end))
+                    {
+                        var onList = _state.Failures.ContainsKey(video.Path);
+                        // Gone from the Not found list since: Retry was clicked, so it gets a new turn.
+                        if (onList || (end != TurnEnd.NotFound && end != TurnEnd.GivenUp))
+                        {
+                            if (EarliestTurnUtc == null || turnUtc < EarliestTurnUtc) EarliestTurnUtc = turnUtc;
+                            if (end == TurnEnd.GivenUp)
+                            {
+                                Totals.Skipped++;
+                                givenUp.Add(video);
+                            }
+                            else Totals.DoneBefore++;
+                            continue;
+                        }
+                    }
+                }
+
                 var stamp = FileStamp.OrNull(video.Path);
                 if (again)
                 {
@@ -214,7 +246,12 @@ namespace Emby.Subremover.Finder.Core
                 {
                     // Looked at before with nothing to show for it: no search, so the run gets on to other videos.
                     Totals.Skipped++;
-                    if (_state.Failures.TryGetValue(video.Path, out var gaveUp) && gaveUp.Kind != FailureKinds.Nothing) givenUp.Add(video);
+                    if (_state.Failures.TryGetValue(video.Path, out var gaveUp) && gaveUp.Kind != FailureKinds.Nothing)
+                    {
+                        givenUp.Add(video);
+                        Place?.Mark(video.Path, TurnEnd.GivenUp, UtcNow());
+                    }
+                    else Place?.Mark(video.Path, TurnEnd.NotFound, UtcNow());
                     continue;
                 }
 
@@ -237,6 +274,7 @@ namespace Emby.Subremover.Finder.Core
                 {
                     // It has its subtitle now (downloaded by hand, or by an earlier run): off the Errors tab.
                     if (!_settings.TestMode) Failures.Forget(_state, video.Path);
+                    Place?.Mark(video.Path, TurnEnd.Done, UtcNow());
                     continue;
                 }
 
@@ -246,6 +284,8 @@ namespace Emby.Subremover.Finder.Core
                 (_log as RunLog)?.StartCapture();
                 _stopVideo = false;
                 _asked = false;
+                _waits = false;
+                _missedSource = false;
                 using (Emby.Subremover.Core.NowWorking.Begin(Emby.Subremover.Core.NowWorking.Queue.Find, "Finding a subtitle for", video.Path))
                 foreach (var language in languages)
                 {
@@ -260,6 +300,8 @@ namespace Emby.Subremover.Finder.Core
                     Totals.Stopped = _endRun;
                     break;
                 }
+                if (!_missedSource)
+                    Place?.Mark(video.Path, _waits ? TurnEnd.Waiting : _state.Failures.ContainsKey(video.Path) ? TurnEnd.NotFound : TurnEnd.Done, UtcNow());
                 // Saved as it goes (every 10 videos, and at least every 30 seconds): what was downloaded and tried
                 // survives a restart, so the next run doesn't spend downloads on it again.
                 if (position % 10 == 0 || DateTime.UtcNow - lastSaved > TimeSpan.FromSeconds(30))
@@ -288,6 +330,7 @@ namespace Emby.Subremover.Finder.Core
             if (budget.BusyUntilUtc <= UtcNow())
                 _log.Info($"SubFinder: {ex.Message}; the other sources carry on and the videos it misses wait for the next run");
             budget.BusyUntilUtc = ex.UntilUtc;
+            _missedSource = true;
         }
 
         /// <summary>Downloads made in this run, from every source.</summary>
@@ -359,11 +402,13 @@ namespace Emby.Subremover.Finder.Core
                 // instead of going on Not found. One that stopped working isn't asked, and then nothing is recorded either.
                 if ((!budget.Usable && !budget.CanSearch) || budget.BusyUntilUtc > UtcNow())
                 {
+                    if (budget.BusyUntilUtc > UtcNow()) _missedSource = true;
                     notAllSearched = true;
                     continue;
                 }
                 if (downloads >= _perVideo || RunLimitReached)
                 {
+                    if (RunLimitReached) _waits = true;
                     notAllSearched = true;
                     break;
                 }
@@ -453,6 +498,7 @@ namespace Emby.Subremover.Finder.Core
                 if (!budget.Usable)
                 {
                     // Offered, but this source has no downloads left: the video waits for them (it isn't put on Not found).
+                    _waits = true;
                     _log.Info($"SubFinder: {Accounts.Label(budget.Source.Account)} offers {ranked.Count} {langName} subtitle{(ranked.Count == 1 ? "" : "s")} for {video.Path} " +
                               $"but has no downloads left; the video waits for its next downloads");
                     continue;
@@ -471,6 +517,7 @@ namespace Emby.Subremover.Finder.Core
 
                 foreach (var candidate in ranked)
                 {
+                    if (!budget.Usable) _waits = true;
                     if (downloads >= _perVideo || !budget.Usable) break;
                     ct.ThrowIfCancellationRequested();
 
@@ -498,6 +545,7 @@ namespace Emby.Subremover.Finder.Core
                     {
                         budget.Finished = "refused a download: its allowance for the day is used up";
                         budget.Refused = true;
+                        _waits = true;
                         budget.Left = 0;
                         if (ex.ResetUtc.HasValue) budget.LastQuota = new QuotaInfo { Remaining = 0, ResetUtc = ex.ResetUtc };
                         _log.Info($"SubFinder: {Accounts.Label(budget.Source.Account)} is out of downloads ({ex.Message}); " +
@@ -830,6 +878,7 @@ namespace Emby.Subremover.Finder.Core
             if (t.NotSaved > 0) sb.Append($", {t.NotSaved} whose subtitle couldn't be saved (Not found tab)");
             if (t.TriedAgain > 0) sb.Append($", {t.TriedAgain} from the Not found tab tried again");
             if (t.Skipped > 0) sb.Append($", {t.Skipped} skipped (looked at before; Not found tab)");
+            if (t.DoneBefore > 0) sb.Append($", {t.DoneBefore} already done before the search was cut off");
             if (t.NotThere > 0) sb.Append($", {t.NotThere} whose file wasn't there");
             sb.Append($". Downloads used: {t.OwnUsed} on SubFinder's own account, {t.EmbyUsed} on Emby's");
             if (t.SubDlUsed > 0) sb.Append($", {t.SubDlUsed} on SubDL");

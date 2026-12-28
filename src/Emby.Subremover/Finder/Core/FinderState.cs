@@ -85,6 +85,9 @@ namespace Emby.Subremover.Finder.Core
         public int NotSaved { get; set; }
         public int Skipped { get; set; }
 
+        /// <summary>Videos passed over because they had their turn just before the search was cut off (1.6.6).</summary>
+        public int DoneBefore { get; set; }
+
         /// <summary>Skipped videos from the Errors tab that were tried again at the end of the run (1.0.5).</summary>
         public int TriedAgain { get; set; }
 
@@ -94,6 +97,12 @@ namespace Emby.Subremover.Finder.Core
         public int EmbyUsed { get; set; }
         public int SubDlUsed { get; set; }
         public int SubSourceUsed { get; set; }
+
+        /// <summary>
+        /// When the first video of the list had its turn, when that was in an earlier run that was cut off; null when this
+        /// run went through the whole list itself.
+        /// </summary>
+        public DateTime? ListStartedUtc { get; set; }
 
         /// <summary>Why the run ended before the last video: "the day's downloads are used up"...</summary>
         public string Stopped { get; set; }

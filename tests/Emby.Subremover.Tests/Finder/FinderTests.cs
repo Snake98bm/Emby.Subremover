@@ -641,6 +641,119 @@ public sealed class SubtitleFinderTests : IDisposable
         Assert.Contains("I don't know what you want from me.", saved);
     }
 
+    // ---- a search that is cut off carries on where it stopped (1.6.6)
+
+    /// <summary>One run over these videos with the place read from disk, as after an Emby restart. Returns the videos it looked at.</summary>
+    private async Task<(List<string> Looked, SubtitleFinder Finder)> Search(IList<VideoRef> videos, int stopAfter = int.MaxValue, string lookingFor = "eng",
+        FinderSettings settings = null, int downloads = 20, bool needsOne = false)
+    {
+        var place = new FindPlace(_dir.Path, lookingFor);
+        var list = place.Arrange(videos, _now, out _, out _, out _);
+        var looked = new List<string>();
+        using var stop = new CancellationTokenSource();
+        var finder = new SubtitleFinder(new List<SourceBudget> { new(_own, downloads) }, _record, _state, settings ?? new FinderSettings(), _log, "log")
+        {
+            Pause = _ => Task.CompletedTask, UtcNow = () => _now, Place = place,
+            ReadSpeech = (_, _) => Task.FromResult<(SpeechTrack, string)>((Film.Speech(_cues), null))
+        };
+        try
+        {
+            await finder.Run(list, v =>
+            {
+                looked.Add(v.Name);
+                if (looked.Count == stopAfter) stop.Cancel();
+                return needsOne ? new List<string> { "eng" } : new List<string>();
+            }, null, stop.Token);
+            if (finder.Totals.Stopped == null) place.Finished(list.Select(v => v.Path));
+        }
+        catch (OperationCanceledException) { }
+        place.Save();
+        return (looked, finder);
+    }
+
+    private List<VideoRef> Films(int count) => Enumerable.Range(1, count).Select(i => Video("Film" + i)).ToList();
+
+    [Fact]
+    public async Task A_search_that_was_cut_off_carries_on_with_the_videos_it_had_not_reached()
+    {
+        var videos = Films(5);
+        await Search(videos, stopAfter: 2);
+        _now = _now.AddHours(1);
+        var (looked, finder) = await Search(videos);
+
+        Assert.Equal(new[] { "Film3", "Film4", "Film5" }, looked);
+        Assert.Equal(2, finder.Totals.DoneBefore);
+        Assert.Equal(_now.AddHours(-1), finder.EarliestTurnUtc);
+        // Through the whole list: the next search has all of them again.
+        Assert.Equal(5, (await Search(videos)).Looked.Count);
+    }
+
+    [Fact]
+    public async Task Days_later_it_still_carries_on_and_the_earlier_videos_get_their_turn_after_the_rest()
+    {
+        var videos = Films(5);
+        await Search(videos, stopAfter: 2);
+        _now = _now.AddDays(3);
+        // Cut off again, in the second round: the next one goes on from there.
+        Assert.Equal(new[] { "Film3", "Film4", "Film5", "Film1" }, (await Search(videos, stopAfter: 4)).Looked);
+        _now = _now.AddDays(3);
+        Assert.Equal(new[] { "Film2", "Film1", "Film3" }, (await Search(videos, stopAfter: 3)).Looked);
+    }
+
+    [Fact]
+    public async Task New_videos_and_next_episodes_do_not_wait_for_the_rest()
+    {
+        var videos = Films(4);
+        await Search(videos, stopAfter: 2);
+        _now = _now.AddDays(1);
+        videos[0].NextUp = true;
+        videos.Insert(1, Video("Fresh"));
+        Assert.Equal(new[] { "Film1", "Fresh", "Film3", "Film4", "Film2" }, (await Search(videos)).Looked);
+    }
+
+    [Fact]
+    public async Task Other_settings_give_every_video_its_turn_again()
+    {
+        var videos = Films(3);
+        await Search(videos, stopAfter: 2);
+        Assert.Equal(3, (await Search(videos, lookingFor: "eng,spa")).Looked.Count);
+    }
+
+    [Fact]
+    public async Task The_most_searches_for_one_run_does_not_make_the_next_run_start_over()
+    {
+        var videos = Films(4);
+        var two = new FinderSettings { SearchesPerRun = 2 };
+        await Search(videos, settings: two, needsOne: true);
+        // Retry was clicked for Film1: it comes off the Not found list and gets a new turn.
+        Failures.Forget(_state, videos[0].Path);
+        await Search(videos, settings: new FinderSettings { SearchesPerRun = 3 }, needsOne: true);
+        Assert.Equal(new[] { 0, 1, 0, 2, 3 }.Select(i => videos[i].Path), _own.Searched);
+    }
+
+    [Fact]
+    public void A_video_waiting_for_downloads_can_have_them_from_midnight_utc()
+    {
+        var evening = new DateTime(2026, 12, 28, 22, 0, 0, DateTimeKind.Utc);
+        var place = new FindPlace(_dir.Path, "eng");
+        place.Mark("waits", TurnEnd.Waiting, evening);
+        place.Mark("done", TurnEnd.Done, evening);
+        place.Save();
+        place = new FindPlace(_dir.Path, "eng");
+        Assert.True(place.HadTurn("waits", evening.AddHours(1), out _, out _));
+        Assert.False(place.HadTurn("waits", evening.AddHours(3), out _, out _));
+        Assert.True(place.HadTurn("done", evening.AddHours(3), out _, out _));
+        Assert.False(place.HadTurn("done", evening.AddHours(20), out _, out _));
+    }
+
+    [Fact]
+    public void A_place_file_that_makes_no_sense_only_means_starting_from_the_top()
+    {
+        File.WriteAllLines(Path.Combine(_dir.Path, FindPlace.FileName), new[] { "eng", "", "|", "Dx|a", "D99999999999999999999|b", "Z5|c", "D638000000000000000|" });
+        var list = new FindPlace(_dir.Path, "eng").Arrange(Films(2), _now, out var fresh, out var toGo, out var again);
+        Assert.Equal((2, 0, 2, 0), (list.Count, fresh, toGo, again));
+    }
+
     // ---- a source that is slow or down (found in the code review)
 
     [Fact]
