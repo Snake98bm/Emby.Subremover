@@ -245,7 +245,8 @@ namespace Emby.Subremover
                 "opens the last one's log in a new window (also on the Logs tab). " +
                 "Neither changes a video, and neither runs next to a run or a restore. Both also look for ads the list misses: a " +
                 "web or e-mail address, or a credit-like line at the start or end, in at least two different films or shows. One " +
-                "show's own plug for its website isn't suggested. Tick the suggestions you want, click Add to the list, then " +
+                "show's own plug for its website isn't suggested. 'Times found' is how many subtitle lines have it, over all files. The suggestions stay until the next " +
+                "Test run or Remove, also when Emby restarts. Tick the suggestions you want, click Add to the list, then " +
                 "Save. Also under Scheduled Tasks → SubTools, where it follows the Test mode for steps 3 to 5 (Run tab)."),
             (SettingsTabId.SubtitleFiles, "Fix subtitle file timing",
                 "During runs, measures the .srt files of the videos the run checked against the speech in the video (the centre channel " +

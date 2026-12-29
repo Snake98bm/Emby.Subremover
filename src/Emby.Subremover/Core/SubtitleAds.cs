@@ -360,6 +360,9 @@ namespace Emby.Subremover.Core
     {
         public string Entry { get; set; }
         public int Titles { get; set; }
+
+        /// <summary>In how many subtitle lines it was found, over all files.</summary>
+        public int Times { get; set; }
         public string Example { get; set; }
         public List<string> TitleNames { get; set; } = new List<string>();
     }
@@ -374,6 +377,9 @@ namespace Emby.Subremover.Core
         public const int MinTitles = 2;
         public const int MostShown = 30;
 
+        /// <summary>The most films and shows named with a suggestion; all of them are counted.</summary>
+        public const int MostNames = 50;
+
         private static readonly Regex Domain = new Regex(
             @"(?<![\w.@-])(?:https?://)?(?:www\.)?((?:[a-z0-9][a-z0-9-]*\.)+(?:com|net|org|info|biz|co|io|me|to|tv|cc|ws|ru|xyz|club|link|site|online|app|pl|ro|gr|tk|pt|br|fr|de|it|es|nl|se|in|uk))(?![\w-])",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -387,6 +393,7 @@ namespace Emby.Subremover.Core
         private sealed class Candidate
         {
             public string Example;
+            public int Times;
             public readonly HashSet<string> Titles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         }
 
@@ -408,7 +415,8 @@ namespace Emby.Subremover.Core
                 lock (_lock)
                 {
                     if (!_found.TryGetValue(entry, out var c)) _found[entry] = c = new Candidate { Example = text };
-                    if (c.Titles.Count < 50) c.Titles.Add(title);
+                    c.Times++;
+                    c.Titles.Add(title);
                 }
             }
         }
@@ -425,8 +433,8 @@ namespace Emby.Subremover.Core
                     .Take(MostShown)
                     .Select(f => new SubtitleAdSuggestion
                     {
-                        Entry = f.Key, Titles = f.Value.Titles.Count, Example = f.Value.Example,
-                        TitleNames = f.Value.Titles.OrderBy(t => t, StringComparer.OrdinalIgnoreCase).ToList()
+                        Entry = f.Key, Titles = f.Value.Titles.Count, Times = f.Value.Times, Example = f.Value.Example,
+                        TitleNames = f.Value.Titles.OrderBy(t => t, StringComparer.OrdinalIgnoreCase).Take(MostNames).ToList()
                     })
                     .ToList();
             }

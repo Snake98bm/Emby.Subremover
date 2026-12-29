@@ -168,6 +168,42 @@ public sealed class SubtitleAdsTests
         var only = Assert.Single(found);
         Assert.Equal("somesite.blogspot.com", only.Entry);
         Assert.Equal(2, only.Titles);
+        Assert.Equal(2, only.Times);
+    }
+
+    [Fact]
+    public void Suggestions_count_every_line_and_every_title()
+    {
+        var suggestions = new SubtitleAdSuggestions();
+        for (var i = 1; i <= 60; i++)
+            suggestions.Add("Movie " + i, SrtAdCleaner.Clean(Srt("Visit somesite.blogspot.com", "Hello.", "More at somesite.blogspot.com"), Default));
+        var only = Assert.Single(suggestions.Waiting(Default));
+        Assert.Equal((120, 60, 50), (only.Times, only.Titles, only.TitleNames.Count));
+    }
+
+    [Fact]
+    public void Suggestions_are_still_there_after_a_restart_without_what_was_added_to_the_list()
+    {
+        var folder = Directory.CreateTempSubdirectory("srads").FullName;
+        try
+        {
+            SavedAdSuggestions Open() => new(folder, new TestJsonSerializer());
+            Assert.Empty(Open().Waiting(Default));
+            Open().Replace(new List<SubtitleAdSuggestion> { new() { Entry = "old.com", Titles = 2 } });
+            Open().Replace(new List<SubtitleAdSuggestion>
+            {
+                new() { Entry = "one.blogspot.com", Titles = 3, Times = 7, Example = "Visit one", TitleNames = { "A", "B", "C" } },
+                new() { Entry = "two.blogspot.com", Titles = 2, Times = 2 }
+            });
+            var found = Open().Waiting(Default);
+            Assert.Equal(new[] { "one.blogspot.com", "two.blogspot.com" }, found.Select(s => s.Entry));
+            Assert.Equal((7, 3, "Visit one", 3), (found[0].Times, found[0].Titles, found[0].Example, found[0].TitleNames.Count));
+            Assert.Equal("two.blogspot.com", Assert.Single(Open().Waiting(new SubtitleAdRules("one.blogspot.com", false, false))).Entry);
+
+            File.WriteAllText(Path.Combine(folder, SavedAdSuggestions.FileName), "not json");
+            Assert.Empty(Open().Waiting(Default));
+        }
+        finally { Directory.Delete(folder, true); }
     }
 
     [Theory]

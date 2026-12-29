@@ -530,7 +530,7 @@ define([], function () {
             items = items.filter(function (s) { return current.indexOf(s.Entry.toLowerCase()) < 0; });
             if (!items.length) return;
             var boxes = [];
-            var table = h('table', { class: 'sr-table' }, [h('tr', {}, [h('th'), h('th', { text: 'Suggested text' }), h('th', { text: 'Found in' })])]);
+            var table = h('table', { class: 'sr-table' }, [h('tr', {}, [h('th'), h('th', { text: 'Suggested text' }), h('th', { text: 'Times found' }), h('th', { text: 'Found in' })])]);
             items.forEach(function (s) {
                 var b = h('input', { type: 'checkbox' });
                 b._entry = s.Entry;
@@ -538,6 +538,7 @@ define([], function () {
                 table.appendChild(h('tr', {}, [
                     h('td', {}, [b]),
                     h('td', {}, [h('div', { class: 'sr-file', text: s.Entry }), h('div', { class: 'sr-folder', text: 'e.g. "' + s.Example + '"' })]),
+                    h('td', { text: s.Times.toLocaleString() }),
                     h('td', {}, [h('div', { text: s.Titles + ' films or shows' }), h('div', { class: 'sr-folder', text: s.TitleNames })])
                 ]));
             });
