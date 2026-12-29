@@ -164,6 +164,17 @@ namespace Emby.Subremover.Finder
         public string State { get; set; }
     }
 
+    [Route("/SubTools/Finder/CountList", "GET", Summary = "What one of the numbers above the tabs is made of", IsHidden = true)]
+    [Authenticated(Roles = "Admin")]
+    public class FinderGetCountList : IReturn<CountListDto>
+    {
+        /// <summary>The number: one of the constants in <see cref="CountLists"/>.</summary>
+        public string Kind { get; set; }
+
+        /// <summary>Only rows with this text in the path or the details; empty for all.</summary>
+        public string Find { get; set; }
+    }
+
     public class FinderCountsDto
     {
         /// <summary>Videos of the chosen libraries with no subtitle in a wanted language; null until counted (or nothing chosen).</summary>
@@ -353,6 +364,8 @@ namespace Emby.Subremover.Finder
         }
 
         public object Get(FinderGetCounts request) => FinderModule.Counts();
+
+        public object Get(FinderGetCountList request) => CountLists.Build(FinderModule, request.Kind, request.Find);
 
         public object Post(FinderStartRescan request) => FinderModule.StartRescan();
 

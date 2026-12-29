@@ -571,7 +571,7 @@ namespace Emby.Subremover
                 {
                     _log.Info("SubRemover: OCR {0} -> {1}", job.Stream.Describe(), job.OutputPath);
                     lock (Totals) Totals.AddOcr(job.OutputPath);
-                    WorkDone.Add(WorkDone.OcrFiles);
+                    WorkDone.Add(WorkDone.OcrFiles, 1, job.OutputPath, "made from " + job.Stream.Describe());
                     made.Add(new MadeFile { Path = job.OutputPath, Ocr = true });
                     if (job.SearchRecord != null)
                     {
@@ -614,7 +614,7 @@ namespace Emby.Subremover
                 if (!await RemuxAndSwap(path, before, plan, options, state, notes, ct, checkedStamp, store).ConfigureAwait(false)) return Outcome.Failed;
                 lock (Totals) Totals.AddRemux(plan);
                 WorkDone.Add(WorkDone.VideosRewritten);
-                WorkDone.Add(WorkDone.TracksRemoved, plan.Remove.Count);
+                WorkDone.Add(WorkDone.TracksRemoved, plan.Remove.Count, path, string.Join(", ", plan.Remove.Select(s => s.Describe())));
             }
 
             lock (state)

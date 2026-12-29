@@ -98,16 +98,83 @@ define([], function () {
 
         var countsTimer = null;
 
-        // The same boxes stand above the tabs on both of SubTools' pages; a click opens the tab with the details.
-        function countTile(label, value, note, cls, tabName, open) {
+        // The same boxes stand above the tabs on both of SubTools' pages; a click opens the list of what the number counts.
+        function countTile(kind, label, value, note, cls, tabName, open) {
             var parts = [
                 h('span', { class: 'sr-count-num', text: value == null ? '–' : Number(value).toLocaleString() }),
                 h('span', { class: 'sr-count-label', text: label }),
                 note ? h('span', { class: 'sr-count-note', text: note }) : null
             ];
-            return open
-                ? h('button', { type: 'button', class: 'sr-count' + (cls ? ' ' + cls : ''), title: 'Open the ' + tabName + ' tab', onclick: open }, parts)
-                : h('div', { class: 'sr-count' + (cls ? ' ' + cls : '') }, parts);
+            var tile = h('button', { type: 'button', class: 'sr-count' + (cls ? ' ' + cls : ''), title: 'Show the list', onclick: function () {
+                if (countList && countList.kind === kind) { closeCountList(); return; }
+                countList = { kind: kind, label: label, tabName: tabName, open: open };
+                drawCountList();
+            } }, parts);
+            tile.setAttribute('data-kind', kind);
+            tile.setAttribute('aria-expanded', countList && countList.kind === kind ? 'true' : 'false');
+            return tile;
+        }
+
+        // The list that is open under the boxes, or null.
+        var countList = null;
+
+        function markCountTile() {
+            view.querySelectorAll('button.sr-count').forEach(function (b) {
+                b.setAttribute('aria-expanded', countList && countList.kind === b.getAttribute('data-kind') ? 'true' : 'false');
+            });
+        }
+
+        function closeCountList() {
+            countList = null;
+            markCountTile();
+            var box = el('srCountList');
+            if (box) { box.innerHTML = ''; box.style.display = 'none'; }
+        }
+
+        function drawCountList() {
+            var box = el('srCountList');
+            var shown = countList;
+            if (!box || !shown) return;
+            markCountTile();
+            box.innerHTML = '';
+            box.style.display = '';
+            var note = h('div', { class: 'sr-muted', role: 'status', text: 'Loading…' });
+            var rows = h('div', { class: 'sr-countlist-rows' });
+            var find = h('input', { type: 'text', class: 'sr-input', placeholder: 'Search', 'aria-label': 'Search this list' });
+            var asked = 0;
+            function load() {
+                var mine = ++asked;
+                getJson('SubTools/Finder/CountList', { Kind: shown.kind, Find: find.value.trim() }).then(function (r) {
+                    if (countList !== shown || mine !== asked) return;
+                    note.textContent = r.Note || '';
+                    rows.innerHTML = '';
+                    var items = r.Items || [];
+                    if (!items.length) return;
+                    rows.appendChild(h('table', { class: 'sr-table' }, [
+                        h('tr', {}, [h('th', { text: 'File' }), h('th', { text: r.DetailTitle }), h('th', { text: r.WhenTitle })])
+                    ].concat(items.map(function (i) {
+                        return h('tr', {}, [
+                            h('td', {}, [h('div', { class: 'sr-file', text: i.File }), h('div', { class: 'sr-folder', text: i.Folder })]),
+                            h('td', { text: i.Detail || '' }),
+                            h('td', { text: i.When || '' })
+                        ]);
+                    }))));
+                }, function (err) {
+                    errorText(err).then(function (t) { if (countList === shown && mine === asked) note.textContent = 'Couldn\'t load the list: ' + t; });
+                });
+            }
+            var typing = null;
+            find.addEventListener('input', function () { clearTimeout(typing); typing = setTimeout(load, 300); });
+            find.addEventListener('keydown', function (e) { if (e.key === 'Enter') e.preventDefault(); });
+            box.appendChild(h('div', { class: 'sr-countlist-head' }, [
+                h('strong', { text: shown.label }),
+                find,
+                shown.open ? h('button', { type: 'button', class: 'sr-btn', text: 'Open the ' + shown.tabName + ' tab', onclick: function () { var go = shown.open; closeCountList(); go(); } }) : null,
+                h('button', { type: 'button', class: 'sr-btn', text: '✕ Close', onclick: closeCountList })
+            ]));
+            box.appendChild(note);
+            box.appendChild(rows);
+            load();
         }
 
         function showCounts(c) {
@@ -115,15 +182,15 @@ define([], function () {
             if (!box || !c) return;
             box.innerHTML = '';
             var since = c.Since ? 'since ' + c.Since : null;
-            var add = function (label, value, note, cls, tabName, open) { box.appendChild(countTile(label, value, note, cls, tabName, open)); };
-            add('Still need a subtitle', c.StillNeeded, c.StillNeededNote);
-            add('Subtitles found', c.Found, null, '', 'Found', function () { showTab('Successes'); });
-            add('Subtitles not found', c.Errors, c.Errors === 1 ? 'video' : 'videos', c.Errors > 0 ? 'err' : '', 'Not found', function () { showTab('Errors'); });
-            add('Subtitle timing fixed', c.TimingFixed, 'moved to fit the speech', '', 'Subtitle files', function () { goToolTab('SubtitleFiles'); });
-            add('Subtitles removed', c.TracksRemoved, 'from ' + Number(c.VideosRewritten || 0).toLocaleString() + (c.VideosRewritten === 1 ? ' video' : ' videos') + (since ? ', ' + since : ''), '', 'Remove subtitles', function () { goToolTab('Subtitles'); });
-            add('Subtitles made by OCR', c.OcrFiles, since, '', 'OCR', function () { goToolTab('Ocr'); });
-            add('Subtitle ads removed', c.AdLines, since, '', 'Subtitle files', function () { goToolTab('SubtitleFiles'); });
-            add('Errors', c.VideoErrors, 'videos that failed', c.VideoErrors > 0 ? 'err' : '', 'Errors', function () { goToolTab('Errors'); });
+            var add = function (kind, label, value, note, cls, tabName, open) { box.appendChild(countTile(kind, label, value, note, cls, tabName, open)); };
+            add('needed', 'Still need a subtitle', c.StillNeeded, c.StillNeededNote);
+            add('found', 'Subtitles found', c.Found, null, '', 'Found', function () { showTab('Successes'); });
+            add('notfound', 'Subtitles not found', c.Errors, c.Errors === 1 ? 'video' : 'videos', c.Errors > 0 ? 'err' : '', 'Not found', function () { showTab('Errors'); });
+            add('timing', 'Subtitle timing fixed', c.TimingFixed, 'moved to fit the speech', '', 'Subtitle files', function () { goToolTab('SubtitleFiles'); });
+            add('removed', 'Subtitles removed', c.TracksRemoved, 'from ' + Number(c.VideosRewritten || 0).toLocaleString() + (c.VideosRewritten === 1 ? ' video' : ' videos') + (since ? ', ' + since : ''), '', 'Remove subtitles', function () { goToolTab('Subtitles'); });
+            add('ocr', 'Subtitles made by OCR', c.OcrFiles, since, '', 'OCR', function () { goToolTab('Ocr'); });
+            add('ads', 'Subtitle ads removed', c.AdLines, since, '', 'Subtitle files', function () { goToolTab('SubtitleFiles'); });
+            add('errors', 'Errors', c.VideoErrors, 'videos that failed', c.VideoErrors > 0 ? 'err' : '', 'Errors', function () { goToolTab('Errors'); });
             if (c.Problem) box.appendChild(h('div', { class: 'sr-count-note', text: c.Problem }));
         }
 

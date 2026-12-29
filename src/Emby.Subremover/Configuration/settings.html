@@ -91,7 +91,15 @@
         #subRemoverSettingsPage .sr-counts:empty { display: none; }
         #subRemoverSettingsPage .sr-count { display: flex; flex-direction: column; justify-content: flex-start; border: 1px solid var(--sr-line); border-radius: 8px; padding: .6em 1em;  background: rgba(128,128,128,.05); color: inherit; font: inherit; text-align: left; }
         #subRemoverSettingsPage button.sr-count { cursor: pointer; }
-        #subRemoverSettingsPage button.sr-count:hover { border-color: var(--sr-accent); }
+        #subRemoverSettingsPage button.sr-count:hover, #subRemoverSettingsPage button.sr-count[aria-expanded="true"] { border-color: var(--sr-accent); }
+        #subRemoverSettingsPage .sr-countlist { max-width: 62em; margin: 0 0 1.2em; padding: 1em; border: 1px solid var(--sr-line); border-radius: 8px; box-sizing: border-box; }
+        #subRemoverSettingsPage .sr-countlist-head { display: flex; flex-wrap: wrap; align-items: center; gap: .6em; margin-bottom: .6em; }
+        #subRemoverSettingsPage .sr-countlist-head strong { flex: 1 1 auto; }
+        #subRemoverSettingsPage .sr-countlist-head input[type=text] { width: 14em; }
+        #subRemoverSettingsPage .sr-countlist-rows { max-height: 26em; overflow: auto; }
+        #subRemoverSettingsPage .sr-countlist table.sr-table td { overflow-wrap: anywhere; }
+        #subRemoverSettingsPage .sr-countlist table.sr-table td:first-child { width: 50%; }
+        #subRemoverSettingsPage .sr-countlist table.sr-table td:last-child { white-space: nowrap; }
         #subRemoverSettingsPage .sr-count-num { display: block; font-size: 1.6em; font-weight: 600; line-height: 1.2; }
         #subRemoverSettingsPage .sr-count-label { display: block; font-size: .9em; opacity: .8; }
         #subRemoverSettingsPage .sr-count-note { display: block; font-size: .8em; opacity: .6; margin-top: .15em; }
@@ -110,6 +118,7 @@
       <div class="sr-status err" id="srBanner" role="alert" style="font-weight:600"></div>
 
       <div class="sr-counts" id="srCounts" role="status"></div>
+      <div class="sr-countlist" id="srCountList" style="display:none"></div>
       <div class="sr-tabs" role="tablist" id="srTabs"></div>
 
       <form id="srForm" autocomplete="off">

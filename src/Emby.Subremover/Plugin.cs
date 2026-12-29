@@ -46,7 +46,12 @@ namespace Emby.Subremover
             Instance = this;
             // In the background: the first time it reads the run logs.
             var settingsFolder = applicationHost.Resolve<IApplicationPaths>().PluginConfigurationsPath;
-            System.Threading.Tasks.Task.Run(() => WorkDone.Start(settingsFolder, _logDirectory));
+            var json = applicationHost.Resolve<IJsonSerializer>();
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                WorkDone.Start(settingsFolder, _logDirectory);
+                WorkItems.Start(settingsFolder, WorkDone.Load().SinceUtc, () => WorkItems.Earlier(_state.Load(), new BuiltInTimingStore(settingsFolder, json).All()));
+            });
             RunLog.KeepDays = () => Options.KeepLogDays;
             // SubFinder, moved into SubTools: finds subtitles for videos that have none, with SubFinder's own settings.
             Finder = new Finder.FinderModule(applicationHost, libraryManager);

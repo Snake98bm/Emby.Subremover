@@ -148,7 +148,8 @@ namespace Emby.Subremover.Core
                 if (UnixPermissions.IsWarning(replaced.Message)) _log.Warn($"SubRemover: {path}: {replaced.Message}");
                 RecordBackup(state, path, replaced, string.Format(BackupNote, result.Removed.Count, result.Removed.Count == 1 ? "" : "s"));
                 Note(path, state);
-                WorkDone.Add(WorkDone.AdLines, result.Removed.Count);
+                WorkDone.Add(WorkDone.AdLines, result.Removed.Count, path,
+                    SubtitleAdSuggestions.Shorten(string.Join(" | ", result.Removed.Select(r => SrtAdCleaner.ForLog(r.Text))), 300));
                 _log.Info($"SubRemover: removed {result.Removed.Count} ad line{(result.Removed.Count == 1 ? "" : "s")} from {path}" +
                           (replaced.BackupPath != null ? $" (backup: {replaced.BackupPath})" : " (no backup kept)") + ":" + lines);
             }

@@ -440,6 +440,8 @@ namespace Emby.Subremover.Core
             }
         }
 
+        internal static string Shorten(string text, int max) => text.Length <= max ? text : text.Substring(0, max) + "…";
+
         /// <summary>"My Show" for "\\nas\Shows\My Show\Season 01\x.srt", "My Movie (2020)" for "\\nas\Movies\My Movie (2020)\x.srt".</summary>
         public static string TitleOf(string path)
         {
