@@ -294,7 +294,7 @@ namespace Emby.Subremover.Finder.Core
     }
 
     /// <summary>
-    /// A log that runs add lines to, in Emby's log folder: "subfinder-failures.log" (every failure, skip and retry) and
+    /// A log that runs add lines to, in the folder SubTools-logs in Emby's plugin configurations folder: "subfinder-failures.log" (every failure, skip and retry) and
     /// "subfinder-successes.log" (every subtitle kept). A .log, so it isn't taken for a run log; kept to about 1 MB.
     /// </summary>
     public sealed class EventLog

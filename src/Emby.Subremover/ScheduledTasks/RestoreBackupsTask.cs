@@ -34,7 +34,7 @@ namespace Emby.Subremover.ScheduledTasks
             _libraryMonitor = libraryMonitor;
             _embyLog = logManager.GetLogger("SubRemover");
             _log = _embyLog;
-            _logDirectory = appPaths.LogDirectoryPath;
+            _logDirectory = Emby.Subremover.RunLog.FolderIn(appPaths.PluginConfigurationsPath);
             _store = new StateStore(appPaths.PluginConfigurationsPath, json);
             _otherPlugin = new OtherPluginRecord(appPaths.PluginConfigurationsPath, json);
         }
@@ -151,7 +151,7 @@ namespace Emby.Subremover.ScheduledTasks
             {
                 try
                 {
-                    if (File.Exists(later.BackupPath)) File.Delete(later.BackupPath);
+                    if (File.Exists(later.BackupPath)) BackupManager.DeleteFile(later.BackupPath);
                     else if (Storage.MayBeOffline(later.BackupPath)) continue;
                     state.Backups.Remove(later);
                     _log.Info("SubRemover: deleted the later backup {0}: it held an already changed copy of {1}", later.BackupPath, path);
@@ -221,9 +221,10 @@ namespace Emby.Subremover.ScheduledTasks
                 _store.Save(state);
                 try
                 {
-                    BackupManager.Restore(entry, setAside);
+                    var backupGone = BackupManager.Restore(entry, setAside);
                     if (setAside != null) _log.Warn("SubRemover: the newer copy of {0} that was there is kept as {1}", entry.OriginalPath, setAside);
-                    state.Backups.Remove(entry);
+                    if (backupGone) state.Backups.Remove(entry);
+                    else _log.Warn("SubRemover: {0} is restored, but its backup {1} couldn't be deleted (read-only or in use); it stays on the list", entry.OriginalPath, entry.BackupPath);
                     // Restored on purpose: later runs leave it alone, even after settings change.
                     state.MarkRestored(entry.OriginalPath);
                     restored++;

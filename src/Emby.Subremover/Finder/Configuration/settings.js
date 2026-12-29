@@ -98,16 +98,83 @@ define([], function () {
 
         var countsTimer = null;
 
-        // The same boxes stand above the tabs on both of SubTools' pages; a click opens the tab with the details.
-        function countTile(label, value, note, cls, tabName, open) {
+        // The same boxes stand above the tabs on both of SubTools' pages; a click opens the list of what the number counts.
+        function countTile(kind, label, value, note, cls, tabName, open) {
             var parts = [
                 h('span', { class: 'sr-count-num', text: value == null ? '–' : Number(value).toLocaleString() }),
                 h('span', { class: 'sr-count-label', text: label }),
                 note ? h('span', { class: 'sr-count-note', text: note }) : null
             ];
-            return open
-                ? h('button', { type: 'button', class: 'sr-count' + (cls ? ' ' + cls : ''), title: 'Open the ' + tabName + ' tab', onclick: open }, parts)
-                : h('div', { class: 'sr-count' + (cls ? ' ' + cls : '') }, parts);
+            var tile = h('button', { type: 'button', class: 'sr-count' + (cls ? ' ' + cls : ''), title: 'Show the list', onclick: function () {
+                if (countList && countList.kind === kind) { closeCountList(); return; }
+                countList = { kind: kind, label: label, tabName: tabName, open: open };
+                drawCountList();
+            } }, parts);
+            tile.setAttribute('data-kind', kind);
+            tile.setAttribute('aria-expanded', countList && countList.kind === kind ? 'true' : 'false');
+            return tile;
+        }
+
+        // The list that is open under the boxes, or null.
+        var countList = null;
+
+        function markCountTile() {
+            view.querySelectorAll('button.sr-count').forEach(function (b) {
+                b.setAttribute('aria-expanded', countList && countList.kind === b.getAttribute('data-kind') ? 'true' : 'false');
+            });
+        }
+
+        function closeCountList() {
+            countList = null;
+            markCountTile();
+            var box = el('srCountList');
+            if (box) { box.innerHTML = ''; box.style.display = 'none'; }
+        }
+
+        function drawCountList() {
+            var box = el('srCountList');
+            var shown = countList;
+            if (!box || !shown) return;
+            markCountTile();
+            box.innerHTML = '';
+            box.style.display = '';
+            var note = h('div', { class: 'sr-muted', role: 'status', text: 'Loading…' });
+            var rows = h('div', { class: 'sr-countlist-rows' });
+            var find = h('input', { type: 'text', class: 'sr-input', placeholder: 'Search', 'aria-label': 'Search this list' });
+            var asked = 0;
+            function load() {
+                var mine = ++asked;
+                getJson('SubTools/Finder/CountList', { Kind: shown.kind, Find: find.value.trim() }).then(function (r) {
+                    if (countList !== shown || mine !== asked) return;
+                    note.textContent = r.Note || '';
+                    rows.innerHTML = '';
+                    var items = r.Items || [];
+                    if (!items.length) return;
+                    rows.appendChild(h('table', { class: 'sr-table' }, [
+                        h('tr', {}, [h('th', { text: 'File' }), h('th', { text: r.DetailTitle }), h('th', { text: r.WhenTitle })])
+                    ].concat(items.map(function (i) {
+                        return h('tr', {}, [
+                            h('td', {}, [h('div', { class: 'sr-file', text: i.File }), h('div', { class: 'sr-folder', text: i.Folder })]),
+                            h('td', { text: i.Detail || '' }),
+                            h('td', { text: i.When || '' })
+                        ]);
+                    }))));
+                }, function (err) {
+                    errorText(err).then(function (t) { if (countList === shown && mine === asked) note.textContent = 'Couldn\'t load the list: ' + t; });
+                });
+            }
+            var typing = null;
+            find.addEventListener('input', function () { clearTimeout(typing); typing = setTimeout(load, 300); });
+            find.addEventListener('keydown', function (e) { if (e.key === 'Enter') e.preventDefault(); });
+            box.appendChild(h('div', { class: 'sr-countlist-head' }, [
+                h('strong', { text: shown.label }),
+                find,
+                shown.open ? h('button', { type: 'button', class: 'sr-btn', text: 'Open the ' + shown.tabName + ' tab', onclick: function () { var go = shown.open; closeCountList(); go(); } }) : null,
+                h('button', { type: 'button', class: 'sr-btn', text: '✕ Close', onclick: closeCountList })
+            ]));
+            box.appendChild(note);
+            box.appendChild(rows);
+            load();
         }
 
         function showCounts(c) {
@@ -115,15 +182,15 @@ define([], function () {
             if (!box || !c) return;
             box.innerHTML = '';
             var since = c.Since ? 'since ' + c.Since : null;
-            var add = function (label, value, note, cls, tabName, open) { box.appendChild(countTile(label, value, note, cls, tabName, open)); };
-            add('Still need a subtitle', c.StillNeeded, c.StillNeededNote);
-            add('Subtitles found', c.Found, null, '', 'Found', function () { showTab('Successes'); });
-            add('Subtitles not found', c.Errors, c.Errors === 1 ? 'video' : 'videos', c.Errors > 0 ? 'err' : '', 'Not found', function () { showTab('Errors'); });
-            add('Subtitle timing fixed', c.TimingFixed, 'moved to fit the speech', '', 'Subtitle files', function () { goToolTab('SubtitleFiles'); });
-            add('Subtitles removed', c.TracksRemoved, 'from ' + Number(c.VideosRewritten || 0).toLocaleString() + (c.VideosRewritten === 1 ? ' video' : ' videos') + (since ? ', ' + since : ''), '', 'Remove subtitles', function () { goToolTab('Subtitles'); });
-            add('Subtitles made by OCR', c.OcrFiles, since, '', 'OCR', function () { goToolTab('Ocr'); });
-            add('Subtitle ads removed', c.AdLines, since, '', 'Subtitle files', function () { goToolTab('SubtitleFiles'); });
-            add('Errors', c.VideoErrors, 'videos that failed', c.VideoErrors > 0 ? 'err' : '', 'Errors', function () { goToolTab('Errors'); });
+            var add = function (kind, label, value, note, cls, tabName, open) { box.appendChild(countTile(kind, label, value, note, cls, tabName, open)); };
+            add('needed', 'Still need a subtitle', c.StillNeeded, c.StillNeededNote);
+            add('found', 'Subtitles found', c.Found, null, '', 'Found', function () { showTab('Successes'); });
+            add('notfound', 'Subtitles not found', c.Errors, c.Errors === 1 ? 'video' : 'videos', c.Errors > 0 ? 'err' : '', 'Not found', function () { showTab('Errors'); });
+            add('timing', 'Subtitle timing fixed', c.TimingFixed, 'moved to fit the speech', '', 'Subtitle files', function () { goToolTab('SubtitleFiles'); });
+            add('removed', 'Subtitles removed', c.TracksRemoved, 'from ' + Number(c.VideosRewritten || 0).toLocaleString() + (c.VideosRewritten === 1 ? ' video' : ' videos') + (since ? ', ' + since : ''), '', 'Remove subtitles', function () { goToolTab('Subtitles'); });
+            add('ocr', 'Subtitles made by OCR', c.OcrFiles, since, '', 'OCR', function () { goToolTab('Ocr'); });
+            add('ads', 'Subtitle ads removed', c.AdLines, since, '', 'Subtitle files', function () { goToolTab('SubtitleFiles'); });
+            add('errors', 'Errors', c.VideoErrors, 'videos that failed', c.VideoErrors > 0 ? 'err' : '', 'Errors', function () { goToolTab('Errors'); });
             if (c.Problem) box.appendChild(h('div', { class: 'sr-count-note', text: c.Problem }));
         }
 
@@ -258,7 +325,8 @@ define([], function () {
         }
 
         function textControl(field) {
-            var input = h('input', { id: 'sr_' + field.Name, type: field.Kind === 'int' ? 'number' : 'text', min: field.Min, max: field.Max, step: field.Kind === 'int' ? 1 : null });
+            var input = field.Kind === 'multiline' ? h('textarea', { id: 'sr_' + field.Name, rows: field.Lines || 3 })
+                : h('input', { id: 'sr_' + field.Name, type: field.Kind === 'int' ? 'number' : 'text', min: field.Min, max: field.Max, step: field.Kind === 'int' ? 1 : null });
             if (field.Kind === 'int') numberWidth(input, field);
             input.value = values[field.Name] || '';
             input.addEventListener('input', function () { setValue(field.Name, input.value); });
@@ -539,7 +607,7 @@ define([], function () {
                 h('div', { class: 'sr-status', id: 'srSuccessStatus', role: 'status' }),
                 h('div', { id: 'srSuccessList' }),
                 h('h3', { text: 'What\'s been kept' }),
-                h('div', { class: 'sr-help', text: 'One line per subtitle kept or removed, newest first (subfinder-successes.log in Emby\'s log folder).' }),
+                h('div', { class: 'sr-help', text: 'One line per subtitle kept or removed, newest first (subfinder-successes.log in the folder SubTools-logs in Emby\'s plugin configurations folder).' }),
                 h('div', { class: 'sr-buttons' }, [
                     h('a', { class: 'sr-btn', id: 'srSuccessLogOpen', target: '_blank', rel: 'noopener', text: 'Open in a new window ↗' }),
                     h('a', { class: 'sr-btn', id: 'srSuccessLogDownload', text: '⬇ Download' })
@@ -651,7 +719,7 @@ define([], function () {
                 h('div', { class: 'sr-status', id: 'srErrorsStatus', role: 'status' }),
                 h('div', { id: 'srErrorsList' }),
                 h('h3', { text: 'What\'s been going on' }),
-                h('div', { class: 'sr-help', text: 'Every rejected download, failure and retry across runs, newest first (subfinder-failures.log in Emby\'s log folder). Each line names the run log with the details.' }),
+                h('div', { class: 'sr-help', text: 'Every rejected download, failure and retry across runs, newest first (subfinder-failures.log in the folder SubTools-logs in Emby\'s plugin configurations folder). Each line names the run log with the details.' }),
                 h('div', { class: 'sr-buttons' }, [
                     h('a', { class: 'sr-btn', id: 'srFailLogOpen', target: '_blank', rel: 'noopener', text: 'Open in a new window ↗' }),
                     h('a', { class: 'sr-btn', id: 'srFailLogDownload', text: '⬇ Download' })
@@ -830,7 +898,7 @@ define([], function () {
                     ]),
                     h('td', {}, [
                         // A subtitle that couldn't have been saved was never downloaded: that isn't a failed run.
-                        item.Kind === 'save' && item.Count === 0 ? null
+                        item.Kind !== 'nothing' && item.Count === 0 ? null
                             : h('div', { text: item.Count + (item.Count === 1 ? ' run' : ' runs') + (item.Kind !== 'nothing' && r.MaxRuns > 0 ? ' of ' + r.MaxRuns : '') }),
                         item.Skipped ? h('div', { class: 'sr-folder', text: 'Skipped by runs now' }) : null,
                         item.TriedAgain ? h('div', { class: 'sr-folder', text: item.TriedAgain }) : null

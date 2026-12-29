@@ -47,7 +47,7 @@ namespace Emby.Subremover.ScheduledTasks
             _plans = new TimingPlanStore(appPaths.PluginConfigurationsPath, json);
             _libraryManager = libraryManager;
             _embyLog = logManager.GetLogger("SubRemover");
-            _logDirectory = appPaths.LogDirectoryPath;
+            _logDirectory = Emby.Subremover.RunLog.FolderIn(appPaths.PluginConfigurationsPath);
             _store = new StateStore(appPaths.PluginConfigurationsPath, json);
             _runner = FfmpegRunner.FromEmby(ffmpegManager);
             LastResults.UseFolder(appPaths.PluginConfigurationsPath);

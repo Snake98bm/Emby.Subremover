@@ -122,24 +122,48 @@ namespace Emby.Subremover.Core
 
         public string Title => Tag("title") ?? string.Empty;
 
-        public bool IsForced => Disposition("forced") || Title.IndexOf("forced", StringComparison.OrdinalIgnoreCase) >= 0;
+        // The names MP4 muxers give every track of a kind; they say nothing about the track.
+        private static readonly HashSet<string> StockHandlers = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "SoundHandler", "VideoHandler", "SubtitleHandler", "Core Media Audio", "Core Media Video", "Core Media Text",
+            "Mainconcept MP4 Sound Media Handler", "Mainconcept MP4 Video Media Handler", "GPAC ISO Audio Handler",
+            "GPAC ISO Video Handler", "ISO Media file produced by Google Inc.", "Apple Sound Media Handler", "Apple Video Media Handler",
+            "TextHandler", "Text", "Subtitle", "Subtitles", "SubtitleHandle", "Closed Caption Media Handler", "Sound", "Video", "Audio", "DataHandler"
+        };
+
+        /// <summary>
+        /// The track's name for telling its kind (SDH, forced, commentary): its title, or in MP4 files, which keep the
+        /// name in the handler, the handler name unless it is a stock one.
+        /// </summary>
+        public string KindName
+        {
+            get
+            {
+                var title = Tag("title");
+                if (!string.IsNullOrWhiteSpace(title)) return title;
+                var handler = Tag("handler_name")?.Trim();
+                return string.IsNullOrEmpty(handler) || StockHandlers.Contains(handler) ? string.Empty : handler;
+            }
+        }
+
+        public bool IsForced => Disposition("forced") || KindName.IndexOf("forced", StringComparison.OrdinalIgnoreCase) >= 0;
 
         public bool IsHearingImpaired =>
             Disposition("hearing_impaired")
-            || Title.IndexOf("SDH", StringComparison.OrdinalIgnoreCase) >= 0
-            || Title.IndexOf("hearing impaired", StringComparison.OrdinalIgnoreCase) >= 0
-            || Title.IndexOf("deaf", StringComparison.OrdinalIgnoreCase) >= 0
-            || ClosedCaptions.IsMatch(Title);
+            || KindName.IndexOf("SDH", StringComparison.OrdinalIgnoreCase) >= 0
+            || KindName.IndexOf("hearing impaired", StringComparison.OrdinalIgnoreCase) >= 0
+            || KindName.IndexOf("deaf", StringComparison.OrdinalIgnoreCase) >= 0
+            || ClosedCaptions.IsMatch(KindName);
 
         // "English (CC)", "English [CC]": closed captions are SDH under another name. Capitals and a separate word only.
         private static readonly Regex ClosedCaptions = new Regex(@"\bCC\b", RegexOptions.CultureInvariant);
 
         public bool IsCommentary =>
-            Disposition("comment") || Title.IndexOf("commentary", StringComparison.OrdinalIgnoreCase) >= 0;
+            Disposition("comment") || KindName.IndexOf("commentary", StringComparison.OrdinalIgnoreCase) >= 0;
 
         public string Describe() =>
             $"#{index} {Language}{(LanguageGuessed ? (TagBeforeGuess != null && TagBeforeGuess != "und" ? $" (was {TagBeforeGuess})" : " (guessed)") :GuessedLanguage == "und" ? $" (text isn't {Language})" : GuessedLanguage != null ? $" (looks {GuessedLanguage})" : "")} {codec_name}{(IsForced ? " forced" : "")}{(IsHearingImpaired ? " SDH" : LooksHearingImpaired ? " (looks SDH)" : "")}" +
-            $"{(Disposition("comment") && Title.IndexOf("comment", StringComparison.OrdinalIgnoreCase) < 0 ? " commentary" : "")}" +
-            $"{(Title.Length > 0 ? " \"" + Title + "\"" : "")}";
+            $"{(Disposition("comment") && KindName.IndexOf("comment", StringComparison.OrdinalIgnoreCase) < 0 ? " commentary" : "")}" +
+            $"{(KindName.Length > 0 ? " \"" + KindName + "\"" : "")}";
     }
 }

@@ -29,9 +29,10 @@ namespace Emby.Subremover.ScheduledTasks
         {
             _libraryManager = libraryManager;
             _embyLog = logManager.GetLogger("SubRemover");
-            _logDirectory = appPaths.LogDirectoryPath;
+            _logDirectory = Emby.Subremover.RunLog.FolderIn(appPaths.PluginConfigurationsPath);
             _store = new StateStore(appPaths.PluginConfigurationsPath, json);
             LastResults.UseFolder(appPaths.PluginConfigurationsPath);
+            _suggestions = _suggestions ?? new SavedAdSuggestions(appPaths.PluginConfigurationsPath, json);
         }
 
         public string Name => "Remove ads from subtitle files";
@@ -55,8 +56,11 @@ namespace Emby.Subremover.ScheduledTasks
         /// <summary>The log file of the last Find (test run) or Remove, for the link on the settings page.</summary>
         internal static string LastLogName { get; set; }
 
-        /// <summary>What the last Find or Remove suggests adding to the list, for the settings page.</summary>
-        internal static List<SubtitleAdSuggestion> LastSuggestions { get; private set; } = new List<SubtitleAdSuggestion>();
+        private static SavedAdSuggestions _suggestions;
+
+        /// <summary>What the last Find or Remove suggests and the list still misses, for the settings page; kept across restarts.</summary>
+        internal static List<SubtitleAdSuggestion> SuggestionsFor(SubtitleAdRules current) =>
+            _suggestions?.Waiting(current) ?? new List<SubtitleAdSuggestion>();
 
         public async Task Execute(CancellationToken cancellationToken, IProgress<double> progress)
         {
@@ -143,13 +147,13 @@ namespace Emby.Subremover.ScheduledTasks
             progress.Report(100);
 
             var suggestions = files.Suggestions.Waiting(rules);
-            LastSuggestions = suggestions;
+            _suggestions.Replace(suggestions);
             if (suggestions.Count > 0)
             {
-                log.Info("SubRemover: text in subtitle files the 'Text to remove' list misses (in 2+ films or shows); add it with " +
+                log.Info("SubRemover: text in subtitle files the 'Text to remove' list misses; add it with " +
                          "'Suggested text' on the Subtitle files tab:" +
-                         string.Concat(suggestions.Select(s => $"\n    {s.Entry} ({s.Titles}): e.g. \"{s.Example}\" in " +
-                                                              string.Join(", ", s.TitleNames.Take(5)) + (s.TitleNames.Count > 5 ? $" and {s.TitleNames.Count - 5} more" : ""))));
+                         string.Concat(suggestions.Select(s => $"\n    {s.Entry} ({s.Times} times in {s.Titles}): e.g. \"{s.Example}\" in " +
+                                                              string.Join(", ", s.TitleNames.Take(5)) + (s.Titles > 5 ? $" and {s.Titles - 5} more" : ""))));
             }
 
             return $"{(countOnly ? "Find" : "Remove")} finished {DateTime.Now:d MMM HH:mm}: {files.Describe()}." +

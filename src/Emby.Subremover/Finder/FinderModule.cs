@@ -42,7 +42,7 @@ namespace Emby.Subremover.Finder
             var paths = applicationHost.Resolve<IApplicationPaths>();
             _json = applicationHost.Resolve<IJsonSerializer>();
             _configFolder = paths.PluginConfigurationsPath;
-            _logDirectory = paths.LogDirectoryPath;
+            _logDirectory = Emby.Subremover.RunLog.FolderIn(paths.PluginConfigurationsPath);
             _logger = applicationHost.Resolve<ILogManager>().GetLogger(Name);
             _store = new OptionsStore(_configFolder, "SubFinder", _json, _logger);
             StillNeeded = new StillNeededList(_configFolder);

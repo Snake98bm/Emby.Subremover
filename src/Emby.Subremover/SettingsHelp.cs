@@ -234,7 +234,8 @@ namespace Emby.Subremover
                 "\"Created and Encoded by…\", \"Synchro: …\", after any '-', '=' or '[' in front. Only at the start of a line, so " +
                 "dialogue like \"He was corrected by his teacher\" stays. Also an uploader's contact line anywhere in the file: one with " +
                 "an e-mail address (name@site.com) or an international phone number (+ and 10 or more digits), which dialogue never " +
-                "reads out in full."),
+                "reads out in full. Also \"… Encoded By …\" at the start or end of the file, and a ripper's tag that is typed out letter by " +
+                "letter during the film (\"©\", \"© P\", \"© P@\"…)."),
             (SettingsTabId.SubtitleFiles, "...also remove TV captioning credits",
                 "The credits broadcast captions end with, like \"Captioned by Media Access Group at WGBH access.wgbh.org\" or " +
                 "\"Captioning sponsored by …\". They're part of the original captions, not ads, so they stay unless this is on."),
@@ -244,8 +245,11 @@ namespace Emby.Subremover
                 "file and line by line. Remove takes it out, backing each file up, and logs every line it took out. Open the log " +
                 "opens the last one's log in a new window (also on the Logs tab). " +
                 "Neither changes a video, and neither runs next to a run or a restore. Both also look for ads the list misses: a " +
-                "web or e-mail address, or a credit-like line at the start or end, in at least two different films or shows. One " +
-                "show's own plug for its website isn't suggested. Tick the suggestions you want, click Add to the list, then " +
+                "web or e-mail address, or a credit-like line at the start or end, in at least two different films or shows. One film is " +
+                "enough for a web address or a release credit (\"… subs\", \"Adaptation: …\", \"23.976\") in the first or last three cues " +
+                "or the first 20 seconds. An early line that is only music, a sound or dialogue isn't suggested, and neither is an address " +
+                "said in the middle of a film or one show's own plug for its website. 'Times found' is how many subtitle lines have it, over all files. The suggestions stay until the next " +
+                "Test run or Remove, also when Emby restarts. Tick the suggestions you want, click Add to the list, then " +
                 "Save. Also under Scheduled Tasks → SubTools, where it follows the Test mode for steps 3 to 5 (Run tab)."),
             (SettingsTabId.SubtitleFiles, "Fix subtitle file timing",
                 "During runs, measures the .srt files of the videos the run checked against the speech in the video (the centre channel " +
@@ -433,13 +437,13 @@ namespace Emby.Subremover
                 "Every video that failed in a recent run: how many runs in a row, the reason the last time, and each attempt with " +
                 "a link to that run's log. 'Retry now' forgets the failures and starts a run for just the ticked videos (no limit " +
                 "per run); 'Clear try count' only forgets them, so the next scheduled run tries them again. Neither works while " +
-                "a SubRemover task is running. 'What's been going on' is subremover-failures.log in Emby's log folder: every " +
+                "a SubRemover task is running. 'What's been going on' is subremover-failures.log in the folder SubTools-logs in Emby's plugin configurations folder: every " +
                 "failure, skip and retry, newest first. It's one file that is added to, not one per run, so it can't fill the " +
                 "disk: once it passes about 1 MB, its oldest lines are removed, leaving the newest half (about 500 KB, several " +
                 "thousand lines)."),
             (SettingsTabId.Logs, "Logs",
                 "Shows the last run. Pick an older run to see its log. The links under it open the whole log in a new window or " +
-                "download it. Each run writes its own subremover-….txt in Emby's log folder; logs older than 'Keep run logs for (days)' (30) are deleted when a run starts, but the newest 30 " +
+                "download it. Each run writes its own subremover-….txt in the folder SubTools-logs in Emby's plugin configurations folder; logs older than 'Keep run logs for (days)' (30) are deleted when a run starts, but the newest 30 " +
                 "are always kept. The Errors tab's subremover-failures.log is a single file kept to about " +
                 "1 MB (its oldest lines are removed when it grows past that)."),
             (SettingsTabId.Logs, "Which logs",
@@ -448,7 +452,7 @@ namespace Emby.Subremover
                 "subfinder-successes.log and subfinder-failures.log, which run across all runs, are on that tab's Found and " +
                 "Not found tabs."),
             (SettingsTabId.Logs, "Keep run logs for (days)",
-                "Each run writes its own log in Emby's log folder (shown above), for both tools. When a run starts, logs older " +
+                "Each run writes its own log in the folder SubTools-logs in Emby's plugin configurations folder (shown above), for both tools. When a run starts, logs older " +
                 "than this are deleted. The newest 30 are always kept, however old, and never more than 2000, however young."),
             (SettingsTabId.Updates, "Check for updates now",
                 "Asks GitHub for SubTools' newest release. If it's newer and 'Install updates automatically' is on, it's " +

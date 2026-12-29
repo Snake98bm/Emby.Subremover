@@ -61,6 +61,30 @@ namespace Emby.Subremover.Core
         public static bool IsLanguageName(string language) =>
             language != null && System.Text.RegularExpressions.Regex.IsMatch(language, "^[a-z]{3}(_[a-z]{2,8})?$");
 
+        /// <summary>A download that brings nothing for this long is given up: all OCR waits for it.</summary>
+        internal static readonly TimeSpan StallAfter = TimeSpan.FromSeconds(60);
+
+        internal static async Task Copy(Stream source, Stream target, TimeSpan stallAfter, CancellationToken ct)
+        {
+            var buffer = new byte[81920];
+            while (true)
+            {
+                using (var limit = CancellationTokenSource.CreateLinkedTokenSource(ct))
+                {
+                    limit.CancelAfter(stallAfter);
+                    int read;
+                    // Not every stream looks at the signal while it waits; closing it (the caller's using) ends that read.
+                    var reading = source.ReadAsync(buffer, 0, buffer.Length, limit.Token);
+                    var ended = await Task.WhenAny(reading, Task.Delay(stallAfter + TimeSpan.FromSeconds(1), ct)).ConfigureAwait(false);
+                    ct.ThrowIfCancellationRequested();
+                    if (ended != reading) throw new IOException($"nothing came for {stallAfter.TotalSeconds:0} seconds");
+                    read = await reading.ConfigureAwait(false);
+                    if (read <= 0) return;
+                    await target.WriteAsync(buffer, 0, read, ct).ConfigureAwait(false);
+                }
+            }
+        }
+
         /// <returns>null when the file is ready, otherwise why it couldn't be downloaded.</returns>
         public async Task<string> Ensure(string language, CancellationToken ct, bool best = false)
         {
@@ -84,7 +108,7 @@ namespace Emby.Subremover.Core
                         using (var source = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
                         using (var target = File.Create(temp))
                         {
-                            await source.CopyToAsync(target, 81920, ct).ConfigureAwait(false);
+                            await Copy(source, target, StallAfter, ct).ConfigureAwait(false);
                         }
                         break;
                     }

@@ -43,7 +43,7 @@ namespace Emby.Subremover.Finder.ScheduledTasks
         {
             _libraryManager = libraryManager;
             _embyLog = logManager.GetLogger("SubFinder");
-            _logDirectory = appPaths.LogDirectoryPath;
+            _logDirectory = Emby.Subremover.RunLog.FolderIn(appPaths.PluginConfigurationsPath);
             _configFolder = appPaths.PluginConfigurationsPath;
             _subtitles = subtitleManager;
             _ffmpeg = ffmpegManager;
@@ -271,7 +271,9 @@ namespace Emby.Subremover.Finder.ScheduledTasks
                 var skip = new List<string>();
                 if (options.SubDlReady) skip.Add("subdl");
                 if (options.SubSourceReady) skip.Add("subsource");
-                sources.Add(new SourceBudget(new EmbySubtitleSource(_subtitles, log, skip), left));
+                var emby = new SourceBudget(new EmbySubtitleSource(_subtitles, log, skip), left) { UsedElsewhere = () => shared.DownloadsSince(dayStart) };
+                emby.Recount();
+                sources.Add(emby);
             }
             AddKeySource(options.UseSubDl, options.SubDlApiKey, Accounts.SubDl, options.SubDlDailyLimit,
                 () => new SubDlSource(options.SubDlApiKey, FinderModule.UserAgent, log, allowRar: options.AllowRarFiles), sources, record, dayStart, log);
@@ -295,7 +297,7 @@ namespace Emby.Subremover.Finder.ScheduledTasks
             var videos = VideoList.Find(_libraryManager, options, retry ?? only, log);
             var paths = videos.Select(v => v.Path).ToList();
             // A show folder Emby matched to another show: every search would go by the wrong show's ids.
-            if (options.SkipMismatchedShows) videos = SkipMismatchedShows(videos, log);
+            if (options.SkipMismatchedShows) videos = SkipMismatchedShows(videos, options, log);
             // Only with the whole list: with a few videos every other one would look moved or gone.
             if (!options.TestMode && retry == null && only == null)
             {
@@ -372,7 +374,7 @@ namespace Emby.Subremover.Finder.ScheduledTasks
             };
 
             var stillNeeded = options.TestMode ? null : FinderModule.Instance?.StillNeeded;
-            var speech = new SpeechReader(FfmpegRunner.FromEmby(_ffmpeg));
+            var speech = new SpeechReader(Emby.Subremover.Core.FfmpegRunner.FromEmby(_ffmpeg));
             var finder = new SubtitleFinder(sources, record, state, settings, log, log.FileName)
             {
                 // In a side-by-side SubTools run, reading a video's audio waits for that video and a heavy NAS slot.
@@ -502,7 +504,7 @@ namespace Emby.Subremover.Finder.ScheduledTasks
         }
 
         /// <summary>The videos without the episodes of shows whose folder names another show; one warning per show.</summary>
-        private List<VideoRef> SkipMismatchedShows(List<VideoRef> videos, RunLog log)
+        private List<VideoRef> SkipMismatchedShows(List<VideoRef> videos, FinderPluginOptions options, RunLog log)
         {
             var keep = new List<VideoRef>(videos.Count);
             foreach (var show in videos.GroupBy(v => v.IsEpisode ? v.SeriesFolder ?? "" : null))
@@ -511,7 +513,9 @@ namespace Emby.Subremover.Finder.ScheduledTasks
                 if (!string.IsNullOrEmpty(show.Key))
                 {
                     var first = show.First();
-                    why = ShowMatch.WhyNot(show.Key.TrimEnd('\\', '/').Split('\\', '/').Last(), first.SeriesName, first.SeriesOriginalTitle);
+                    var folder = show.Key.TrimEnd('\\', '/').Split('\\', '/').Last();
+                    if (!ShowMatch.Confirmed(options.ConfirmedShowFolders, folder) && !ShowMatch.NamesId(folder, first.SeriesImdbId, first.SeriesTmdbId, first.SeriesTvdbId))
+                        why = ShowMatch.WhyNot(folder, first.SeriesName, first.SeriesOriginalTitle);
                 }
                 if (why == null) { keep.AddRange(show); continue; }
                 log.Warn($"SubFinder: skipped {show.Count()} episode{(show.Count() == 1 ? "" : "s")} in {show.Key}: {why}");

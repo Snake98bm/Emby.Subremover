@@ -164,6 +164,17 @@ namespace Emby.Subremover.Finder
         public string State { get; set; }
     }
 
+    [Route("/SubTools/Finder/CountList", "GET", Summary = "What one of the numbers above the tabs is made of", IsHidden = true)]
+    [Authenticated(Roles = "Admin")]
+    public class FinderGetCountList : IReturn<CountListDto>
+    {
+        /// <summary>The number: one of the constants in <see cref="CountLists"/>.</summary>
+        public string Kind { get; set; }
+
+        /// <summary>Only rows with this text in the path or the details; empty for all.</summary>
+        public string Find { get; set; }
+    }
+
     public class FinderCountsDto
     {
         /// <summary>Videos of the chosen libraries with no subtitle in a wanted language; null until counted (or nothing chosen).</summary>
@@ -294,7 +305,7 @@ namespace Emby.Subremover.Finder
         public FinderSettingsApi(IJsonSerializer json, IApplicationPaths appPaths)
         {
             _json = json;
-            _logDirectory = appPaths.LogDirectoryPath;
+            _logDirectory = Emby.Subremover.RunLog.FolderIn(appPaths.PluginConfigurationsPath);
         }
 
         private static FinderModule FinderModule => FinderModule.Instance ?? throw new InvalidOperationException("SubFinder isn't loaded.");
@@ -353,6 +364,8 @@ namespace Emby.Subremover.Finder
         }
 
         public object Get(FinderGetCounts request) => FinderModule.Counts();
+
+        public object Get(FinderGetCountList request) => CountLists.Build(FinderModule, request.Kind, request.Find);
 
         public object Post(FinderStartRescan request) => FinderModule.StartRescan();
 
@@ -479,6 +492,8 @@ namespace Emby.Subremover.Finder
             // Held back before anything was downloaded: every run looks again, and that costs nothing.
             if (failed.Kind == FailureKinds.Save && failed.Count == 0)
                 return "no download was used; tried again by itself once a file can be saved there";
+            if (failed.Kind == FailureKinds.Checks && failed.Count == 0)
+                return "no download was used; tried again by itself in the next run";
             return null;
         }
 

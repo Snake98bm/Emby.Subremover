@@ -32,6 +32,7 @@ namespace Emby.Subremover
         public static readonly TimeSpan ResumeAfterStart = TimeSpan.FromMinutes(3);
 
         private readonly CheckpointStore _checkpoints;
+        private readonly string _waitingFile;
         private Timer _resumeTimer;
 
         private static NewVideoWatcher _current;
@@ -54,6 +55,7 @@ namespace Emby.Subremover
             _libraryManager = libraryManager;
             _taskManager = taskManager;
             _log = logManager.GetLogger("SubRemover");
+            _waitingFile = System.IO.Path.Combine(appPaths.PluginConfigurationsPath, "Emby.SubTools.new-videos.txt");
             _checkpoints = new CheckpointStore(appPaths.PluginConfigurationsPath, json);
         }
 
@@ -89,6 +91,8 @@ namespace Emby.Subremover
             _current = this;
             _libraryManager.ItemAdded += OnItemAdded;
             ResumeInterruptedRun();
+            // Videos an Emby restart caught waiting.
+            if (_waiting.KeepIn(_waitingFile) > 0) StartTimer(WaitAfterLastVideo);
         }
 
         public void Dispose()

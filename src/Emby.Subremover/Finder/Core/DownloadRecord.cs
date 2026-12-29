@@ -216,9 +216,16 @@ namespace Emby.Subremover.Finder.Core
         /// rejected only for its timing before shorts were checked as a whole: the new check may keep it. A file removed
         /// by hand always blocks.
         /// </summary>
+        private static readonly System.Text.RegularExpressions.Regex LooksOtherLanguage =
+            new System.Text.RegularExpressions.Regex(@"^its text reads as \w+, not ", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
         internal static bool Blocks(DownloadEntry e, long? videoMs)
         {
             if (!DownloadResults.IsBad(e.Result)) return false;
+            // Turned down in 1.6 or earlier for the video's audio, not for anything in the subtitle.
+            if (e.Result != DownloadResults.Removed && (e.Reason ?? "").StartsWith("its timing couldn't be confirmed: the video's audio couldn't be read", StringComparison.Ordinal)) return false;
+            // The language is a guess from the words, and a two-language file could be guessed wrong: not for good.
+            if (e.Result != DownloadResults.Removed && LooksOtherLanguage.IsMatch(e.Reason ?? "") && DateTime.UtcNow - e.Utc > TimeSpan.FromDays(30)) return false;
             if (e.Result == DownloadResults.Removed || e.TimingCheck >= DownloadEntry.ShortsCheck) return true;
             if (!videoMs.HasValue || videoMs.Value <= 0 || videoMs.Value >= SubtitleSync.ShortVideoSeconds * 1000) return true;
             return !IsTimingReason(e.Reason);

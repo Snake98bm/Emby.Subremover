@@ -40,7 +40,7 @@ namespace Emby.Subremover.ScheduledTasks
         {
             _libraryManager = libraryManager;
             _embyLog = logManager.GetLogger("SubRemover");
-            _logDirectory = appPaths.LogDirectoryPath;
+            _logDirectory = Emby.Subremover.RunLog.FolderIn(appPaths.PluginConfigurationsPath);
             _store = new StateStore(appPaths.PluginConfigurationsPath, json);
             _hashes = new OriginalHashStore(appPaths.PluginConfigurationsPath, json);
             _subtitles = subtitleManager;
@@ -160,7 +160,7 @@ namespace Emby.Subremover.ScheduledTasks
                     progress.Report(100.0 * position++ / Math.Max(1, videos.Count));
                     if (DateTime.UtcNow - lastSaved > TimeSpan.FromSeconds(30)) SaveProgress();
                     if (skip.Contains(video.Path)) continue;
-                    if (!countOnly && done.ContainsKey(video.Path)) { checkedBefore++; MarkDone(video.Path); continue; }
+                    if (!countOnly && done.TryGetValue(video.Path, out var earlier) && earlier?.Unfinished != true) { checkedBefore++; MarkDone(video.Path); continue; }
                     if (backedUp.Contains(video.Path) || System.IO.File.Exists(video.Path + ".audioremover.bak")) { changedAlready++; MarkDone(video.Path); continue; }
 
                     running.Add(Task.Run(async () =>

@@ -9,7 +9,7 @@ using MediaBrowser.Model.Logging;
 namespace Emby.Subremover.Finder
 {
     /// <summary>
-    /// Writes one run's full detail to its own file in Emby's log folder. Errors also go to the main Emby log,
+    /// Writes one run's full detail to its own file in the folder SubTools-logs in Emby's plugin configurations folder. Errors also go to the main Emby log,
     /// everything else stays in the run file.
     /// </summary>
     public sealed class RunLog : ILogger, IDisposable

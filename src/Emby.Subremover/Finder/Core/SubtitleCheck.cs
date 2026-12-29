@@ -8,6 +8,8 @@ using System.Threading.Tasks;
 
 namespace Emby.Subremover.Finder.Core
 {
+    using FfmpegRunner = Emby.Subremover.Core.FfmpegRunner;
+
     public enum CheckVerdict
     {
         /// <summary>Right language, fits the video, in sync: save it as it is.</summary>
@@ -142,6 +144,8 @@ namespace Emby.Subremover.Finder.Core
     /// </summary>
     public sealed class SpeechReader
     {
+        internal const string NoAudio = "the video has no audio";
+
         private readonly FfmpegRunner _runner;
 
         public SpeechReader(FfmpegRunner runner)
@@ -166,7 +170,7 @@ namespace Emby.Subremover.Finder.Core
                     Channels: int.TryParse(p[1], NumberStyles.None, CultureInfo.InvariantCulture, out var c) ? c : 2,
                     Default: p.Length > 2 && p[2].Trim() == "1"))
                 .ToList();
-            if (streams.Count == 0) return (null, "the video has no audio");
+            if (streams.Count == 0) return (null, NoAudio);
             var audio = streams.Any(s => s.Default) ? streams.First(s => s.Default) : streams[0];
 
             var filter = (audio.Channels >= 6 ? "pan=mono|c0=c2," : "") + "highpass=f=200,lowpass=f=3500";
@@ -176,7 +180,7 @@ namespace Emby.Subremover.Finder.Core
                 "-vn", "-sn", "-dn", "-af", filter, "-ac", "1", "-ar", SpeechTrack.SampleRate.ToString(CultureInfo.InvariantCulture),
                 "-f", "s16le", "pipe:1"
             };
-            var (result, track) = await _runner.RunFfmpegBinary(args, SpeechTrack.FromPcm, ct).ConfigureAwait(false);
+            var (result, track) = await _runner.RunFfmpegBinary(args, SpeechTrack.FromPcm, ct, Emby.Subremover.Core.SubtitleTimingFiles.StallAfter).ConfigureAwait(false);
             if (!result.Success || track == null || track.Level.Length == 0)
                 return (null, $"ffmpeg couldn't read the audio (exit {result.ExitCode}): {Short(result.StdErr)}");
             return (track, null);

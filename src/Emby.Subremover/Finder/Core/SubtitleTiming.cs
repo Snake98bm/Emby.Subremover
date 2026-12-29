@@ -25,7 +25,7 @@ namespace Emby.Subremover.Finder.Core
     {
         // "00:01:02,345 --> 00:01:04,000", also with '.' and one- or two-digit hours, and anything after (position tags).
         private static readonly Regex TimingLine = new Regex(
-            @"^(?<lead>\s*)(?<a>\d{1,3}:\d{1,2}:\d{1,2}[,.]\d{1,3})(?<mid>\s*-->\s*)(?<b>\d{1,3}:\d{1,2}:\d{1,2}[,.]\d{1,3})(?<rest>.*)$",
+            @"^(?<lead>[ \t]*)(?<a>\d{1,3}:\d{1,2}:\d{1,2}[,.]\d{1,3})(?<mid>[ \t]*-->[ \t]*)(?<b>\d{1,3}:\d{1,2}:\d{1,2}[,.]\d{1,3})(?<rest>.*)$",
             RegexOptions.Multiline | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
         public static List<CueTime> Read(string srt)
@@ -251,6 +251,9 @@ namespace Emby.Subremover.Finder.Core
         /// <summary>How clearly the best offset has to stand out.</summary>
         public const double MinConfidence = 6.0;
 
+        /// <summary>The start, middle or end on its own counts when its match stands out this much (chance peaks reach about 3.5).</summary>
+        public const double MinPartConfidence = 4.0;
+
         public const int MinCues = 20;
 
         /// <summary>
@@ -318,16 +321,20 @@ namespace Emby.Subremover.Finder.Core
                 return Finish(result, minShiftMs);
             }
 
-            // Start, middle and end on their own, each searched widely around the overall best.
+            // Start, middle and end on their own, each searched widely around the overall best. A part with few lines, or
+            // lines over music, can line up better somewhere else by chance: only a part whose own match is clear counts.
             const int parts = 3;
             var partSteps = (int)(20000 / frame);
             var offsets = new List<long>();
+            var clearOffsets = new List<long>();
             for (var p = 0; p < parts; p++)
             {
                 var from = cues.Count * p / parts;
                 var to = cues.Count * (p + 1) / parts;
                 var scores = Scores(prefix, cues, from, to, bestStep - partSteps, bestStep + partSteps);
-                offsets.Add((ArgMax(scores) + bestStep - partSteps) * (long)frame);
+                var peak = ArgMax(scores);
+                offsets.Add((peak + bestStep - partSteps) * (long)frame);
+                if (StandsOut(scores, peak) >= MinPartConfidence) clearOffsets.Add(offsets[p]);
             }
             result.PartOffsetsMs = offsets.ToArray();
             if (offsets.Max() - offsets.Min() > MaxPartSpreadMs)
@@ -339,11 +346,43 @@ namespace Emby.Subremover.Finder.Core
                     result.Verdict = TimingVerdict.InSync;
                     return result;
                 }
-                result.Verdict = TimingVerdict.Drifts;
+                if (clearOffsets.Count >= 2 && clearOffsets.Max() - clearOffsets.Min() > MaxPartSpreadMs)
+                {
+                    result.Verdict = TimingVerdict.Drifts;
+                    return result;
+                }
+                // The parts that can be told apart agree (or the whole file fits as it is): the odd one out is only noise.
+                if (clearOffsets.Count >= 2 && clearOffsets.All(o => Math.Abs(o - result.BestOffsetMs) <= MaxPartSpreadMs))
+                    return Finish(result, minShiftMs);
+                if (Math.Abs(result.BestOffsetMs) < minShiftMs)
+                {
+                    result.Verdict = TimingVerdict.InSync;
+                    return result;
+                }
+                // Not known: confidence 0, so it's never a reason to move or delete the file.
+                result.Confidence = 0;
                 return result;
             }
 
             return Finish(result, minShiftMs);
+        }
+
+        // How far the best score stands out from those more than 2 seconds away from it.
+        private static double StandsOut(double[] scores, int best)
+        {
+            double sum = 0, squares = 0;
+            var n = 0;
+            for (var i = 0; i < scores.Length; i++)
+            {
+                if (Math.Abs(i - best) * SpeechTrack.FrameMs <= 2000) continue;
+                sum += scores[i];
+                squares += scores[i] * scores[i];
+                n++;
+            }
+            if (n < 10) return 0;
+            var mean = sum / n;
+            var sd = Math.Sqrt(Math.Max(0, squares / n - mean * mean));
+            return sd <= 1e-9 ? 0 : (scores[best] - mean) / sd;
         }
 
         private static TimingResult Finish(TimingResult result, long minShiftMs)

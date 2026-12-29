@@ -75,6 +75,15 @@ namespace Emby.Subremover.Core
             }
         }
 
+        /// <param name="path">The file it was done to, for the list behind the number (<see cref="WorkItems"/>).</param>
+        /// <param name="detail">What was done, in a line.</param>
+        public static void Add(string name, long count, string path, string detail)
+        {
+            if (count <= 0) return;
+            Add(name, count);
+            WorkItems.Add(name, count, path, detail);
+        }
+
         public static Totals Load()
         {
             lock (Lock)

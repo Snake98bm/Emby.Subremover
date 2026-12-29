@@ -68,7 +68,7 @@ namespace Emby.Subremover.Core
                 {
                     Stream = stream,
                     OutputPath = file,
-                    TesseractLanguage = Languages.TesseractCode(stream.Language),
+                    TesseractLanguage = Languages.TesseractCode(stream.Language, stream.KindName + " " + stream.Tag("language")),
                     SearchRecord = record
                 });
             }
@@ -184,16 +184,27 @@ namespace Emby.Subremover.Core
             list.Add(record);
         });
 
+        /// <summary>Whether this file is noted as the OCR of that track.</summary>
+        public bool WasMadeFrom(string file, int streamIndex) =>
+            Load().Any(r => r.StreamIndex == streamIndex && string.Equals(r.FilePath, file, StringComparison.OrdinalIgnoreCase));
+
+        public bool IsCurrent(string file, int streamIndex, OcrModels chosen) =>
+            Load().Any(r => r.StreamIndex == streamIndex && string.Equals(r.FilePath, file, StringComparison.OrdinalIgnoreCase) && OcrVersion.IsCurrent(r, chosen));
+
         /// <summary>Videos that moved (same moves the main state follows): their records and files move along.</summary>
         public void ApplyMoves(IEnumerable<MovedVideos.Move> moves) => Update(list =>
         {
-            foreach (var m in moves)
+            // Each file once: the new name of one video can be the old name of another.
+            var to = moves.GroupBy(m => m.From, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().To, StringComparer.OrdinalIgnoreCase);
+            foreach (var r in list.Where(r => r.VideoPath != null && to.ContainsKey(r.VideoPath)))
             {
-                foreach (var r in list.Where(r => string.Equals(r.VideoPath, m.From, StringComparison.OrdinalIgnoreCase)))
-                {
-                    r.VideoPath = m.To;
-                    if (r.FilePath != null) r.FilePath = Path.Combine(Path.GetDirectoryName(m.To), Path.GetFileName(r.FilePath));
-                }
+                var old = Path.GetFileNameWithoutExtension(r.VideoPath);
+                r.VideoPath = to[r.VideoPath];
+                if (r.FilePath == null) continue;
+                var name = Path.GetFileName(r.FilePath);
+                // A renamed video takes its subtitle files along under the new name.
+                if (name.StartsWith(old + ".", StringComparison.OrdinalIgnoreCase)) name = Path.GetFileNameWithoutExtension(r.VideoPath) + name.Substring(old.Length);
+                r.FilePath = Path.Combine(Path.GetDirectoryName(r.VideoPath), name);
             }
         });
     }

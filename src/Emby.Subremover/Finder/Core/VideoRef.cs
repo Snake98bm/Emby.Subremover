@@ -9,6 +9,8 @@ namespace Emby.Subremover.Finder.Core
 
         /// <summary>The movie's title, or the episode's.</summary>
         public string Name { get; set; }
+        /// <summary>The title in the video's own language, when Emby has one.</summary>
+        public string OriginalTitle { get; set; }
         public int? Year { get; set; }
 
         public bool IsEpisode { get; set; }
@@ -25,6 +27,7 @@ namespace Emby.Subremover.Finder.Core
         public string TmdbId { get; set; }
         public string SeriesImdbId { get; set; }
         public string SeriesTmdbId { get; set; }
+        public string SeriesTvdbId { get; set; }
 
         public DateTime DateAddedUtc { get; set; }
         public DateTime? ReleasedUtc { get; set; }

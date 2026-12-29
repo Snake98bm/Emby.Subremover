@@ -118,7 +118,14 @@ namespace Emby.Subremover.Core
             {
                 var file = SrtAdCleaner.Read(path);
                 var result = SrtAdCleaner.Clean(file.Text, _rules);
-                Suggestions.Add(SubtitleAdSuggestions.TitleOf(path), result);
+                Suggestions.Add(SubtitleAdSuggestions.TitleOf(path), result, SubtitleAdSuggestions.IsShow(path));
+                if (result.Removed.Count > 0 && (result.TooMuch || file.Lossy))
+                {
+                    _log.Warn($"SubRemover: {path} was left as it is: " + (file.Lossy ? "its text is damaged, and writing it back would lose letters"
+                        : $"{result.Removed.Count} of its {result.Cues} cues match the ad list, too many to be ads"));
+                    Note(path, state);
+                    return;
+                }
                 if (result.Removed.Count == 0)
                 {
                     Note(path, state);
@@ -148,7 +155,8 @@ namespace Emby.Subremover.Core
                 if (UnixPermissions.IsWarning(replaced.Message)) _log.Warn($"SubRemover: {path}: {replaced.Message}");
                 RecordBackup(state, path, replaced, string.Format(BackupNote, result.Removed.Count, result.Removed.Count == 1 ? "" : "s"));
                 Note(path, state);
-                WorkDone.Add(WorkDone.AdLines, result.Removed.Count);
+                WorkDone.Add(WorkDone.AdLines, result.Removed.Count, path,
+                    SubtitleAdSuggestions.Shorten(string.Join(" | ", result.Removed.Select(r => SrtAdCleaner.ForLog(r.Text))), 300));
                 _log.Info($"SubRemover: removed {result.Removed.Count} ad line{(result.Removed.Count == 1 ? "" : "s")} from {path}" +
                           (replaced.BackupPath != null ? $" (backup: {replaced.BackupPath})" : " (no backup kept)") + ":" + lines);
             }

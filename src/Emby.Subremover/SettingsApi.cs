@@ -350,12 +350,13 @@ namespace Emby.Subremover
             LogName = ScheduledTasks.SubtitleAdsTask.LastLogName,
             LogUrl = ScheduledTasks.SubtitleAdsTask.LastLogName == null ? null
                 : GetSubremoverLog.Link(ScheduledTasks.SubtitleAdsTask.LastLogName, plugin.LogLinkKey.Current(DateTime.UtcNow), download: false),
-            Suggestions = ScheduledTasks.SubtitleAdsTask.LastSuggestions.Select(s => new AdSuggestionDto
+            Suggestions = ScheduledTasks.SubtitleAdsTask.SuggestionsFor(plugin.Options.AdRules()).Select(s => new AdSuggestionDto
             {
                 Entry = s.Entry,
                 Titles = s.Titles,
+                Times = s.Times,
                 Example = s.Example,
-                TitleNames = string.Join(", ", s.TitleNames.Take(8)) + (s.TitleNames.Count > 8 ? $" and {s.TitleNames.Count - 8} more" : "")
+                TitleNames = string.Join(", ", s.TitleNames.Take(8)) + (s.Titles > 8 ? $" and {s.Titles - 8} more" : "")
             }).ToList()
         };
     }
@@ -379,6 +380,9 @@ namespace Emby.Subremover
     {
         public string Entry { get; set; }
         public int Titles { get; set; }
+
+        /// <summary>In how many subtitle lines it was found.</summary>
+        public int Times { get; set; }
         public string Example { get; set; }
         public string TitleNames { get; set; }
     }
@@ -440,7 +444,7 @@ namespace Emby.Subremover
         {
             _configurations = appPaths.PluginConfigurationsPath;
             _json = json;
-            _logDirectory = appPaths.LogDirectoryPath;
+            _logDirectory = Emby.Subremover.RunLog.FolderIn(appPaths.PluginConfigurationsPath);
             _ffmpeg = ffmpeg;
         }
 

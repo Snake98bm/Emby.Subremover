@@ -30,6 +30,12 @@ namespace Emby.Subremover.Finder.Core
         /// <summary>How many videos, or null when they were never counted (or no libraries are chosen).</summary>
         public int? Count { get { lock (_lock) { Load(); return _videos?.Count; } } }
 
+        /// <summary>The videos, by path; null when they were never counted.</summary>
+        public List<string> Videos()
+        {
+            lock (_lock) { Load(); return _videos?.OrderBy(v => v, StringComparer.OrdinalIgnoreCase).ToList(); }
+        }
+
         public DateTime? CountedUtc { get { lock (_lock) { Load(); return _countedUtc; } } }
 
         /// <param name="videos">A whole new count; null when there is nothing to count.</param>

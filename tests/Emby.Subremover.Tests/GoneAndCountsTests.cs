@@ -19,6 +19,7 @@ public class GoneAndCountsTests : IDisposable
     {
         // Nothing of another test may be counted into this folder.
         WorkDone.Start(null, null);
+        WorkItems.Start(null, null, null);
         Directory.Delete(_folder, true);
     }
 
@@ -106,6 +107,48 @@ public class GoneAndCountsTests : IDisposable
 
         WorkDone.Start(_folder, logs);          // the next start doesn't count the logs again
         Assert.Equal(35, WorkDone.Load()[WorkDone.TracksRemoved]);
+    }
+
+    [Fact]
+    public void Each_number_has_the_files_behind_it_and_starts_with_what_is_still_known()
+    {
+        var since = new DateTime(2026, 12, 21, 0, 0, 0, DateTimeKind.Utc);
+        var state = new SubremoverState();
+        state.Backups.Add(new BackupEntry { OriginalPath = Movies + "A.en.srt", CreatedUtc = since.AddDays(1), Changes = new List<string>
+            { string.Format(SubtitleAdFiles.BackupNote, 3, "s"), string.Format(SubtitleTimingFiles.ShiftNote, "+1.20 s") } });
+        state.Backups.Add(new BackupEntry { OriginalPath = Movies + "B.mkv", CreatedUtc = since.AddDays(2), Changes = new List<string> { "Removed 2 subtitles: French, German · default now English" } });
+        state.Backups.Add(new BackupEntry { OriginalPath = Movies + "Old.mkv", CreatedUtc = since.AddDays(-2), Changes = new List<string> { "Removed 9 subtitles: French" } });
+        state.OcrFiles[Movies + "C.en.pgs.srt"] = new OcrRecord { MadeUtc = since.AddDays(1) };
+        var builtIn = new BuiltInVideoRecord { VideoPath = Movies + "D.mkv", CheckedUtc = since.AddDays(3), Tracks =
+            { new BuiltInTrackRecord { Status = BuiltInStatus.Fixed, File = Movies + "D.en.srt", Note = "wrote a corrected copy" }, new BuiltInTrackRecord { Status = "other" } } };
+
+        WorkDone.Start(_folder, _folder);
+        WorkItems.Start(_folder, since, () => WorkItems.Earlier(state, new[] { builtIn }));
+        Assert.Equal((3L, "removed 3 ad lines"), WorkItems.Load(WorkDone.AdLines).Select(i => (i.Count, i.Detail)).Single());
+        Assert.Equal((2L, "French, German"), WorkItems.Load(WorkDone.TracksRemoved).Select(i => (i.Count, i.Detail)).Single());
+        Assert.Equal(new[] { Movies + "D.en.srt", Movies + "A.en.srt" }, WorkItems.Load(WorkDone.TimingFixed).Select(i => i.Path));
+
+        WorkDone.Add(WorkDone.AdLines, 2, Movies + "E.en.srt", "Visit\tsite.com\r\nnow");
+        WorkDone.Add(WorkDone.AdLines, 0, Movies + "F.en.srt", "nothing");
+        File.AppendAllText(Path.Combine(_folder, WorkItems.FileName), "6390000");      // cut short as Emby was ended
+        WorkItems.Start(_folder, since, () => throw new InvalidOperationException("only the first time"));
+        var ads = WorkItems.Load(WorkDone.AdLines);
+        Assert.Equal(new[] { Movies + "E.en.srt", Movies + "A.en.srt" }, ads.Select(i => i.Path));
+        Assert.Equal("Visit site.com  now", ads[0].Detail);
+        Assert.Equal(2, WorkDone.Load()[WorkDone.AdLines]);
+    }
+
+    [Fact]
+    public void A_count_list_says_what_it_misses_and_searches_all_rows()
+    {
+        var entries = Enumerable.Range(1, 1200).Select(i => new CountLists.Entry { Path = $"/movies/Movie {i}/Movie {i}.en.srt", Detail = i % 2 == 0 ? "visit site.com" : "rate it", Count = 2 }).ToList();
+        var all = CountLists.List(entries, "", "Removed", "When", 2405, "ad line", "ad lines");
+        Assert.Equal(CountLists.Most, all.Items.Count);
+        Assert.Equal("2,400 ad lines in 1,200 files. 5 more were only counted: earlier versions didn't note which files they were in. " +
+                     "The first 1,000 are shown; use the search for the others.", all.Note);
+        var one = CountLists.List(entries, " movie 1200.EN ", "Removed", "When", 2400, "ad line", "ad lines");
+        Assert.Equal(("Movie 1200.en.srt", "1 of 1,200 rows have \"movie 1200.EN\"."), (Assert.Single(one.Items).File, one.Note));
+        Assert.Equal("Nothing yet.", CountLists.List(new List<CountLists.Entry>(), null, "Removed", "When", 0, "ad line", "ad lines").Note);
     }
 
     [Fact]

@@ -127,6 +127,10 @@ namespace Emby.Subremover.Core
             return reading;
         }
 
+        private static readonly System.Text.RegularExpressions.Regex SignsOrSongs = new System.Text.RegularExpressions.Regex(
+            @"\b(signs?|songs?|lyrics?|karaoke|romaji|op\s*/\s*ed|forced)\b",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
         private static void ApplyLanguage(TrackReading reading, GuessRules rules)
         {
             var stream = reading.Stream;
@@ -146,6 +150,8 @@ namespace Emby.Subremover.Core
             {
                 // Can't say what it is, but clearly not what the tag says.
                 if (!LanguageGuesser.RulesOutTag(reading.Guess, reading.Tag)) return;
+                // Song lyrics and signs (romaji, names) hardly have common words in any language: their tag stays.
+                if (stream.IsForced || SignsOrSongs.IsMatch(stream.Title ?? string.Empty)) return;
                 language = "und";
             }
             else if (!LanguageGuesser.ContradictsTag(reading.Guess, reading.Tag)) return;

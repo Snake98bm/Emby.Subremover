@@ -42,6 +42,7 @@ namespace Emby.Subremover.Finder.Core
         public static string WhyNot(byte[] bytes)
         {
             if (bytes == null || bytes.Length == 0) return "it is empty";
+            if (bytes.Length > 5 * 1024 * 1024) return "it is far too big for a subtitle";
 
             foreach (var (start, what) in Signatures)
                 if (bytes.Length >= start.Length && start.Select((b, i) => bytes[i] == b).All(x => x))

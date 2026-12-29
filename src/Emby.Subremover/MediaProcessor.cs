@@ -571,7 +571,7 @@ namespace Emby.Subremover
                 {
                     _log.Info("SubRemover: OCR {0} -> {1}", job.Stream.Describe(), job.OutputPath);
                     lock (Totals) Totals.AddOcr(job.OutputPath);
-                    WorkDone.Add(WorkDone.OcrFiles);
+                    WorkDone.Add(WorkDone.OcrFiles, 1, job.OutputPath, "made from " + job.Stream.Describe());
                     made.Add(new MadeFile { Path = job.OutputPath, Ocr = true });
                     if (job.SearchRecord != null)
                     {
@@ -614,7 +614,7 @@ namespace Emby.Subremover
                 if (!await RemuxAndSwap(path, before, plan, options, state, notes, ct, checkedStamp, store).ConfigureAwait(false)) return Outcome.Failed;
                 lock (Totals) Totals.AddRemux(plan);
                 WorkDone.Add(WorkDone.VideosRewritten);
-                WorkDone.Add(WorkDone.TracksRemoved, plan.Remove.Count);
+                WorkDone.Add(WorkDone.TracksRemoved, plan.Remove.Count, path, string.Join(", ", plan.Remove.Select(s => s.Describe())));
             }
 
             lock (state)
@@ -871,7 +871,8 @@ namespace Emby.Subremover
                         Name = pic.Tag("filename") ?? ("cover" + attach.Count + (pic.codec_name == "png" ? ".png" : ".jpg"))
                     });
                 }
-                var result = await _runner.RunFfmpeg(FfmpegArgs.Remux(path, temp, muxer, removedIndexes, plan.DefaultChanges(), plan.LanguageChanges(), before.NotDefault(), attach), ct, null, temp, RewriteStall).ConfigureAwait(false);
+                var fastStart = (muxer == "mp4" || muxer == "mov") && FfmpegArgs.IndexAtFront(path);
+                var result = await _runner.RunFfmpeg(FfmpegArgs.Remux(path, temp, muxer, removedIndexes, plan.DefaultChanges(), plan.LanguageChanges(), before.NotDefault(), attach, fastStart), ct, null, temp, RewriteStall).ConfigureAwait(false);
                 var failure = !result.Success ? $"exit {result.ExitCode}: {result.StdErr}" : OutputChecks.TruncationMessage(result.StdErr);
                 if (failure != null)
                 {
@@ -963,7 +964,9 @@ namespace Emby.Subremover
             var result = BackupManager.ReplaceVideo(path, temp, options.BackupMode, options.BackupFolder, kept?.BackupPath);
             lock (state)
             {
-                BackupLedger.Record(state, path, result, kept, replaced, result.Success ? MovedVideos.StampOrNull(path) : null, notes, stamp);
+                var written = result.Success ? MovedVideos.StampOrNull(path) : null;
+                BackupLedger.Record(state, path, result, kept, replaced, written, notes, stamp);
+                RewriteList.Add(path, stamp, written);
                 state.InProgressBackup = null;
                 store?.Save(state);
             }

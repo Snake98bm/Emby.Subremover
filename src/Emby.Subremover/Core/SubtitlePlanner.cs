@@ -181,8 +181,26 @@ namespace Emby.Subremover.Core
         public static bool IsPictureCodec(string codec) => codec != null && PictureCodecMarkers.ContainsKey(codec);
 
         /// <summary>The OCR file of a picture track, as a run would name it ("Movie.pgs.eng.srt").</summary>
-        internal static string OcrFilePath(string videoPath, ProbeStream s) =>
-            SidecarPath(videoPath, s, new HashSet<string>(StringComparer.OrdinalIgnoreCase), "." + PictureCodecMarkers[s.codec_name], ".srt");
+        internal static string OcrFilePath(string videoPath, ProbeStream s, ProbeResult probe = null)
+        {
+            var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            // The names of the picture tracks before it are taken, as in a run: the second one of a language gets ".track4".
+            foreach (var other in probe?.streams ?? new List<ProbeStream>())
+            {
+                if (other.index == s.index) break;
+                if (other.IsSubtitle && IsPictureCodec(other.codec_name) && !other.IsCommentary)
+                    SidecarPath(videoPath, other, used, "." + PictureCodecMarkers[other.codec_name], ".srt");
+            }
+            return SidecarPath(videoPath, s, used, "." + PictureCodecMarkers[s.codec_name], ".srt");
+        }
+
+        /// <summary>
+        /// Another picture track of the video would get the same OCR file name on its own: a run that left one of them out
+        /// may have given that name to either, so an existing file doesn't say which track it was read from.
+        /// </summary>
+        internal static bool OcrNameIsShared(string videoPath, ProbeStream s, ProbeResult probe) =>
+            (probe?.streams ?? new List<ProbeStream>()).Any(o => o.index != s.index && o.IsSubtitle && IsPictureCodec(o.codec_name)
+                && string.Equals(OcrFilePath(videoPath, o), OcrFilePath(videoPath, s), StringComparison.OrdinalIgnoreCase));
 
         /// <param name="existingFiles">Subtitle files already next to the video that SubRemover didn't make (language -> file name).</param>
         /// <param name="ocrFileIsCurrent">With "Redo if made by an older OCR": whether an existing OCR file was made by today's OCR.</param>
@@ -250,7 +268,7 @@ namespace Emby.Subremover.Core
                     var redoOlder = !string.IsNullOrEmpty(settings.OcrRedoOlder) && ocrFileIsCurrent != null && !ocrFileIsCurrent(output);
                     if (settings.OcrReplaceExisting || redoOlder || !File.Exists(output))
                     {
-                        plan.Ocr.Add(new OcrJob { Stream = s, OutputPath = output, TesseractLanguage = Languages.TesseractCode(s.Language) });
+                        plan.Ocr.Add(new OcrJob { Stream = s, OutputPath = output, TesseractLanguage = Languages.TesseractCode(s.Language, s.KindName + " " + s.Tag("language")) });
                     }
                 }
 

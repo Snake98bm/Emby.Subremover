@@ -157,7 +157,7 @@ public sealed class SubtitleAdsTests
     public void Suggestions_need_two_films_or_shows_and_skip_one_shows_own_plug()
     {
         var suggestions = new SubtitleAdSuggestions();
-        void Add(string title, params string[] cues) => suggestions.Add(title, SrtAdCleaner.Clean(Srt(cues), Default));
+        void Add(string title, params string[] cues) => suggestions.Add(title, SrtAdCleaner.Clean(Srt(cues), Default), title == "My Show");
 
         Add("My Movie (2020)", "Visit somesite.blogspot.com for more", "Hello.", "Bye.", "a", "b", "c", "d");
         Add("Other Movie (2021)", "Hello.", "x", "y", "z", "w", "Bye.", "Get more at somesite.blogspot.com");
@@ -168,6 +168,135 @@ public sealed class SubtitleAdsTests
         var only = Assert.Single(found);
         Assert.Equal("somesite.blogspot.com", only.Entry);
         Assert.Equal(2, only.Titles);
+        Assert.Equal(2, only.Times);
+    }
+
+    // Two minutes in, so the only edges are the first and last three cues.
+    private static List<string> SuggestedIn(int at, params string[] text)
+    {
+        var cues = Enumerable.Range(0, 40).Select(i => $"Line number {(char)('a' + i % 26)}{i}.").ToList();
+        for (var i = 0; i < text.Length; i++) cues[at + i] = text[i];
+        var srt = string.Concat(cues.Select((c, i) => $"{i + 1}\r\n00:{2 + i:00}:00,000 --> 00:{2 + i:00}:02,000\r\n{c.Replace("\n", "\r\n")}\r\n\r\n"));
+        var suggestions = new SubtitleAdSuggestions();
+        suggestions.Add("Some Movie (2020)", SrtAdCleaner.Clean(srt, Default));
+        return suggestions.Waiting(Default).Select(s => s.Entry).ToList();
+    }
+
+    // Lines from real films that were in one film only.
+    [Theory]
+    [InlineData("WWW.BALACEANCA.NET", "balaceanca.net")]
+    [InlineData("Downloadata de pe www.RegieLive.ro", "regielive.ro")]
+    [InlineData("<font color=\"#00ffff\"><b>jmg subs</b></font>", "jmg subs")]
+    [InlineData("ned dvd @ 23.976 fps", "ned dvd @ 23.976 fps")]
+    [InlineData("23.976", "23.976")]
+    [InlineData("Adaptation / Adaptarea: Someone", "Adaptation / Adaptarea: Someone")]
+    [InlineData("Subs Sync Checked ..by Someone", "Subs Sync Checked ..by Someone")]
+    [InlineData("First line\n© P@rM!NdeR", "© P@rM!NdeR")]
+    public void One_film_is_enough_at_the_start_or_end(string line, string entry)
+    {
+        Assert.Equal(entry, Assert.Single(SuggestedIn(0, line)));
+        Assert.Equal(entry, Assert.Single(SuggestedIn(39, line)));
+        Assert.Empty(SuggestedIn(20, line));
+        Assert.Contains(SrtAdCleaner.Clean(Srt(line, "Hello.", "Bye."), new SubtitleAdRules(entry, false, false)).Removed, r => r.Number == 1);
+    }
+
+    [Theory]
+    [InlineData("[tense music]")]
+    [InlineData("(\"Time in a Bottle\" by Someone playing)")]
+    [InlineData("♪ Watch the subs go by ♪")]
+    [InlineData("Come on, cousin. You're almost there.")]
+    [InlineData("A long time ago in a galaxy far, far away....")]
+    [InlineData("Yes.To relieve stress.")]
+    [InlineData("What? No. She's not my wife.Me with that?")]
+    [InlineData("CAPTIONING MADE POSSIBLE BY WARNER BROS.")]
+    [InlineData("CAPTIONED BY THE NATIONAL CAPTIONING INSTITUTE --www.ncicap.org--")]
+    public void Real_early_and_late_lines_are_not_suggested(string line)
+    {
+        Assert.Empty(SuggestedIn(0, line));
+        Assert.Empty(SuggestedIn(39, line));
+    }
+
+    [Theory]
+    [InlineData("I read about this on gunsandammo.com.")]
+    [InlineData("For full details contact lunarleisureliving.com.")]
+    public void An_address_in_the_middle_is_dialogue(string line) => Assert.Empty(SuggestedIn(20, line));
+
+    [Fact]
+    public void An_address_next_to_a_release_word_is_suggested_anywhere() =>
+        Assert.Equal("movieddl.me", Assert.Single(SuggestedIn(5, "Subtitle | www.movieddl.me")));
+
+    [Fact]
+    public void The_first_20_seconds_count_as_the_start_and_repeats_are_counted()
+    {
+        var cues = Enumerable.Range(0, 30).Select(i => i is 9 or 15 or 20 ? "Someone subs" : $"Line {i}.").ToArray();
+        var suggestions = new SubtitleAdSuggestions();
+        suggestions.Add("Some Movie (2020)", SrtAdCleaner.Clean(Srt(cues), Default));
+        Assert.Equal(3, Assert.Single(suggestions.Waiting(Default)).Times);
+    }
+
+    [Fact]
+    public void A_rippers_tag_typed_letter_by_letter_goes_and_lyrics_with_the_same_sign_stay()
+    {
+        const string tag = "© P@rM!NdeR M@nk ™";
+        var typing = Enumerable.Range(1, tag.Length).Select(n => "<font color=orange>" + tag.Substring(0, n)).ToArray();
+        var film = Enumerable.Range(0, 200).Select(i => $"Line {i}.").ToArray();
+        string Film(params string[][] parts) => Srt(parts.SelectMany(p => p).ToArray());
+        var dirty = Film(typing, film, typing, new[] { "<font color=\"#ff0080\">© P</font>@rM!NdeR M@nk ™" }, film, typing);
+        var result = SrtAdCleaner.Clean(dirty, Default);
+        Assert.False(result.TooMuch);
+        Assert.Equal(typing.Length * 3 + 1, result.Removed.Count);
+        Assert.Equal(film.Length * 2, result.Kept.Count);
+        Assert.Empty(SrtAdCleaner.Clean(dirty, new SubtitleAdRules("", false, false)).Removed);
+
+        var lyrics = Enumerable.Range(0, 20).Select(i => $"© Sing a song number {i} for me").Append("© Sing").ToArray();
+        Assert.Empty(SrtAdCleaner.Clean(Film(film, lyrics, film), Default).Removed);
+        var chorus = Enumerable.Repeat("© Let it go", 12).ToArray();
+        Assert.Empty(SrtAdCleaner.Clean(Film(film, chorus, film), Default).Removed);
+    }
+
+    [Theory]
+    [InlineData("Exclusive UHD REGRADED BluRay Encoded By SOMEONE", true)]
+    [InlineData("ReEncoded By Dr.XJ", true)]
+    [InlineData("The message was encoded by the Germans.", false)]
+    public void An_encoders_tag_goes_at_the_start_or_end_only(string line, bool ad)
+    {
+        Assert.Equal(ad ? "credit" : null, Default.Match(line, true, true));
+        Assert.Null(Default.Match("We know " + line, false, false));
+    }
+
+    [Fact]
+    public void Suggestions_count_every_line_and_every_title()
+    {
+        var suggestions = new SubtitleAdSuggestions();
+        for (var i = 1; i <= 60; i++)
+            suggestions.Add("Movie " + i, SrtAdCleaner.Clean(Srt("Visit somesite.blogspot.com", "Hello.", "More at somesite.blogspot.com"), Default));
+        var only = Assert.Single(suggestions.Waiting(Default));
+        Assert.Equal((120, 60, 50), (only.Times, only.Titles, only.TitleNames.Count));
+    }
+
+    [Fact]
+    public void Suggestions_are_still_there_after_a_restart_without_what_was_added_to_the_list()
+    {
+        var folder = Directory.CreateTempSubdirectory("srads").FullName;
+        try
+        {
+            SavedAdSuggestions Open() => new(folder, new TestJsonSerializer());
+            Assert.Empty(Open().Waiting(Default));
+            Open().Replace(new List<SubtitleAdSuggestion> { new() { Entry = "old.com", Titles = 2 } });
+            Open().Replace(new List<SubtitleAdSuggestion>
+            {
+                new() { Entry = "one.blogspot.com", Titles = 3, Times = 7, Example = "Visit one", TitleNames = { "A", "B", "C" } },
+                new() { Entry = "two.blogspot.com", Titles = 2, Times = 2 }
+            });
+            var found = Open().Waiting(Default);
+            Assert.Equal(new[] { "one.blogspot.com", "two.blogspot.com" }, found.Select(s => s.Entry));
+            Assert.Equal((7, 3, "Visit one", 3), (found[0].Times, found[0].Titles, found[0].Example, found[0].TitleNames.Count));
+            Assert.Equal("two.blogspot.com", Assert.Single(Open().Waiting(new SubtitleAdRules("one.blogspot.com", false, false))).Entry);
+
+            File.WriteAllText(Path.Combine(folder, SavedAdSuggestions.FileName), "not json");
+            Assert.Empty(Open().Waiting(Default));
+        }
+        finally { Directory.Delete(folder, true); }
     }
 
     [Theory]

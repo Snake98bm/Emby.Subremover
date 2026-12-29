@@ -5,6 +5,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using MediaBrowser.Model.Logging;
@@ -50,6 +51,15 @@ namespace Emby.Subremover.Core
 
         /// <summary>"eng", or "" when the file name has no language.</summary>
         public string Language { get; set; } = string.Empty;
+
+        /// <summary>
+        /// What makes it a copy of another file: its language with region or writing ("por-br", "chi-hant"), or the part of
+        /// its name that isn't a known language ("?xyz"). Null when nothing in the name says a language: never a copy.
+        /// </summary>
+        public string CopyKey { get; set; }
+
+        /// <summary>The different words in its text, to tell whether two files hold the same lines; null: not looked at.</summary>
+        internal HashSet<string> Words { get; set; }
 
         /// <summary>Why it isn't a regular subtitle ("SDH", "commentary", "forced"...), or null for a regular one.</summary>
         public string Special { get; set; }
@@ -568,7 +578,8 @@ namespace Emby.Subremover.Core
 
             // Regular files only: SDH, forced, commentary and audio description aren't copies of each other.
             foreach (var group in subs.Where(s => s.Special == null && s.Result != null && s.Cues >= SubtitleSync.MinCues)
-                         .GroupBy(s => s.Language, StringComparer.OrdinalIgnoreCase))
+                         .Select(s => new { Sub = s, Key = s.CopyKey ?? (s.Words == null && s.Language.Length > 0 ? s.Language : null) })
+                         .Where(s => s.Key != null).GroupBy(s => s.Key, s => s.Sub, StringComparer.OrdinalIgnoreCase))
             {
                 var ranked = group.OrderByDescending(Rank).ThenBy(Spread).ThenByDescending(s => s.Result.Confidence).ToList();
                 if (ranked.Count < 2) continue;   // the only file of its language always stays
@@ -590,7 +601,8 @@ namespace Emby.Subremover.Core
                         delete = deleteOtherVersions && best.Result.Confidence > 0
                                  && (verdict == TimingVerdict.Drifts || (verdict == TimingVerdict.Unsure && other.Result.Confidence > 0))
                                  && Rank(other) <= bestRank;
-                    if (!delete) continue;
+                    // Not the same lines: another language or another film's under a wrong name. Moved or left alone instead.
+                    if (!delete || !SameText(best, other)) continue;
                     other.Action = TimingAction.Delete;
                     other.KeptInstead = best.Name;
                     other.KeptInSync = best.Result.Verdict == TimingVerdict.InSync;
@@ -616,7 +628,8 @@ namespace Emby.Subremover.Core
 
         private static readonly HashSet<string> VideoExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            ".mkv", ".mp4", ".m4v", ".avi", ".ts", ".m2ts", ".mov", ".wmv", ".mpg", ".mpeg", ".webm", ".flv", ".iso", ".vob", ".divx", ".ogm"
+            ".mkv", ".mp4", ".m4v", ".avi", ".ts", ".m2ts", ".mov", ".wmv", ".mpg", ".mpeg", ".webm", ".flv", ".iso", ".vob", ".divx", ".ogm",
+            ".mts", ".rmvb", ".rm", ".wtv", ".3gp", ".3g2", ".asf", ".mk3d", ".ogv", ".m2v", ".dvr-ms", ".mxf", ".f4v", ".strm"
         };
 
         /// <summary>Whether the file name has a video extension (any case).</summary>
@@ -658,7 +671,56 @@ namespace Emby.Subremover.Core
                 else if (sub.Language.Length == 0 && !SpecialWords.ContainsKey(token)) sub.Language = LanguageOf(token);
             }
             if (sub.Special == null && SdhDetector.Looks(text, out _)) sub.Special = "SDH";
+            sub.CopyKey = CopyKeyOf(sub.Language, tokens);
+            sub.Words = WordsOf(text);
             return sub;
+        }
+
+        // Words after the language in a file name that make it another version of the language, not a copy.
+        private static readonly Dictionary<string, string> Variants = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["br"] = "br", ["brazilian"] = "br", ["pt"] = "", ["hant"] = "hant", ["cht"] = "hant", ["tc"] = "hant", ["tw"] = "hant", ["traditional"] = "hant",
+            ["hk"] = "hant", ["hans"] = "hans", ["chs"] = "hans", ["sc"] = "hans", ["cn"] = "hans", ["simplified"] = "hans",
+            ["419"] = "419", ["mx"] = "419", ["la"] = "419", ["latam"] = "419", ["latin"] = "latin", ["latn"] = "latin", ["cyrl"] = "cyrl", ["cyrillic"] = "cyrl"
+        };
+
+        private static readonly HashSet<string> UnreadChinese = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "chs", "cht", "sc", "tc", "cn" };
+
+        private static string CopyKeyOf(string language, IEnumerable<string> tokens)
+        {
+            var words = tokens.Where(t => !SpecialWords.ContainsKey(t) && !t.All(char.IsDigit) || t == "419").ToList();
+            if (language.Length == 0)
+            {
+                var chinese = words.FirstOrDefault(UnreadChinese.Contains);
+                if (chinese != null) return "chi-" + Variants[chinese];
+                // "Movie.srt": could be in any language.
+                return words.Count == 0 ? null : "?" + string.Join(".", words).ToLowerInvariant();
+            }
+            if (language == "eng") return language;
+            var variant = words.Select(w => Variants.TryGetValue(w, out var v) ? v : "").FirstOrDefault(v => v.Length > 0);
+            return variant == null ? language : language + "-" + variant;
+        }
+
+        private static readonly Regex WordOrSign = new Regex(@"[\u3040-\u30FF\u4E00-\u9FFF]|[\p{L}\p{M}]+", RegexOptions.CultureInvariant);
+
+        private static HashSet<string> WordsOf(string text)
+        {
+            var words = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var cue in SrtText.Cues(text))
+                foreach (Match m in WordOrSign.Matches(cue))
+                    if (words.Count < 20000) words.Add(m.Value);
+            return words;
+        }
+
+        /// <summary>
+        /// Whether two files hold (largely) the same lines, by the words of the smaller one found in the other. Two takes on
+        /// the same film share most of them; files in two languages, or of two films, hardly any but names.
+        /// </summary>
+        internal static bool SameText(MeasuredSubtitle a, MeasuredSubtitle b)
+        {
+            if (a.Words == null || b.Words == null) return true;
+            var (few, many) = a.Words.Count <= b.Words.Count ? (a.Words, b.Words) : (b.Words, a.Words);
+            return few.Count > 0 && few.Count(many.Contains) >= few.Count * 0.35;
         }
 
         /// <summary>"SDH", "forced", "commentary"... from a track title's words ("English (SDH)"), as for file names; null for none.</summary>
@@ -879,7 +941,7 @@ namespace Emby.Subremover.Core
                 rec.Status = BuiltInStatus.Fixed;
                 rec.Note = $"wrote a corrected copy, {Path.GetFileName(target)} (every cue {SrtTimes.Describe(m.Result.OffsetMs)}); the video is unchanged";
                 Interlocked.Increment(ref BuiltInFixed);
-                WorkDone.Add(WorkDone.TimingFixed);
+                WorkDone.Add(WorkDone.TimingFixed, 1, target, $"corrected copy of a built-in subtitle, every cue {SrtTimes.Describe(m.Result.OffsetMs)}");
                 Note(target, state);
                 try { NewFileWritten?.Invoke(videoPath); } catch (Exception) { }
             }
@@ -907,6 +969,7 @@ namespace Emby.Subremover.Core
 
         private string Shift(MeasuredSubtitle sub, SrtAdCleaner.SrtFile file, SubremoverState state)
         {
+            if (file.Lossy) return " - not moved: its text is damaged, and writing it back would lose letters";
             try
             {
                 var temp = sub.Path + Leftovers.TempSuffix;
@@ -919,7 +982,7 @@ namespace Emby.Subremover.Core
                 }
                 SubtitleAdFiles.RecordBackup(state, sub.Path, replaced, string.Format(ShiftNote, SrtTimes.Describe(sub.Result.OffsetMs)));
                 Interlocked.Increment(ref Shifted);
-                WorkDone.Add(WorkDone.TimingFixed);
+                WorkDone.Add(WorkDone.TimingFixed, 1, sub.Path, $"moved every cue {SrtTimes.Describe(sub.Result.OffsetMs)}");
                 Note(sub.Path, state);
                 return (replaced.BackupPath != null ? $" (backup: {replaced.BackupPath})" : " (no backup kept)") +
                        (UnixPermissions.IsWarning(replaced.Message) ? " - " + replaced.Message : "");
