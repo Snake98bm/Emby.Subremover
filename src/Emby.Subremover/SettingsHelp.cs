@@ -434,13 +434,13 @@ namespace Emby.Subremover
                 "Every video that failed in a recent run: how many runs in a row, the reason the last time, and each attempt with " +
                 "a link to that run's log. 'Retry now' forgets the failures and starts a run for just the ticked videos (no limit " +
                 "per run); 'Clear try count' only forgets them, so the next scheduled run tries them again. Neither works while " +
-                "a SubRemover task is running. 'What's been going on' is subremover-failures.log in Emby's log folder: every " +
+                "a SubRemover task is running. 'What's been going on' is subremover-failures.log in the folder SubTools-logs in Emby's plugin configurations folder: every " +
                 "failure, skip and retry, newest first. It's one file that is added to, not one per run, so it can't fill the " +
                 "disk: once it passes about 1 MB, its oldest lines are removed, leaving the newest half (about 500 KB, several " +
                 "thousand lines)."),
             (SettingsTabId.Logs, "Logs",
                 "Shows the last run. Pick an older run to see its log. The links under it open the whole log in a new window or " +
-                "download it. Each run writes its own subremover-….txt in Emby's log folder; logs older than 'Keep run logs for (days)' (30) are deleted when a run starts, but the newest 30 " +
+                "download it. Each run writes its own subremover-….txt in the folder SubTools-logs in Emby's plugin configurations folder; logs older than 'Keep run logs for (days)' (30) are deleted when a run starts, but the newest 30 " +
                 "are always kept. The Errors tab's subremover-failures.log is a single file kept to about " +
                 "1 MB (its oldest lines are removed when it grows past that)."),
             (SettingsTabId.Logs, "Which logs",
@@ -449,7 +449,7 @@ namespace Emby.Subremover
                 "subfinder-successes.log and subfinder-failures.log, which run across all runs, are on that tab's Found and " +
                 "Not found tabs."),
             (SettingsTabId.Logs, "Keep run logs for (days)",
-                "Each run writes its own log in Emby's log folder (shown above), for both tools. When a run starts, logs older " +
+                "Each run writes its own log in the folder SubTools-logs in Emby's plugin configurations folder (shown above), for both tools. When a run starts, logs older " +
                 "than this are deleted. The newest 30 are always kept, however old, and never more than 2000, however young."),
             (SettingsTabId.Updates, "Check for updates now",
                 "Asks GitHub for SubTools' newest release. If it's newer and 'Install updates automatically' is on, it's " +

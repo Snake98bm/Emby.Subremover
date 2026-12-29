@@ -154,6 +154,21 @@ namespace Emby.Subremover.Core
             { "rum", "ron" }, { "slo", "slk" }, { "wel", "cym" }, { "yue", "chi_tra" },
         };
 
+        private static readonly System.Text.RegularExpressions.Regex Traditional = new System.Text.RegularExpressions.Regex(
+            @"traditional|繁|\b(?:cht|tc|hant|zh-?tw|zh-?hk|taiwan(?:ese)?|hong\s*kong|cantonese)\b",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+        /// <summary>
+        /// The same for one track: Chinese has a single language code, so its title ("Traditional", "繁體", "CHT") or its
+        /// full tag ("zh-Hant") says which writing to read it with; Simplified when neither does.
+        /// </summary>
+        /// <param name="track">The track's title and language tag as the file has them.</param>
+        public static string TesseractCode(string code, string track)
+        {
+            var tesseract = TesseractCode(code);
+            return tesseract == "chi_sim" && Traditional.IsMatch(track ?? "") ? "chi_tra" : tesseract;
+        }
+
         /// <summary>Tesseract language data name for a subtitle language; untagged tracks are read as English; null when unsupported.</summary>
         public static string TesseractCode(string code)
         {

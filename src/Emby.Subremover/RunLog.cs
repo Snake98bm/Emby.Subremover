@@ -9,11 +9,53 @@ using MediaBrowser.Model.Logging;
 namespace Emby.Subremover
 {
     /// <summary>
-    /// Writes one run's full detail to its own file in Emby's log folder. Errors also go to the main Emby log,
-    /// everything else stays in the run file.
+    /// Writes one run's full detail to its own file in the plugin's own log folder (<see cref="FolderName"/>). Errors also
+    /// go to the main Emby log, everything else stays in the run file.
     /// </summary>
     public sealed class RunLog : ILogger, IDisposable
     {
+        /// <summary>
+        /// The run logs' folder, inside Emby's plugin configurations folder. Up to 1.6 they were written to Emby's own log
+        /// folder, whose clean-up ("Delete log files older than", 3 days by default) deleted them long before the plugin's
+        /// own "Keep run logs for (days)" was reached.
+        /// </summary>
+        public const string FolderName = "SubTools-logs";
+
+        public static string FolderIn(string pluginConfigurationsPath) => Path.Combine(pluginConfigurationsPath, FolderName);
+
+        /// <summary>
+        /// Moves the run logs and the failure and success logs left in Emby's log folder by earlier versions into
+        /// <paramref name="toDirectory"/>. A file that is in use or already there stays where it is.
+        /// </summary>
+        /// <returns>How many were moved.</returns>
+        public static int MoveOldLogs(string fromDirectory, string toDirectory)
+        {
+            if (string.IsNullOrEmpty(fromDirectory) || !Directory.Exists(fromDirectory)) return 0;
+            if (string.Equals(Path.GetFullPath(fromDirectory).TrimEnd('\\', '/'), Path.GetFullPath(toDirectory).TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase)) return 0;
+            var moved = 0;
+            FileInfo[] files;
+            try
+            {
+                var from = new DirectoryInfo(fromDirectory);
+                files = new[] { "subremover-*.txt", "subfinder-*.txt", "subremover-failures.log*", "subfinder-failures.log*", "subfinder-successes.log*" }
+                    .SelectMany(p => from.GetFiles(p)).ToArray();
+            }
+            catch (Exception) { return 0; }
+            foreach (var file in files)
+            {
+                try
+                {
+                    Directory.CreateDirectory(toDirectory);
+                    var target = Path.Combine(toDirectory, file.Name);
+                    if (File.Exists(target)) continue;
+                    file.MoveTo(target);
+                    moved++;
+                }
+                catch (Exception) { }
+            }
+            return moved;
+        }
+
         /// <summary>The newest this many run logs are always kept, however old.</summary>
         public const int KeepFiles = 30;
 

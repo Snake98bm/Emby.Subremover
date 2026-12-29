@@ -98,9 +98,13 @@ namespace Emby.Subremover
                          ?? throw new InvalidOperationException($"Subtitle track #{offer.StreamIndex} is no longer in {offer.VideoPath}");
 
             // An OCR file a SubRemover run already made for this track is used as it is, if today's OCR made it.
-            var made = SubtitlePlanner.OcrFilePath(offer.VideoPath, stream);
+            var made = SubtitlePlanner.OcrFilePath(offer.VideoPath, stream, probe);
+            // Two tracks of one language: only a file noted as read from this very track is used or replaced.
+            var shared = SubtitlePlanner.OcrNameIsShared(offer.VideoPath, stream, probe);
+            if (shared && File.Exists(made) && !_searchOcr.WasMadeFrom(made, stream.index))
+                made = Path.Combine(Path.GetDirectoryName(made) ?? "", Path.GetFileNameWithoutExtension(SubtitlePlanner.OcrFilePath(offer.VideoPath, stream)) + ".track" + stream.index + ".srt");
             var model = Plugin.Instance?.Options?.OcrModel ?? OcrModels.Both;
-            if (File.Exists(made) && LoadState().OcrFileIsCurrent(made, model))
+            if (File.Exists(made) && (!shared || _searchOcr.WasMadeFrom(made, stream.index)) && (LoadState().OcrFileIsCurrent(made, model) || _searchOcr.IsCurrent(made, stream.index, model)))
             {
                 _log.Info($"SubRemover: subtitle search - using the existing OCR file {made}");
                 var existing = File.ReadAllText(made);

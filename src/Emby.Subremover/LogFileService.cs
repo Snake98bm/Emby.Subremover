@@ -32,7 +32,7 @@ namespace Emby.Subremover
         public LogFileService(IHttpResultFactory results, IApplicationPaths appPaths)
         {
             _results = results;
-            _logDirectory = appPaths.LogDirectoryPath;
+            _logDirectory = Emby.Subremover.RunLog.FolderIn(appPaths.PluginConfigurationsPath);
         }
 
         public IRequest Request { get; set; }

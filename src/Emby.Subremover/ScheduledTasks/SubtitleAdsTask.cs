@@ -29,7 +29,7 @@ namespace Emby.Subremover.ScheduledTasks
         {
             _libraryManager = libraryManager;
             _embyLog = logManager.GetLogger("SubRemover");
-            _logDirectory = appPaths.LogDirectoryPath;
+            _logDirectory = Emby.Subremover.RunLog.FolderIn(appPaths.PluginConfigurationsPath);
             _store = new StateStore(appPaths.PluginConfigurationsPath, json);
             LastResults.UseFolder(appPaths.PluginConfigurationsPath);
             _suggestions = _suggestions ?? new SavedAdSuggestions(appPaths.PluginConfigurationsPath, json);

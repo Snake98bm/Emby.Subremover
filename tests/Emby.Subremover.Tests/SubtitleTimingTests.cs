@@ -127,7 +127,7 @@ public class SubtitleTimingTests
     [Fact]
     public void Too_few_cues_are_not_measured()
     {
-        var cues = RandomCues(10, 9);
+        var cues = RandomCues(5, 9);
         Assert.Equal(TimingVerdict.Unsure, SubtitleSync.Measure(SpeechFor(cues), cues).Verdict);
     }
 

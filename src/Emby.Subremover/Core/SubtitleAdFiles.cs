@@ -119,6 +119,13 @@ namespace Emby.Subremover.Core
                 var file = SrtAdCleaner.Read(path);
                 var result = SrtAdCleaner.Clean(file.Text, _rules);
                 Suggestions.Add(SubtitleAdSuggestions.TitleOf(path), result);
+                if (result.Removed.Count > 0 && (result.TooMuch || file.Lossy))
+                {
+                    _log.Warn($"SubRemover: {path} was left as it is: " + (file.Lossy ? "its text is damaged, and writing it back would lose letters"
+                        : $"{result.Removed.Count} of its {result.Cues} cues match the ad list, too many to be ads"));
+                    Note(path, state);
+                    return;
+                }
                 if (result.Removed.Count == 0)
                 {
                     Note(path, state);

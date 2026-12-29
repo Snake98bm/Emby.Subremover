@@ -22,7 +22,7 @@ namespace Emby.Subremover.Core
             "tvsubtitles", "subscene", "seriessub", "podnapisi", "titlovi", "napiprojekt", "subdl", "subsmax", "uksubtitles",
             "isubdb", "yify", "yts", "rarbg", "tbi-torrents", "advertise your product", "become VIP member", "remove all ads",
             "please rate this subtitle", @"/downloaded from\s+(www\.|https?:|[\w-]+\.(com|org|net|app|tv))/", @"/admit\w*\.app/",
-            "4kvod", "filebot", "thepiratebay", "tusubtitulo", "swesub", "forom.com"
+            "4kvod", "streamingsites", "filebot", "thepiratebay", "tusubtitulo", "swesub", "forom.com"
         });
 
         private const RegexOptions Options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
@@ -50,7 +50,7 @@ namespace Emby.Subremover.Core
 
         private static readonly Regex NotAName = new Regex(
             @"^\W*(?:the|a|an|what|what's|whatever|whoever|doing|being|using|making|his|her|him|their|them|" +
-            @"our|us|my|me|your|you|its|it|this|that|these|those|some|one|any|all|each|every|no|hand|far|accident|mistake)\b",
+            @"our|us|my|me|your|you|its|it|itself|himself|herself|themselves|ourselves|myself|yourself|everyone|everybody|someone|somebody|people|others|man|men|women|nature|and|this|that|these|those|some|one|any|all|each|every|no|hand|far|accident|mistake)\b",
             RegexOptions.CultureInvariant, RegexTimeout); // lowercase only: "by The Subs Team" and "by A.B. Someone" are names
 
         // An e-mail address (name@site.com) or an international phone number (+ and 10 or more digits, spaces and dashes allowed).
@@ -58,12 +58,43 @@ namespace Emby.Subremover.Core
             @"[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}\b|(?<![\w+])\+\d(?:[\s-]?\d){9,}",
             Options, RegexTimeout);
 
-        private static bool IsWeakCredit(string start)
+        // "Watch free HD Movies and TV Shows at SomeSite.com": the site's name changes all the time, the sentence doesn't.
+        internal static readonly Regex SiteAd = new Regex(
+            @"\b(?:watch|stream|download)\b[^.!?]{0,60}\b(?:movies|tv\s*shows|series|episodes|films)\b[^.!?]{0,40}?\b(?:at|on|from|visit)\s+" +
+            @"(?:https?://)?(?:www\.)?[\w-]+\.(?:com|net|org|tv|to|cc|me|io|co|app|site|online|xyz|info|ws|ru|link|club|live)\b",
+            Options, RegexTimeout);
+
+        // Credits whose first word dialogue uses too ("Sync your steps by counting", "Corrections made by the teacher").
+        private static readonly Regex SoftCredit = new Regex(@"^(?:corrections?|transcript(?:ion)?|sync|synchro|ocr)\b", Options, RegexTimeout);
+
+        private static bool IsWeakCredit(string start, bool nameOnly)
         {
             if (start.Length == 0 || !char.IsUpper(start[0])) return false;
             var m = WeakCredit.Match(start);
-            return m.Success && !NotAName.IsMatch(start.Substring(m.Index + m.Length));
+            return m.Success && AName(start.Substring(m.Index + m.Length), nameOnly);
         }
+
+        private static bool AName(string after, bool capital)
+        {
+            if (NotAName.IsMatch(after)) return false;
+            if (!capital) return true;
+            var first = after.FirstOrDefault(char.IsLetterOrDigit);
+            return first != default(char) && !char.IsLower(first);
+        }
+
+        private static bool IsCredit(string start, bool surely)
+        {
+            var m = Credit.Match(start);
+            if (!m.Success) return false;
+            if (surely || !SoftCredit.IsMatch(start)) return true;
+            // In the middle of the film: only with a name after it.
+            return char.IsUpper(start[0]) && AName(start.Substring(m.Index + m.Length), true);
+        }
+
+        // Nothing on the line but the address or number and a word or two ("EMail - name@site.com").
+        private static bool OnlyContact(string line) =>
+            ContactDetails.IsMatch(line)
+            && (line.IndexOf('\u00A9') >= 0 || Regex.Matches(ContactDetails.Replace(line, " "), @"\p{L}{2,}").Count <= 3);
 
         // "Captioned by Media Access Group at WGBH", "Captioning sponsored by ...", "Captioning made possible by ...".
         internal static readonly Regex CaptionCredit = new Regex(
@@ -168,7 +199,12 @@ namespace Emby.Subremover.Core
         }
 
         /// <summary>Why this subtitle line is an ad ("addic7ed", "credit", "captioning credit"), or null when it isn't.</summary>
-        public string Match(string line)
+        public string Match(string line) => Match(line, true, true);
+
+        /// <param name="atEdge">The line is in one of the first or last few cues, where release credits are. In between, words
+        /// dialogue uses too ("Created by", "Timing by") only count with a name after them, in a cue of their own.</param>
+        /// <param name="alone">The cue has no other line.</param>
+        public string Match(string line, bool atEdge, bool alone)
         {
             if (string.IsNullOrWhiteSpace(line)) return null;
             foreach (var rule in _rules)
@@ -188,10 +224,12 @@ namespace Emby.Subremover.Core
             {
                 if (_captionCredits && CaptionCredit.IsMatch(start)) return "captioning credit";
                 // A caption credit is never taken for a release credit: it only goes with its own switch.
-                if (_credits && !CaptionCredit.IsMatch(start) && (Credit.IsMatch(start) || IsWeakCredit(start))) return "credit";
+                if (_credits && !CaptionCredit.IsMatch(start) && (IsCredit(start, atEdge) && (atEdge || alone || !SoftCredit.IsMatch(start))
+                    || (atEdge || alone) && IsWeakCredit(start, !atEdge))) return "credit";
                 // An uploader's contact line: "© P@rM!NdeR ™ Mobile - +919815899536 EMail - name@hotmail.com". Dialogue
                 // doesn't read out a whole e-mail address or a 10-digit international number.
-                if (_credits && ContactDetails.IsMatch(line)) return "contact details";
+                if (_credits && (atEdge ? ContactDetails.IsMatch(line) : alone && OnlyContact(line))) return "contact details";
+                if (SiteAd.IsMatch(line)) return "ad for a streaming site";
             }
             catch (RegexMatchTimeoutException)
             {
@@ -215,6 +253,9 @@ namespace Emby.Subremover.Core
         public int Cues { get; set; }
         public List<RemovedCue> Removed { get; } = new List<RemovedCue>();
 
+        /// <summary>So many cues would go that it can't be ads (or nothing would be left): the file must stay as it is.</summary>
+        public bool TooMuch => Removed.Count > 0 && (Removed.Count >= Cues || (Removed.Count > 5 && Removed.Count * 5 > Cues));
+
         /// <summary>The text of every cue that stays, with its position, for the suggestions.</summary>
         public List<(int Number, string Text)> Kept { get; } = new List<(int, string)>();
     }
@@ -235,85 +276,129 @@ namespace Emby.Subremover.Core
             return text.Length <= 160 ? text : text.Substring(0, 157).TrimEnd() + "...";
         }
 
-        private sealed class Cue
+        // "00:00:01,000 --> 00:00:03,000" at the start of a line, in any of the forms players read.
+        private static readonly Regex TimingLine = new Regex(@"^[ \t\uFEFF]*\d[\d:.,]*[ \t]*-->[ \t]*\d", RegexOptions.CultureInvariant);
+
+        /// <summary>First and last cues that count as the edge of a film, where release credits are.</summary>
+        public const int EdgeCues = 8;
+
+        private struct Line
         {
-            public List<string> Head = new List<string>();  // the number, if any
-            public string Timing;                           // null: not a cue (text before the first one)
-            public List<string> Text = new List<string>();
+            public int Start;     // in the file's text
+            public int End;       // after the line end
+            public string Text;   // without the line end
         }
 
+        private sealed class Cue
+        {
+            public int Start;               // of its number line, or of its timing without one
+            public int End;                 // where the next cue starts
+            public int NumberLine = -1;     // index of the line with its number
+            public int TimingLine;
+        }
+
+        // CR LF, LF, CR, and CR CR LF (line ends changed twice by a wrong conversion) each end one line.
+        private static List<Line> LinesOf(string text)
+        {
+            var lines = new List<Line>();
+            var start = 0;
+            while (start < text.Length)
+            {
+                var end = start;
+                while (end < text.Length && text[end] != '\r' && text[end] != '\n') end++;
+                var next = end;
+                while (next < text.Length && text[next] == '\r') next++;
+                if (next < text.Length && text[next] == '\n') next++;
+                else if (next > end + 1) next = end + 1;   // CR CR without an LF: two line ends of an old Mac file
+                lines.Add(new Line { Start = start, End = next, Text = text.Substring(start, end - start) });
+                start = next;
+            }
+            return lines;
+        }
+
+        /// <summary>
+        /// A cue starts at every timing line (with the number above it), as players read the file, whether or not a blank line
+        /// comes before it. What stays is copied from the file as it is; only the cue numbers are counted again.
+        /// </summary>
         public static SrtCleanResult Clean(string srt, SubtitleAdRules rules)
         {
             srt = srt ?? string.Empty;
-            var newline = srt.Contains("\r\n") ? "\r\n" : "\n";
-            // Whatever the file ends with after the last cue ("\r\n", "\r\n\r\n", nothing) stays.
-            var ending = srt.Substring(srt.TrimEnd('\r', '\n', ' ', '\t').Length);
-            var lines = srt.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
-
-            // Blocks between blank lines. A block without a timing line after a cue belongs to that cue (a blank line inside
-            // its text).
+            var lines = LinesOf(srt);
             var cues = new List<Cue>();
-            var block = new List<string>();
-            void EndBlock()
+            for (var i = 0; i < lines.Count; i++)
             {
-                if (block.Count == 0) return;
-                var t = block.FindIndex(l => l.Contains("-->"));
-                if (t < 0 && cues.Count > 0 && cues[cues.Count - 1].Timing != null)
+                if (!TimingLine.IsMatch(lines[i].Text)) continue;
+                var cue = new Cue { TimingLine = i, Start = lines[i].Start };
+                var above = i - 1;
+                if (above >= 0 && Number.IsMatch(lines[above].Text.TrimStart('\uFEFF')) && (cues.Count == 0 || above > cues[cues.Count - 1].TimingLine))
                 {
-                    cues[cues.Count - 1].Text.Add(string.Empty);
-                    cues[cues.Count - 1].Text.AddRange(block);
+                    // A file without cue numbers can have dialogue that is only a number ("42") as its last line.
+                    var numbered = cues.Count == 0 || cues[0].NumberLine >= 0;
+                    if (numbered || lines[above - 1].Text.Trim().Length == 0)
+                    {
+                        cue.NumberLine = above;
+                        cue.Start = lines[above].Start;
+                    }
                 }
-                else if (t < 0) cues.Add(new Cue { Head = new List<string>(block) });
-                else cues.Add(new Cue { Head = block.Take(t).ToList(), Timing = block[t], Text = block.Skip(t + 1).ToList() });
-                block = new List<string>();
+                if (cues.Count > 0) cues[cues.Count - 1].End = cue.Start;
+                cues.Add(cue);
             }
-            foreach (var line in lines)
-            {
-                if (line.Trim().Length == 0) EndBlock();
-                else block.Add(line);
-            }
-            EndBlock();
+            if (cues.Count > 0) cues[cues.Count - 1].End = srt.Length;
 
-            var result = new SrtCleanResult();
+            var result = new SrtCleanResult { Cues = cues.Count, Text = srt };
             var kept = new List<Cue>();
-            var position = 0;
-            foreach (var cue in cues)
+            for (var c = 0; c < cues.Count; c++)
             {
-                if (cue.Timing == null) { kept.Add(cue); continue; }
-                position++;
-                var plain = cue.Text.Select(l => Unprintable.Replace(Markup.Replace(l, ""), "").Trim()).Where(l => l.Length > 0).ToList();
-                var rule = plain.Select(rules.Match).FirstOrDefault(r => r != null);
+                var cue = cues[c];
+                var plain = new List<string>();
+                for (var i = cue.TimingLine + 1; i < lines.Count && lines[i].Start < cue.End; i++)
+                {
+                    var text = Unprintable.Replace(Markup.Replace(lines[i].Text, ""), "").Trim();
+                    if (text.Length > 0) plain.Add(text);
+                }
+                var edge = c < EdgeCues || c >= cues.Count - EdgeCues;
+                var rule = plain.Select(l => rules.Match(l, edge, plain.Count == 1)).FirstOrDefault(r => r != null);
                 if (rule != null)
                 {
                     result.Removed.Add(new RemovedCue
                     {
-                        Number = position,
-                        Time = cue.Timing.Split(new[] { "-->" }, StringSplitOptions.None)[0].Trim(),
+                        Number = c + 1,
+                        Time = lines[cue.TimingLine].Text.Split(new[] { "-->" }, StringSplitOptions.None)[0].Trim(),
                         Text = string.Join(" / ", plain),
                         Rule = rule
                     });
                     continue;
                 }
-                result.Kept.Add((position, string.Join(" ", plain)));
+                result.Kept.Add((c + 1, string.Join(" ", plain)));
                 kept.Add(cue);
             }
-            result.Cues = position;
-            if (result.Removed.Count == 0)
-            {
-                result.Text = srt;
-                return result;
-            }
+            if (result.Removed.Count == 0) return result;
 
             // Numbered cues are numbered again from 1, as players expect.
+            var renumber = kept.All(c => c.NumberLine >= 0);
+            var output = new StringBuilder(srt.Length);
+            if (cues[0].Start > 0) output.Append(srt, 0, cues[0].Start);
             var n = 0;
-            var renumber = kept.Where(c => c.Timing != null).All(c => c.Head.Count == 1 && Number.IsMatch(c.Head[0]));
-            var output = kept.Select(c =>
+            foreach (var cue in kept)
             {
-                var head = c.Head;
-                if (c.Timing != null && renumber) head = new List<string> { (++n).ToString(System.Globalization.CultureInfo.InvariantCulture) };
-                return string.Join(newline, head.Concat(c.Timing != null ? new[] { c.Timing } : new string[0]).Concat(c.Text));
-            });
-            result.Text = string.Join(newline + newline, output) + ending;
+                n++;
+                if (!renumber)
+                {
+                    output.Append(srt, cue.Start, cue.End - cue.Start);
+                    continue;
+                }
+                var line = lines[cue.NumberLine];
+                output.Append(n.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                output.Append(srt, line.Start + line.Text.Length, cue.End - line.Start - line.Text.Length);
+            }
+            // Whatever the file ends with after the last cue ("\r\n", "\r\n\r\n", nothing) stays.
+            if (kept.Count > 0 && kept[kept.Count - 1] != cues[cues.Count - 1])
+            {
+                var ending = srt.Substring(srt.TrimEnd('\r', '\n', ' ', '\t').Length);
+                while (output.Length > 0 && (output[output.Length - 1] == '\r' || output[output.Length - 1] == '\n' || output[output.Length - 1] == ' ' || output[output.Length - 1] == '\t')) output.Length--;
+                output.Append(ending);
+            }
+            result.Text = output.ToString();
             return result;
         }
 
@@ -324,6 +409,29 @@ namespace Emby.Subremover.Core
             public string Text;
             public Encoding Encoding;
             public byte[] Preamble;
+
+            /// <summary>Damaged UTF-16: written back, letters would be lost, so the file isn't changed.</summary>
+            public bool Lossy;
+        }
+
+        // Some editors put the mark on a file that is something else. Then, byte for byte as well; the mark stays. (UTF-16 is
+        // two bytes a letter, so there only one that was cut off or damaged fails: read it leniently, as text it must stay.)
+        private static SrtFile AfterMark(byte[] bytes, int mark, Encoding strict, Encoding encoding)
+        {
+            var preamble = bytes.Take(mark).ToArray();
+            try
+            {
+                return new SrtFile { Text = strict.GetString(bytes, mark, bytes.Length - mark), Encoding = encoding, Preamble = preamble };
+            }
+            catch (ArgumentException)
+            {
+                if (mark == 3)
+                {
+                    var latin1 = Encoding.GetEncoding(28591);
+                    return new SrtFile { Text = latin1.GetString(bytes, mark, bytes.Length - mark), Encoding = latin1, Preamble = preamble };
+                }
+                return new SrtFile { Text = encoding.GetString(bytes, mark, bytes.Length - mark), Encoding = encoding, Preamble = preamble, Lossy = true };
+            }
         }
 
         public static SrtFile Read(string path) => Decode(File.ReadAllBytes(path));
@@ -335,11 +443,11 @@ namespace Emby.Subremover.Core
         public static SrtFile Decode(byte[] bytes)
         {
             if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
-                return new SrtFile { Text = new UTF8Encoding(false).GetString(bytes, 3, bytes.Length - 3), Encoding = new UTF8Encoding(false), Preamble = new byte[] { 0xEF, 0xBB, 0xBF } };
+                return AfterMark(bytes, 3, new UTF8Encoding(false, true), new UTF8Encoding(false));
             if (bytes.Length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE)
-                return new SrtFile { Text = new UnicodeEncoding(false, false).GetString(bytes, 2, bytes.Length - 2), Encoding = new UnicodeEncoding(false, false), Preamble = new byte[] { 0xFF, 0xFE } };
+                return AfterMark(bytes, 2, new UnicodeEncoding(false, false, true), new UnicodeEncoding(false, false));
             if (bytes.Length >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF)
-                return new SrtFile { Text = new UnicodeEncoding(true, false).GetString(bytes, 2, bytes.Length - 2), Encoding = new UnicodeEncoding(true, false), Preamble = new byte[] { 0xFE, 0xFF } };
+                return AfterMark(bytes, 2, new UnicodeEncoding(true, false, true), new UnicodeEncoding(true, false));
             try
             {
                 var strict = new UTF8Encoding(false, true);

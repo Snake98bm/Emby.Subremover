@@ -54,6 +54,7 @@ namespace Emby.Subremover.Finder
             {
                 Path = item.Path,
                 Name = item.Name,
+                OriginalTitle = item.OriginalTitle,
                 Year = item.ProductionYear,
                 ImdbId = item.GetProviderId(MetadataProviders.Imdb),
                 TmdbId = item.GetProviderId(MetadataProviders.Tmdb),
@@ -77,6 +78,7 @@ namespace Emby.Subremover.Finder
                     {
                         video.SeriesImdbId = series.GetProviderId(MetadataProviders.Imdb);
                         video.SeriesTmdbId = series.GetProviderId(MetadataProviders.Tmdb);
+                        video.SeriesTvdbId = series.GetProviderId(MetadataProviders.Tvdb);
                         if (string.IsNullOrEmpty(video.SeriesName)) video.SeriesName = series.Name;
                         video.SeriesOriginalTitle = series.OriginalTitle;
                         video.SeriesFolder = series.Path;

@@ -40,8 +40,11 @@ namespace Emby.Subremover
                 SettingsFileName,
                 applicationHost.Resolve<IJsonSerializer>(),
                 applicationHost.Resolve<ILogManager>().GetLogger(Name));
-            _logDirectory = applicationHost.Resolve<IApplicationPaths>().LogDirectoryPath;
+            _logDirectory = RunLog.FolderIn(applicationHost.Resolve<IApplicationPaths>().PluginConfigurationsPath);
+            try { RunLog.MoveOldLogs(applicationHost.Resolve<IApplicationPaths>().LogDirectoryPath, _logDirectory); } catch (Exception) { }
+            RewriteList.Own = RewriteList.PathIn(applicationHost.Resolve<IApplicationPaths>().PluginConfigurationsPath, RewriteList.SubToolsFile);
             OtherPlugin = new Core.OtherPluginRecord(applicationHost.Resolve<IApplicationPaths>().PluginConfigurationsPath, applicationHost.Resolve<IJsonSerializer>());
+            OriginalHashes = new OriginalHashStore(applicationHost.Resolve<IApplicationPaths>().PluginConfigurationsPath, applicationHost.Resolve<IJsonSerializer>());
             _state = new StateStore(applicationHost.Resolve<IApplicationPaths>().PluginConfigurationsPath, applicationHost.Resolve<IJsonSerializer>());
             Instance = this;
             // In the background: the first time it reads the run logs.
@@ -62,6 +65,9 @@ namespace Emby.Subremover
         /// for Find subtitles to look for a better one.
         /// </summary>
         internal Dictionary<string, BetterWantedVideo> BetterWanted() => _state.Load().BetterWanted;
+
+        /// <summary>The videos' hashes from before they were first changed (shared with AudioRemover).</summary>
+        internal OriginalHashStore OriginalHashes { get; }
 
         private Core.DuplicatePlugins.Found _duplicates;
         private DateTime _duplicatesCheckedUtc;
@@ -260,7 +266,7 @@ namespace Emby.Subremover
 
         internal bool TakeRetryRun() => System.Threading.Interlocked.Exchange(ref _retryRun, 0) == 1;
 
-        internal FailureLog FailureLog => new FailureLog(_applicationHost.Resolve<IApplicationPaths>().LogDirectoryPath);
+        internal FailureLog FailureLog => new FailureLog(_logDirectory);
 
         /// <summary>The videos on the Errors tab, most recent failure first.</summary>
         internal List<KeyValuePair<string, FailedVideo>> FailedVideoList()

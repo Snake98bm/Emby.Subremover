@@ -25,7 +25,7 @@ namespace Emby.Subremover.Core
     {
         // "00:01:02,345 --> 00:01:04,000", also with '.' and one- or two-digit hours, and anything after (position tags).
         private static readonly Regex TimingLine = new Regex(
-            @"^(?<lead>\s*)(?<a>\d{1,3}:\d{1,2}:\d{1,2}[,.]\d{1,3})(?<mid>\s*-->\s*)(?<b>\d{1,3}:\d{1,2}:\d{1,2}[,.]\d{1,3})(?<rest>.*)$",
+            @"^(?<lead>[ \t]*)(?<a>\d{1,3}:\d{1,2}:\d{1,2}[,.]\d{1,3})(?<mid>[ \t]*-->[ \t]*)(?<b>\d{1,3}:\d{1,2}:\d{1,2}[,.]\d{1,3})(?<rest>.*)$",
             RegexOptions.Multiline | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
         public static List<CueTime> Read(string srt)
@@ -191,10 +191,13 @@ namespace Emby.Subremover.Core
         /// <summary>The best offset of the start, middle and end of the file.</summary>
         public long[] PartOffsetsMs { get; set; } = new long[0];
 
+        /// <summary>A short video, measured as a whole (no start/middle/end check).</summary>
+        public bool Whole { get; set; }
+
         public string Describe()
         {
             var parts = PartOffsetsMs.Length > 1 ? "; start/middle/end " + string.Join(" / ", PartOffsetsMs.Select(SrtTimes.Describe)) : "";
-            var match = $"match {Confidence.ToString("0.0", CultureInfo.InvariantCulture)}";
+            var match = $"match {Confidence.ToString("0.0", CultureInfo.InvariantCulture)}" + (Whole ? ", short video checked as a whole" : "");
             switch (Verdict)
             {
                 case TimingVerdict.InSync: return $"in sync (best {SrtTimes.Describe(BestOffsetMs)}, {match})";
@@ -248,13 +251,46 @@ namespace Emby.Subremover.Core
         /// <summary>How clearly the best offset has to stand out.</summary>
         public const double MinConfidence = 6.0;
 
+        /// <summary>The start, middle or end on its own counts when its match stands out this much (chance peaks reach about 3.5).</summary>
+        public const double MinPartConfidence = 4.0;
+
         public const int MinCues = 20;
+
+        /// <summary>
+        /// Videos shorter than this (shorts, like the Pixar ones) are checked as a whole: they have too few lines for a
+        /// start, middle and end of their own, and a few lines give a weaker match than a whole film does.
+        /// </summary>
+        public const double ShortVideoSeconds = 15 * 60;
+
+        /// <summary>The fewest lines a short video's subtitle needs to be measured.</summary>
+        public const int MinCuesShort = 8;
+
+        /// <summary>
+        /// A short video's best match only has to stand out this much when it is this close to no shift at all. With fewer
+        /// than <see cref="MinCues"/> lines that is the only match a short gets: a few lines often line up somewhere by
+        /// chance, but seldom within a second of where they already are.
+        /// </summary>
+        public const double MinConfidenceShort = 3.5;
+        public const long ShortNearZeroMs = 1000;
+
+        /// <summary>
+        /// A short is never moved further than this: a subtitle 10 seconds or more off on a 5-minute video is for another
+        /// cut or another video (Lifted +88.5 s, Knick Knack -11.6 s on Brad's server).
+        /// </summary>
+        public const long ShortMaxShiftMs = 10_000;
+
+        public static bool IsShort(SpeechTrack speech) => speech != null && speech.Level.Length > 0 && speech.Seconds < ShortVideoSeconds;
+
+        /// <summary>The fewest lines a subtitle needs to be measured against this video.</summary>
+        public static int MinCuesFor(SpeechTrack speech) => IsShort(speech) ? MinCuesShort : MinCues;
 
         public static TimingResult Measure(SpeechTrack speech, IList<CueTime> cues, long maxOffsetMs = 120000, long minShiftMs = DefaultMinShiftMs)
         {
             const int frame = SpeechTrack.FrameMs;
             var result = new TimingResult { Verdict = TimingVerdict.Unsure };
-            if (cues.Count < MinCues || speech.Level.Length == 0) return result;
+            if (speech == null || speech.Level.Length == 0 || cues.Count < MinCuesFor(speech)) return result;
+            var whole = IsShort(speech);
+            result.Whole = whole;
 
             var prefix = new double[speech.Level.Length + 1];
             for (var i = 0; i < speech.Level.Length; i++) prefix[i + 1] = prefix[i] + speech.Level[i];
@@ -271,18 +307,34 @@ namespace Emby.Subremover.Core
             var mean = others.Average();
             var sd = Math.Sqrt(others.Sum(s => (s - mean) * (s - mean)) / others.Count);
             result.Confidence = sd <= 1e-9 ? 0 : (all[best] - mean) / sd;
-            if (result.Confidence < MinConfidence) return result;
+            // A short video: a weaker match counts when it says the file is (nearly) right as it is. A file for another
+            // video or another cut very seldom peaks by chance within a second of no shift.
+            if (whole && Math.Abs(result.BestOffsetMs) > ShortMaxShiftMs) return result;
+            var nearZero = whole && result.Confidence >= MinConfidenceShort && Math.Abs(result.BestOffsetMs) <= ShortNearZeroMs;
+            var clear = result.Confidence >= MinConfidence && cues.Count >= MinCues;
+            if (!clear && !nearZero) return result;
 
-            // Start, middle and end on their own, each searched widely around the overall best.
+            if (whole)
+            {
+                // The whole video is the one part: a short has no room for a cut or a frame-rate drift to show.
+                result.PartOffsetsMs = new[] { result.BestOffsetMs };
+                return Finish(result, minShiftMs);
+            }
+
+            // Start, middle and end on their own, each searched widely around the overall best. A part with few lines, or
+            // lines over music, can line up better somewhere else by chance: only a part whose own match is clear counts.
             const int parts = 3;
             var partSteps = (int)(20000 / frame);
             var offsets = new List<long>();
+            var clearOffsets = new List<long>();
             for (var p = 0; p < parts; p++)
             {
                 var from = cues.Count * p / parts;
                 var to = cues.Count * (p + 1) / parts;
                 var scores = Scores(prefix, cues, from, to, bestStep - partSteps, bestStep + partSteps);
-                offsets.Add((ArgMax(scores) + bestStep - partSteps) * (long)frame);
+                var peak = ArgMax(scores);
+                offsets.Add((peak + bestStep - partSteps) * (long)frame);
+                if (StandsOut(scores, peak) >= MinPartConfidence) clearOffsets.Add(offsets[p]);
             }
             result.PartOffsetsMs = offsets.ToArray();
             if (offsets.Max() - offsets.Min() > MaxPartSpreadMs)
@@ -294,10 +346,47 @@ namespace Emby.Subremover.Core
                     result.Verdict = TimingVerdict.InSync;
                     return result;
                 }
-                result.Verdict = TimingVerdict.Drifts;
+                if (clearOffsets.Count >= 2 && clearOffsets.Max() - clearOffsets.Min() > MaxPartSpreadMs)
+                {
+                    result.Verdict = TimingVerdict.Drifts;
+                    return result;
+                }
+                // The parts that can be told apart agree (or the whole file fits as it is): the odd one out is only noise.
+                if (clearOffsets.Count >= 2 && clearOffsets.All(o => Math.Abs(o - result.BestOffsetMs) <= MaxPartSpreadMs))
+                    return Finish(result, minShiftMs);
+                if (Math.Abs(result.BestOffsetMs) < minShiftMs)
+                {
+                    result.Verdict = TimingVerdict.InSync;
+                    return result;
+                }
+                // Not known: confidence 0, so it's never a reason to move or delete the file.
+                result.Confidence = 0;
                 return result;
             }
 
+            return Finish(result, minShiftMs);
+        }
+
+        // How far the best score stands out from those more than 2 seconds away from it.
+        private static double StandsOut(double[] scores, int best)
+        {
+            double sum = 0, squares = 0;
+            var n = 0;
+            for (var i = 0; i < scores.Length; i++)
+            {
+                if (Math.Abs(i - best) * SpeechTrack.FrameMs <= 2000) continue;
+                sum += scores[i];
+                squares += scores[i] * scores[i];
+                n++;
+            }
+            if (n < 10) return 0;
+            var mean = sum / n;
+            var sd = Math.Sqrt(Math.Max(0, squares / n - mean * mean));
+            return sd <= 1e-9 ? 0 : (scores[best] - mean) / sd;
+        }
+
+        private static TimingResult Finish(TimingResult result, long minShiftMs)
+        {
             if (Math.Abs(result.BestOffsetMs) < minShiftMs)
             {
                 result.Verdict = TimingVerdict.InSync;

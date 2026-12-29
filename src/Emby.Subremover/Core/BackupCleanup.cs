@@ -32,7 +32,7 @@ namespace Emby.Subremover.Core
             {
                 if (File.Exists(path))
                 {
-                    File.Delete(path);
+                    BackupManager.DeleteFile(path);
                     if (File.Exists(path)) { why = "the file is still there after deleting it"; return Result.Kept; }
                     return Result.Deleted;
                 }

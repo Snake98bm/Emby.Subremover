@@ -136,7 +136,13 @@ namespace Emby.Subremover.Core
                 };
             }
 
-            if (!sideBySide) TryDelete(aside);
+            if (!sideBySide)
+            {
+                TryDelete(aside);
+                if (File.Exists(aside))
+                    permissionNote = (permissionNote == null ? "" : permissionNote + "; ") + UnixPermissions.Warning +
+                                     "the original set aside as " + aside + " couldn't be deleted; delete it by hand";
+            }
 
             if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
             {
@@ -165,6 +171,14 @@ namespace Emby.Subremover.Core
 
         /// <summary>In the name of a backup that was set aside because it belongs to an earlier file of the same name.</summary>
         public const string OlderMark = ".older-";
+
+        /// <summary>Deletes a file of ours; a read-only mark (Windows refuses to delete those) is cleared first.</summary>
+        internal static void DeleteFile(string path)
+        {
+            var attributes = File.GetAttributes(path);
+            if ((attributes & FileAttributes.ReadOnly) != 0) File.SetAttributes(path, attributes & ~FileAttributes.ReadOnly);
+            File.Delete(path);
+        }
 
         /// <summary>Deletes <paramref name="original"/>, backing it up first (restoring the backup brings it back).</summary>
         public static ReplaceResult Remove(string original, BackupMode mode, string backupFolder, SubremoverState state = null)
@@ -202,7 +216,7 @@ namespace Emby.Subremover.Core
                         Directory.CreateDirectory(Path.GetDirectoryName(backup));
                         File.Copy(original, backup);
                     }
-                    File.Delete(original);
+                    DeleteFile(original);
                 }
             }
             catch (Exception ex)
@@ -227,7 +241,11 @@ namespace Emby.Subremover.Core
         /// Puts the backup back. <paramref name="setAsideTo"/>: when the file there now isn't the one SubTools wrote (a newer
         /// copy), it is moved to this name instead of being deleted. Null deletes the present file as before.
         /// </summary>
-        public static void Restore(BackupEntry entry, string setAsideTo = null)
+        /// <returns>
+        /// False when the film is back but the backup copy in the backup folder couldn't be deleted (read-only, in use): it
+        /// is restored all the same, and the backup stays on the list.
+        /// </returns>
+        public static bool Restore(BackupEntry entry, string setAsideTo = null)
         {
             var original = entry.OriginalPath;
             var sideBySide = entry.BackupPath == original + BackupPaths.SideBySideSuffix;
@@ -261,7 +279,9 @@ namespace Emby.Subremover.Core
                 throw;
             }
             if (movedAside && setAsideTo == null) TryDelete(aside);
-            if (!sideBySide) File.Delete(entry.BackupPath);
+            if (sideBySide) return true;
+            TryDelete(entry.BackupPath);
+            return !File.Exists(entry.BackupPath);
         }
 
         /// <summary>Where a newer copy of <paramref name="original"/> goes when a backup is put back over it: a name Emby doesn't read as a video.</summary>
@@ -274,7 +294,11 @@ namespace Emby.Subremover.Core
 
         public static void TryDelete(string path)
         {
-            try { if (path != null && File.Exists(path)) File.Delete(path); } catch { }
+            try
+            {
+                if (path != null && File.Exists(path)) DeleteFile(path);
+            }
+            catch { }
         }
     }
 }

@@ -42,6 +42,45 @@ namespace Emby.Subremover.Finder.Core
     }
 
     /// <summary>One source and how many downloads the run may still make with it.</summary>
+    /// <summary>The .srt and other text subtitle files a video has, held in memory while Emby saves a download beside it.</summary>
+    internal sealed class EarlierFiles : IDisposable
+    {
+        private readonly Dictionary<string, (byte[] Bytes, DateTime Written)> _files = new Dictionary<string, (byte[], DateTime)>(StringComparer.OrdinalIgnoreCase);
+        private readonly ILogger _log;
+        private bool _keep;
+
+        public EarlierFiles(string videoPath, ILogger log)
+        {
+            _log = log;
+            try
+            {
+                foreach (var path in SubtitleNeeds.FilesWithPathsNextTo(videoPath).Select(f => f.Path))
+                    if (new FileInfo(path).Length <= 5 * 1024 * 1024)
+                        _files[path] = (File.ReadAllBytes(path), File.GetLastWriteTimeUtc(path));
+            }
+            catch (Exception ex) { _log?.Debug($"SubFinder: couldn't read the subtitle files of {videoPath}: {ex.Message}"); }
+        }
+
+        /// <summary>The download stays: what it took the place of isn't put back.</summary>
+        public void Keep() => _keep = true;
+
+        public void Dispose()
+        {
+            if (_keep) return;
+            foreach (var file in _files)
+            {
+                try
+                {
+                    if (File.Exists(file.Key) && File.ReadAllBytes(file.Key).SequenceEqual(file.Value.Bytes)) continue;
+                    SaveCheck.Write(file.Key, file.Value.Bytes);
+                    File.SetLastWriteTimeUtc(file.Key, file.Value.Written);
+                    _log?.Info($"SubFinder: put back {file.Key}, which the download had taken the place of");
+                }
+                catch (Exception ex) { _log?.Error($"SubFinder: couldn't put back {file.Key}: {ex.Message}"); }
+            }
+        }
+    }
+
     public sealed class SourceBudget
     {
         public SourceBudget(ISubtitleSource source, int downloads)
@@ -53,6 +92,20 @@ namespace Emby.Subremover.Finder.Core
 
         public ISubtitleSource Source { get; }
         public int Left { get; set; }
+
+        /// <summary>Downloads made elsewhere on the same account since the day began, asked again before each download.</summary>
+        public Func<int> UsedElsewhere { get; set; }
+        private int? _elsewhere;
+
+        /// <summary>Takes off what was downloaded elsewhere since this was last asked.</summary>
+        public void Recount()
+        {
+            if (UsedElsewhere == null || Left >= Budget.NoLimit) return;
+            int now;
+            try { now = UsedElsewhere(); } catch (Exception) { return; }
+            if (_elsewhere.HasValue && now > _elsewhere.Value) Left = Math.Max(0, Left - (now - _elsewhere.Value));
+            _elsewhere = now;
+        }
         public int Start { get; }
         public int Used { get; set; }
 
@@ -94,6 +147,7 @@ namespace Emby.Subremover.Finder.Core
         // A subtitle that was downloaded and couldn't be written: the video is left for now, and two in a row end the run.
         private bool _stopVideo;
         private int _notSavedInARow;
+        private int _notCheckedInARow;
         private string _endRun;
 
         // Whether a source was asked about the video in hand: only those count towards the most videos for one run.
@@ -388,6 +442,7 @@ namespace Emby.Subremover.Finder.Core
             var searchFailed = false;
             var notAllSearched = false;     // a source that is on wasn't asked (it stopped working, or the run's downloads ran out)
             string cantSave = null;         // why a file can't be written next to the video, once that is known
+            string cantCheck = null;        // why the video's audio can't be read, once a download was held back for it
             string canSaveAs = null;        // the name a file was last found writable under
             var langName = Languages.NameOf(Languages.Normalize(language));
 
@@ -517,6 +572,7 @@ namespace Emby.Subremover.Finder.Core
 
                 foreach (var candidate in ranked)
                 {
+                    budget.Recount();
                     if (!budget.Usable) _waits = true;
                     if (downloads >= _perVideo || !budget.Usable) break;
                     ct.ThrowIfCancellationRequested();
@@ -534,6 +590,27 @@ namespace Emby.Subremover.Finder.Core
                         }
                     }
 
+                    if (speech == null && _settings.Checks.CheckTiming && ReadSpeech != null)
+                    {
+                        try { speech = await ReadSpeech(video, ct).ConfigureAwait(false); }
+                        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+                        catch (Exception ex) { speech = (null, Why(ex)); }
+                    }
+                    if (_settings.Checks.CheckTiming && ReadSpeech != null && (speech?.Speech == null || speech.Value.Speech.Level.Length == 0))
+                    {
+                        // Without the audio this one would be turned down for something that isn't its fault: not downloaded.
+                        var kept = _settings.Checks.Unsure == UnsureTiming.Keep
+                                   || (_settings.Checks.Unsure == UnsureTiming.KeepHashMatches && candidate.Match == MatchKind.Hash);
+                        if (!kept)
+                        {
+                            cantCheck = string.IsNullOrEmpty(speech?.Problem) ? "nothing could be read" : speech.Value.Problem;
+                            continue;
+                        }
+                    }
+
+                    // Emby's own search may write its file over one the video has: that one is put back unless the new one stays.
+                    using var earlierFiles = budget.Source.SavesItself ? new EarlierFiles(video.Path, _log) : null;
+                    _notCheckedInARow = 0;
                     Downloaded file;
                     try
                     {
@@ -607,13 +684,6 @@ namespace Emby.Subremover.Finder.Core
                         if (file.Quota.Remaining.HasValue && file.Quota.Remaining.Value < budget.Left) budget.Left = Math.Max(0, file.Quota.Remaining.Value);
                     }
 
-                    if (speech == null && _settings.Checks.CheckTiming && ReadSpeech != null)
-                    {
-                        try { speech = await ReadSpeech(video, ct).ConfigureAwait(false); }
-                        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-                        catch (Exception ex) { speech = (null, Why(ex)); }
-                    }
-
                     // In a side-by-side SubTools run, the file is written while no other queue works on this video.
                     (Settled Outcome, string Why) settled;
                     using (await Emby.Subremover.Core.RunSlots.EnterCurrent(video.Path, false, ct).ConfigureAwait(false))
@@ -621,6 +691,7 @@ namespace Emby.Subremover.Finder.Core
                     var (outcome, why) = settled;
                     if (outcome == Settled.Kept)
                     {
+                        earlierFiles?.Keep();
                         Failures.Forget(_state, video.Path);
                         _notSavedInARow = 0;
                         return speech;
@@ -658,6 +729,10 @@ namespace Emby.Subremover.Finder.Core
             {
                 // Nothing was downloaded for it, because the file couldn't have been written.
                 NotSaved(video, language, langName, stamp, cantSave, spent: false);
+            }
+            else if (cantCheck != null)
+            {
+                NotChecked(video, language, langName, stamp, cantCheck);
             }
             else if (offered == 0 && searchedAny && !searchFailed && !notAllSearched)
             {
@@ -710,6 +785,29 @@ namespace Emby.Subremover.Finder.Core
             if (++_notSavedInARow >= NotSavedInARowLimit)
                 _endRun = $"{NotSavedInARowLimit} subtitles in a row were downloaded but couldn't be saved ({why.TrimEnd('.', ' ')}); " +
                           "check that Emby can write to the media folders and that they have room";
+        }
+
+        /// <summary>
+        /// The video's audio couldn't be read, so nothing was downloaded: every subtitle would have failed the timing check.
+        /// Not a failed run; the next run looks again.
+        /// </summary>
+        private void NotChecked(VideoRef video, string language, string langName, FileStamp stamp, string why)
+        {
+            why = (why ?? string.Empty).Trim();
+            var reason = $"no {langName} subtitle was downloaded, because its timing couldn't be checked: the video's audio couldn't be read ({why})";
+            var known = _state.Failures.TryGetValue(video.Path, out var earlier) && earlier.LastReason() == reason;
+            Failures.Record(_state, video.Path, FailureKinds.Checks, language, stamp, reason, _logFile, UtcNow(), counted: false);
+            if (known) _log.Debug($"SubFinder: {video.Path}: {reason}");
+            else
+            {
+                _log.Warn($"SubFinder: {video.Path}: {reason}");
+                FailureLog?.Write($"NOT CHECKED {video.Path}: {reason} [{_logFile}]");
+            }
+            // Its next language would end the same way. A video without audio says nothing about the next video.
+            _stopVideo = true;
+            if (why == SpeechReader.NoAudio) return;
+            if (++_notCheckedInARow >= NotSavedInARowLimit)
+                _endRun = $"the audio of {NotSavedInARowLimit} videos in a row couldn't be read ({why.TrimEnd('.', ' ')}); check that Emby can read the media folders";
         }
 
         private enum Settled
@@ -777,7 +875,7 @@ namespace Emby.Subremover.Finder.Core
                 {
                     var cleaned = SrtAdCleaner.Clean(text, _settings.AdRules);
                     // A file that would lose a third of its lines isn't ads: left as it is.
-                    if (cleaned.Removed.Count > 0 && cleaned.Removed.Count * 3 < Math.Max(1, cleaned.Cues))
+                    if (cleaned.Removed.Count > 0 && !cleaned.TooMuch && cleaned.Removed.Count * 3 < Math.Max(1, cleaned.Cues))
                     {
                         text = cleaned.Text;
                         adsRemoved = cleaned.Removed.Count;
@@ -794,7 +892,12 @@ namespace Emby.Subremover.Finder.Core
                 if (file.SavedPath == null || text != srt.Text)
                 {
                     SaveCheck.Write(savedPath, SrtAdCleaner.Encode(srt, text));
-                    if (file.SavedPath == null) UnixPermissions.CopyFrom(video.Path, savedPath);
+                    if (file.SavedPath == null)
+                    {
+                        var note = Emby.Subremover.Core.UnixPermissions.CopyFrom(video.Path, savedPath);
+                        if (Emby.Subremover.Core.UnixPermissions.IsWarning(note)) _log.Warn($"SubFinder: {savedPath}: {note}");
+                        else if (note != null) _log.Debug($"SubFinder: {savedPath}: {note}");
+                    }
                 }
             }
             catch (Exception ex)

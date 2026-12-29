@@ -305,7 +305,7 @@ namespace Emby.Subremover.Finder
         public FinderSettingsApi(IJsonSerializer json, IApplicationPaths appPaths)
         {
             _json = json;
-            _logDirectory = appPaths.LogDirectoryPath;
+            _logDirectory = Emby.Subremover.RunLog.FolderIn(appPaths.PluginConfigurationsPath);
         }
 
         private static FinderModule FinderModule => FinderModule.Instance ?? throw new InvalidOperationException("SubFinder isn't loaded.");
@@ -492,6 +492,8 @@ namespace Emby.Subremover.Finder
             // Held back before anything was downloaded: every run looks again, and that costs nothing.
             if (failed.Kind == FailureKinds.Save && failed.Count == 0)
                 return "no download was used; tried again by itself once a file can be saved there";
+            if (failed.Kind == FailureKinds.Checks && failed.Count == 0)
+                return "no download was used; tried again by itself in the next run";
             return null;
         }
 

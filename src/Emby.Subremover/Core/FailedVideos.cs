@@ -114,7 +114,7 @@ namespace Emby.Subremover.Core
     }
 
     /// <summary>
-    /// "subremover-failures.log" in Emby's log folder: every failure, skip and retry, one line each, so the Errors tab can
+    /// "subremover-failures.log" in the folder SubTools-logs in Emby's plugin configurations folder: every failure, skip and retry, one line each, so the Errors tab can
     /// show what's been going on across runs. A .log, so it isn't taken for a run log; kept to about 1 MB.
     /// </summary>
     public sealed class FailureLog

@@ -444,7 +444,7 @@ namespace Emby.Subremover
         {
             _configurations = appPaths.PluginConfigurationsPath;
             _json = json;
-            _logDirectory = appPaths.LogDirectoryPath;
+            _logDirectory = Emby.Subremover.RunLog.FolderIn(appPaths.PluginConfigurationsPath);
             _ffmpeg = ffmpeg;
         }
 

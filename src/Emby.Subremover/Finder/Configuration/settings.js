@@ -325,7 +325,8 @@ define([], function () {
         }
 
         function textControl(field) {
-            var input = h('input', { id: 'sr_' + field.Name, type: field.Kind === 'int' ? 'number' : 'text', min: field.Min, max: field.Max, step: field.Kind === 'int' ? 1 : null });
+            var input = field.Kind === 'multiline' ? h('textarea', { id: 'sr_' + field.Name, rows: field.Lines || 3 })
+                : h('input', { id: 'sr_' + field.Name, type: field.Kind === 'int' ? 'number' : 'text', min: field.Min, max: field.Max, step: field.Kind === 'int' ? 1 : null });
             if (field.Kind === 'int') numberWidth(input, field);
             input.value = values[field.Name] || '';
             input.addEventListener('input', function () { setValue(field.Name, input.value); });
@@ -606,7 +607,7 @@ define([], function () {
                 h('div', { class: 'sr-status', id: 'srSuccessStatus', role: 'status' }),
                 h('div', { id: 'srSuccessList' }),
                 h('h3', { text: 'What\'s been kept' }),
-                h('div', { class: 'sr-help', text: 'One line per subtitle kept or removed, newest first (subfinder-successes.log in Emby\'s log folder).' }),
+                h('div', { class: 'sr-help', text: 'One line per subtitle kept or removed, newest first (subfinder-successes.log in the folder SubTools-logs in Emby\'s plugin configurations folder).' }),
                 h('div', { class: 'sr-buttons' }, [
                     h('a', { class: 'sr-btn', id: 'srSuccessLogOpen', target: '_blank', rel: 'noopener', text: 'Open in a new window ↗' }),
                     h('a', { class: 'sr-btn', id: 'srSuccessLogDownload', text: '⬇ Download' })
@@ -718,7 +719,7 @@ define([], function () {
                 h('div', { class: 'sr-status', id: 'srErrorsStatus', role: 'status' }),
                 h('div', { id: 'srErrorsList' }),
                 h('h3', { text: 'What\'s been going on' }),
-                h('div', { class: 'sr-help', text: 'Every rejected download, failure and retry across runs, newest first (subfinder-failures.log in Emby\'s log folder). Each line names the run log with the details.' }),
+                h('div', { class: 'sr-help', text: 'Every rejected download, failure and retry across runs, newest first (subfinder-failures.log in the folder SubTools-logs in Emby\'s plugin configurations folder). Each line names the run log with the details.' }),
                 h('div', { class: 'sr-buttons' }, [
                     h('a', { class: 'sr-btn', id: 'srFailLogOpen', target: '_blank', rel: 'noopener', text: 'Open in a new window ↗' }),
                     h('a', { class: 'sr-btn', id: 'srFailLogDownload', text: '⬇ Download' })
@@ -897,7 +898,7 @@ define([], function () {
                     ]),
                     h('td', {}, [
                         // A subtitle that couldn't have been saved was never downloaded: that isn't a failed run.
-                        item.Kind === 'save' && item.Count === 0 ? null
+                        item.Kind !== 'nothing' && item.Count === 0 ? null
                             : h('div', { text: item.Count + (item.Count === 1 ? ' run' : ' runs') + (item.Kind !== 'nothing' && r.MaxRuns > 0 ? ' of ' + r.MaxRuns : '') }),
                         item.Skipped ? h('div', { class: 'sr-folder', text: 'Skipped by runs now' }) : null,
                         item.TriedAgain ? h('div', { class: 'sr-folder', text: item.TriedAgain }) : null

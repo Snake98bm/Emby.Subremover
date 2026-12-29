@@ -32,10 +32,32 @@ namespace Emby.Subremover.Core
             var picked = new List<OcrCleanup.Cue>();
             string previousLine = null;
             var j = 0;
-            foreach (var cue in first)
+            void AddOnlySecond(OcrCleanup.Cue only)
             {
-                while (j < second.Count && second[j].StartMs < cue.StartMs - SameCueMs) j++;
-                var other = j < second.Count && Math.Abs(second[j].StartMs - cue.StartMs) <= SameCueMs ? second[j] : null;
+                // Read by the second model alone: kept, as a line only the first one read is.
+                if (!only.Lines.Any(l => l.Any(char.IsLetterOrDigit))) return;
+                picked.Add(only);
+                previousLine = only.Lines[only.Lines.Count - 1];
+            }
+            for (var i = 0; i < first.Count; i++)
+            {
+                var cue = first[i];
+                while (j < second.Count && second[j].StartMs < cue.StartMs - SameCueMs) AddOnlySecond(second[j++]);
+                var other = j < second.Count && Math.Abs(second[j].StartMs - cue.StartMs) <= SameCueMs ? second[j++] : null;
+                if (other != null)
+                {
+                    // The first model read two pictures as the same words and they became one cue, the second told them
+                    // apart: the second's cues are the pictures as they are.
+                    var until = i + 1 < first.Count ? Math.Min(cue.EndMs, first[i + 1].StartMs) : cue.EndMs;
+                    var inside = 0;
+                    while (j + inside < second.Count && second[j + inside].StartMs < until - SameCueMs) inside++;
+                    if (inside > 0)
+                    {
+                        AddOnlySecond(other);
+                        for (; inside > 0; inside--) AddOnlySecond(second[j++]);
+                        continue;
+                    }
+                }
                 if (other == null)
                 {
                     picked.Add(cue);
@@ -60,6 +82,7 @@ namespace Emby.Subremover.Core
                 }
                 picked.Add(chosen);
             }
+            while (j < second.Count) AddOnlySecond(second[j++]);
             return picked;
         }
 

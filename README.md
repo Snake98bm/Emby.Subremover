@@ -93,7 +93,7 @@ There is no setting that changes a video in place. To keep hardlinks, leave the 
 5. Click **Run now**. The status on the **Run** tab shows progress, and its log appears on the **Logs** tab.
 6. When the log looks right, turn the Test modes off (each covers only the steps in its name), set **Max videos to change per run** to a few, and run it again. Check those files in Emby before letting it do the rest.
 
-The task is also under **Settings → Scheduled Tasks → SubRemover**, where you can give it a schedule. Each run writes its own `subremover-….txt` log in Emby's log folder; logs are kept for 30 days (setting **Keep run logs for (days)**), and the newest 30 are always kept. `subremover-failures.log` (Errors tab) is a single file kept to about 1 MB: when it grows past that, its oldest lines are removed.
+The task is also under **Settings → Scheduled Tasks → SubRemover**, where you can give it a schedule. Each run writes its own `subremover-….txt` log in the folder SubTools-logs in Emby's plugin configurations folder; logs are kept for 30 days (setting **Keep run logs for (days)**), and the newest 30 are always kept. `subremover-failures.log` (Errors tab) is a single file kept to about 1 MB: when it grows past that, its oldest lines are removed.
 
 ## Build it yourself
 

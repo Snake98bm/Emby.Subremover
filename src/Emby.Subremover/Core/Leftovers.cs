@@ -66,7 +66,7 @@ namespace Emby.Subremover.Core
                     // The swap never finished: the video is (or is put back as) the original; a copy in the backup folder
                     // may be half written and goes. Side by side, the file at the backup's name is not this run's.
                     if (sideBySide) return null;
-                    File.Delete(backup);
+                    BackupManager.DeleteFile(backup);
                     return "deleted the backup copy " + backup + " an interrupted run had started; the video is unchanged";
                 }
                 // The new file is in place: the backup holds the original and goes on the list.
@@ -105,7 +105,7 @@ namespace Emby.Subremover.Core
                 if (!ours || !fileName.StartsWith(name, StringComparison.OrdinalIgnoreCase)) continue;
                 try
                 {
-                    File.Delete(file);
+                    BackupManager.DeleteFile(file);
                     deleted.Add(file);
                 }
                 catch

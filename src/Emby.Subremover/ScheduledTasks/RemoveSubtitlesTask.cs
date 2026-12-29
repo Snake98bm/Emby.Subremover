@@ -46,7 +46,7 @@ namespace Emby.Subremover.ScheduledTasks
             _libraryManager = libraryManager;
             _embyLog = logManager.GetLogger("SubRemover");
             _log = _embyLog;
-            _logDirectory = appPaths.LogDirectoryPath;
+            _logDirectory = Emby.Subremover.RunLog.FolderIn(appPaths.PluginConfigurationsPath);
             _failureLog = new FailureLog(_logDirectory);
             _configurations = appPaths.PluginConfigurationsPath;
             _json = json;
@@ -264,7 +264,7 @@ namespace Emby.Subremover.ScheduledTasks
                 _log.Warn("SubRemover: " + StateStore.LastFallback);
                 StateStore.LastFallback = null;
             }
-            var problem = Validate(options, LibraryFolders(_libraryManager, options));
+            var problem = Validate(options, LibraryFolders(_libraryManager, options), null, AllLibraryFolders(_libraryManager));
             if (problem != null)
             {
                 if (findTask != null) found = await findTask.ConfigureAwait(false);
@@ -931,14 +931,15 @@ namespace Emby.Subremover.ScheduledTasks
             }
         }
 
-        internal static string Validate(PluginOptions o, IEnumerable<string> libraryFolders, Func<string, bool> folderExists = null)
+        internal static string Validate(PluginOptions o, IEnumerable<string> libraryFolders, Func<string, bool> folderExists = null,
+            IEnumerable<string> everyLibraryFolder = null)
         {
             if (string.IsNullOrWhiteSpace(o.Libraries)) return "no libraries selected";
             var unreachable = Unreachable(libraryFolders, folderExists);
             if (unreachable != null) return unreachable + ". Nothing was changed";
             if (o.RunRemoveTracks && PlannerSettings.ParseLanguages(o.KeepLanguages).Count == 0) return "no languages to keep - refusing to remove every subtitle";
             if (o.BackupMode == BackupMode.BackupFolder && !Directory.Exists(o.BackupFolder)) return "backup folder '" + o.BackupFolder + "' does not exist";
-            if (o.BackupMode == BackupMode.BackupFolder) return BackupPaths.OverlapProblem(o.BackupFolder, libraryFolders);
+            if (o.BackupMode == BackupMode.BackupFolder) return BackupPaths.OverlapProblem(o.BackupFolder, everyLibraryFolder ?? libraryFolders);
             return null;
         }
 
@@ -1025,6 +1026,10 @@ namespace Emby.Subremover.ScheduledTasks
         internal static List<string> LibraryFolders(ILibraryManager libraryManager, PluginOptions options) =>
             SelectedLibraries(libraryManager, options).SelectMany(f => f.Locations ?? Array.Empty<string>()).Select(WithTrailingSeparator).ToList();
 
+        /// <summary>Every Emby library's folders, ticked here or not: Emby would list backups in any of them as videos.</summary>
+        internal static List<string> AllLibraryFolders(ILibraryManager libraryManager) =>
+            libraryManager.GetVirtualFolders().SelectMany(f => f.Locations ?? Array.Empty<string>()).Select(WithTrailingSeparator).ToList();
+
         private static string WithTrailingSeparator(string path)
         {
             if (path.EndsWith("/") || path.EndsWith("\\")) return path;
@@ -1044,9 +1049,16 @@ namespace Emby.Subremover.ScheduledTasks
             if (moves.Count == 0) return moves;
             store.Save(state);
             searchOcr?.ApplyMoves(moves);
+            MoveHashes(moves, log);
             log.Info($"SubRemover: {moves.Count} video{(moves.Count == 1 ? "" : "s")} moved since an earlier run; their records and backups now follow them" +
                      string.Concat(moves.Take(10).Select(m => $"\n    {m.From} -> {m.To}")) + (moves.Count > 10 ? $"\n    and {moves.Count - 10} more" : ""));
             return moves;
+        }
+
+        private static void MoveHashes(List<MovedVideos.Move> moves, ILogger log)
+        {
+            try { Plugin.Instance?.OriginalHashes?.ApplyMoves(moves.Select(m => new KeyValuePair<string, string>(m.From, m.To))); }
+            catch (Exception ex) { log.Warn($"SubRemover: couldn't move the original hashes of moved videos: {ex.Message}"); }
         }
 
         // Videos moved on the share keep their "already done" record, backup, "restored" mark and the subtitle files made
@@ -1059,6 +1071,7 @@ namespace Emby.Subremover.ScheduledTasks
             {
                 _store.Save(state);
                 _searchOcr.ApplyMoves(moves);
+                MoveHashes(moves, _log);
             }
             // One pre-built string: paths may contain braces.
             _log.Info($"SubRemover: {moves.Count} video{(moves.Count == 1 ? "" : "s")} moved since an earlier run" +

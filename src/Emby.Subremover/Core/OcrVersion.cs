@@ -68,7 +68,7 @@ namespace Emby.Subremover.Core
                 {
                     Stream = stream,
                     OutputPath = file,
-                    TesseractLanguage = Languages.TesseractCode(stream.Language),
+                    TesseractLanguage = Languages.TesseractCode(stream.Language, stream.KindName + " " + stream.Tag("language")),
                     SearchRecord = record
                 });
             }
@@ -183,6 +183,13 @@ namespace Emby.Subremover.Core
             list.RemoveAll(r => string.Equals(r.VideoPath, record.VideoPath, StringComparison.OrdinalIgnoreCase) && r.StreamIndex == record.StreamIndex);
             list.Add(record);
         });
+
+        /// <summary>Whether this file is noted as the OCR of that track.</summary>
+        public bool WasMadeFrom(string file, int streamIndex) =>
+            Load().Any(r => r.StreamIndex == streamIndex && string.Equals(r.FilePath, file, StringComparison.OrdinalIgnoreCase));
+
+        public bool IsCurrent(string file, int streamIndex, OcrModels chosen) =>
+            Load().Any(r => r.StreamIndex == streamIndex && string.Equals(r.FilePath, file, StringComparison.OrdinalIgnoreCase) && OcrVersion.IsCurrent(r, chosen));
 
         /// <summary>Videos that moved (same moves the main state follows): their records and files move along.</summary>
         public void ApplyMoves(IEnumerable<MovedVideos.Move> moves) => Update(list =>

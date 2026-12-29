@@ -27,6 +27,7 @@ namespace Emby.Subremover.Finder.Core
         private readonly string _path;
         private readonly IJsonSerializer _json;
         private Dictionary<string, SharedHashEntry> _loaded;
+        private Emby.Subremover.Core.FileStamp _version;
 
         public SharedHashStore(string configurationsFolder, IJsonSerializer json)
         {
@@ -38,15 +39,19 @@ namespace Emby.Subremover.Finder.Core
         {
             get
             {
-                if (_loaded != null) return _loaded;
+                // Read again when it changed: the steps that change videos add to it while a search is going.
+                var version = Emby.Subremover.Core.MovedVideos.StampOrNull(_path);
+                if (_loaded != null && (version == null ? _version == null : version.Matches(_version))) return _loaded;
                 try
                 {
                     var saved = File.Exists(_path) ? _json.DeserializeFromFile<Dictionary<string, SharedHashEntry>>(_path) : null;
                     _loaded = new Dictionary<string, SharedHashEntry>(saved ?? new Dictionary<string, SharedHashEntry>(), StringComparer.OrdinalIgnoreCase);
+                    _version = version;
                 }
                 catch (Exception)
                 {
-                    _loaded = new Dictionary<string, SharedHashEntry>(StringComparer.OrdinalIgnoreCase);
+                    // Being written right now: what was read before still holds.
+                    if (_loaded == null) _loaded = new Dictionary<string, SharedHashEntry>(StringComparer.OrdinalIgnoreCase);
                 }
                 return _loaded;
             }

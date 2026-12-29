@@ -1298,7 +1298,7 @@ define([], function () {
                 h('div', { class: 'sr-status', id: 'srErrorsStatus', role: 'status' }),
                 h('div', { id: 'srErrorsList' }),
                 h('h3', { text: 'What\'s been going on' }),
-                h('div', { class: 'sr-help', text: 'Every failure, skip and retry across runs, newest first (subremover-failures.log in Emby\'s log folder). Each line names the run log with the details.' }),
+                h('div', { class: 'sr-help', text: 'Every failure, skip and retry across runs, newest first (subremover-failures.log in the folder SubTools-logs in Emby\'s plugin configurations folder). Each line names the run log with the details.' }),
                 h('div', { class: 'sr-buttons' }, [
                     h('a', { class: 'sr-btn', id: 'srFailLogOpen', target: '_blank', rel: 'noopener', text: 'Open in a new window ↗' }),
                     h('a', { class: 'sr-btn', id: 'srFailLogDownload', text: '⬇ Download' })

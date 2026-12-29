@@ -106,6 +106,7 @@ namespace Emby.Subremover.Finder
                     F(nameof(FinderPluginOptions.UntaggedCounts)),
                     F(nameof(FinderPluginOptions.PictureSubtitlesCount)),
                     F(nameof(FinderPluginOptions.SkipMismatchedShows)),
+                    F(nameof(FinderPluginOptions.ConfirmedShowFolders)),
                     H("Which subtitles"),
                     F(nameof(FinderPluginOptions.HashOnly)),
                     F(nameof(FinderPluginOptions.AllowHearingImpaired)),
@@ -207,6 +208,11 @@ namespace Emby.Subremover.Finder
                 dto.Options = Accounts.DefaultOrder.Select(a => new FinderOptionDto { Value = a, Name = SourceName(a) }).ToList();
             }
             else if (IsSecret(p)) dto.Kind = "secret";
+            else if (p.GetCustomAttribute<EditMultilineAttribute>() is EditMultilineAttribute lines)
+            {
+                dto.Kind = "multiline";
+                dto.Lines = lines.LineCount;
+            }
             else dto.Kind = "text";
 
             if (p.GetCustomAttribute<VisibleConditionAttribute>() is VisibleConditionAttribute visible)
@@ -332,6 +338,9 @@ namespace Emby.Subremover.Finder
         public string Kind { get; set; }
         public int? Min { get; set; }
         public int? Max { get; set; }
+
+        /// <summary>How many lines a box for several lines shows.</summary>
+        public int? Lines { get; set; }
 
         /// <summary>A number setting's value on a new install, shown to the right of its box.</summary>
         public int? Default { get; set; }
