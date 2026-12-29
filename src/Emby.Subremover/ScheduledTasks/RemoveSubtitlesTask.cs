@@ -1045,9 +1045,11 @@ namespace Emby.Subremover.ScheduledTasks
             StateStore store, SearchOcrStore searchOcr, ILogger log)
         {
             var paths = FindVideos(libraryManager, options, null, log).Select(i => i.Path).ToList();
+            var seen = state.RenamesSeen;
             var moves = MovedVideos.Reconnect(state, paths, File.Exists, MovedVideos.StampOrNull);
-            if (moves.Count == 0) return moves;
+            if (moves.Count == 0 && state.RenamesSeen == seen) return moves;
             store.Save(state);
+            if (moves.Count == 0) return moves;
             searchOcr?.ApplyMoves(moves);
             MoveHashes(moves, log);
             log.Info($"SubRemover: {moves.Count} video{(moves.Count == 1 ? "" : "s")} moved since an earlier run; their records and backups now follow them" +
@@ -1065,11 +1067,12 @@ namespace Emby.Subremover.ScheduledTasks
         // for them. In test mode only the preview copy changes.
         private void FollowMovedVideos(SubremoverState state, IList<BaseItem> items, bool dryRun)
         {
+            var seen = state.RenamesSeen;
             var moves = MovedVideos.Reconnect(state, items.Select(i => i.Path).ToList(), File.Exists, MovedVideos.StampOrNull);
+            if (!dryRun && (moves.Count > 0 || state.RenamesSeen != seen)) _store.Save(state);
             if (moves.Count == 0) return;
             if (!dryRun)
             {
-                _store.Save(state);
                 _searchOcr.ApplyMoves(moves);
                 MoveHashes(moves, _log);
             }

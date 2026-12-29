@@ -43,6 +43,7 @@ namespace Emby.Subremover
             _logDirectory = RunLog.FolderIn(applicationHost.Resolve<IApplicationPaths>().PluginConfigurationsPath);
             try { RunLog.MoveOldLogs(applicationHost.Resolve<IApplicationPaths>().LogDirectoryPath, _logDirectory); } catch (Exception) { }
             RewriteList.Own = RewriteList.PathIn(applicationHost.Resolve<IApplicationPaths>().PluginConfigurationsPath, RewriteList.SubToolsFile);
+            RenameList.Own = RewriteList.PathIn(applicationHost.Resolve<IApplicationPaths>().PluginConfigurationsPath, RenameList.FileName);
             OtherPlugin = new Core.OtherPluginRecord(applicationHost.Resolve<IApplicationPaths>().PluginConfigurationsPath, applicationHost.Resolve<IJsonSerializer>());
             OriginalHashes = new OriginalHashStore(applicationHost.Resolve<IApplicationPaths>().PluginConfigurationsPath, applicationHost.Resolve<IJsonSerializer>());
             _state = new StateStore(applicationHost.Resolve<IApplicationPaths>().PluginConfigurationsPath, applicationHost.Resolve<IJsonSerializer>());

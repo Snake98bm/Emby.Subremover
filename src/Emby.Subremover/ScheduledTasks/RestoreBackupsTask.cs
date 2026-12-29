@@ -151,7 +151,7 @@ namespace Emby.Subremover.ScheduledTasks
             {
                 try
                 {
-                    if (File.Exists(later.BackupPath)) File.Delete(later.BackupPath);
+                    if (File.Exists(later.BackupPath)) BackupManager.DeleteFile(later.BackupPath);
                     else if (Storage.MayBeOffline(later.BackupPath)) continue;
                     state.Backups.Remove(later);
                     _log.Info("SubRemover: deleted the later backup {0}: it held an already changed copy of {1}", later.BackupPath, path);
