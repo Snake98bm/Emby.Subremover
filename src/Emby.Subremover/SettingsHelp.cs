@@ -234,7 +234,8 @@ namespace Emby.Subremover
                 "\"Created and Encoded by…\", \"Synchro: …\", after any '-', '=' or '[' in front. Only at the start of a line, so " +
                 "dialogue like \"He was corrected by his teacher\" stays. Also an uploader's contact line anywhere in the file: one with " +
                 "an e-mail address (name@site.com) or an international phone number (+ and 10 or more digits), which dialogue never " +
-                "reads out in full."),
+                "reads out in full. Also \"… Encoded By …\" at the start or end of the file, and a ripper's tag that is typed out letter by " +
+                "letter during the film (\"©\", \"© P\", \"© P@\"…)."),
             (SettingsTabId.SubtitleFiles, "...also remove TV captioning credits",
                 "The credits broadcast captions end with, like \"Captioned by Media Access Group at WGBH access.wgbh.org\" or " +
                 "\"Captioning sponsored by …\". They're part of the original captions, not ads, so they stay unless this is on."),
@@ -244,8 +245,10 @@ namespace Emby.Subremover
                 "file and line by line. Remove takes it out, backing each file up, and logs every line it took out. Open the log " +
                 "opens the last one's log in a new window (also on the Logs tab). " +
                 "Neither changes a video, and neither runs next to a run or a restore. Both also look for ads the list misses: a " +
-                "web or e-mail address, or a credit-like line at the start or end, in at least two different films or shows. One " +
-                "show's own plug for its website isn't suggested. 'Times found' is how many subtitle lines have it, over all files. The suggestions stay until the next " +
+                "web or e-mail address, or a credit-like line at the start or end, in at least two different films or shows. One film is " +
+                "enough for a web address or a release credit (\"… subs\", \"Adaptation: …\", \"23.976\") in the first or last three cues " +
+                "or the first 20 seconds. An early line that is only music, a sound or dialogue isn't suggested, and neither is an address " +
+                "said in the middle of a film or one show's own plug for its website. 'Times found' is how many subtitle lines have it, over all files. The suggestions stay until the next " +
                 "Test run or Remove, also when Emby restarts. Tick the suggestions you want, click Add to the list, then " +
                 "Save. Also under Scheduled Tasks → SubTools, where it follows the Test mode for steps 3 to 5 (Run tab)."),
             (SettingsTabId.SubtitleFiles, "Fix subtitle file timing",

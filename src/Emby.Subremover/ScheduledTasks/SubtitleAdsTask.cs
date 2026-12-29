@@ -150,7 +150,7 @@ namespace Emby.Subremover.ScheduledTasks
             _suggestions.Replace(suggestions);
             if (suggestions.Count > 0)
             {
-                log.Info("SubRemover: text in subtitle files the 'Text to remove' list misses (in 2+ films or shows); add it with " +
+                log.Info("SubRemover: text in subtitle files the 'Text to remove' list misses; add it with " +
                          "'Suggested text' on the Subtitle files tab:" +
                          string.Concat(suggestions.Select(s => $"\n    {s.Entry} ({s.Times} times in {s.Titles}): e.g. \"{s.Example}\" in " +
                                                               string.Join(", ", s.TitleNames.Take(5)) + (s.Titles > 5 ? $" and {s.Titles - 5} more" : ""))));

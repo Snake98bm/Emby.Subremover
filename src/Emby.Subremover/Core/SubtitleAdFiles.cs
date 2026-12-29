@@ -118,7 +118,7 @@ namespace Emby.Subremover.Core
             {
                 var file = SrtAdCleaner.Read(path);
                 var result = SrtAdCleaner.Clean(file.Text, _rules);
-                Suggestions.Add(SubtitleAdSuggestions.TitleOf(path), result);
+                Suggestions.Add(SubtitleAdSuggestions.TitleOf(path), result, SubtitleAdSuggestions.IsShow(path));
                 if (result.Removed.Count > 0 && (result.TooMuch || file.Lossy))
                 {
                     _log.Warn($"SubRemover: {path} was left as it is: " + (file.Lossy ? "its text is damaged, and writing it back would lose letters"

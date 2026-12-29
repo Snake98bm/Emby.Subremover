@@ -44,9 +44,18 @@ namespace Emby.Subremover.Finder.Core
         // has them mostly as a sentence carried over from the line before ("...the downdraft / created by a helicopter,"), so
         // they only count with a capital letter and a name after "by", not "the", "a" or "what's".
         internal static readonly Regex WeakCredit = new Regex(
-            @"^(?:translation|translated|timing|timed|ripped|encoded|corrected|edited|edits?|created|shared|uploaded|provided|" +
+            @"^(?:translation|translated|timing|timed|ripped|(?:re-?)?encoded|corrected|edited|edits?|created|shared|uploaded|provided|" +
             @"initial\s+edits?|final\s+edit)\b[^.!?]{0,40}?\bby\b",
             Options, RegexTimeout);
+
+        // "Exclusive UHD REGRADED BluRay Encoded By SOMEONE": further on in the line, only near the start or end of the file.
+        private static readonly Regex EncodedBy = new Regex(@"\b(?:re-?)?encoded\s+by\b", Options, RegexTimeout);
+
+        private static bool IsEncoderTag(string line)
+        {
+            var m = EncodedBy.Match(line);
+            return m.Success && char.IsUpper(line[m.Index]) && AName(line.Substring(m.Index + m.Length), true);
+        }
 
         private static readonly Regex NotAName = new Regex(
             @"^\W*(?:the|a|an|what|what's|whatever|whoever|doing|being|using|making|his|her|him|their|them|" +
@@ -145,11 +154,17 @@ namespace Emby.Subremover.Finder.Core
                 else _rules.Add(new Rule { Entry = entry, Regex = regex });
             }
             Problems = problems;
-            Signature = string.Join("\n", entries) + $"\ncredits={credits}\ncaptions={captionCredits}";
+            Signature = string.Join("\n", entries) + $"\ncredits={credits}\ncaptions={captionCredits}\nbuiltin={BuiltInVersion}";
         }
+
+        /// <summary>Release credits go too.</summary>
+        public bool Credits => _credits;
 
         /// <summary>Entries that are skipped, each with the reason, for the run log.</summary>
         public IReadOnlyList<string> Problems { get; }
+
+        // One more whenever the built-in patterns change, so files checked by an older version are checked again.
+        private const int BuiltInVersion = 2;
 
         /// <summary>Changes whenever what's removed changes, so files checked before are checked again.</summary>
         public string Signature { get; }
@@ -229,6 +244,7 @@ namespace Emby.Subremover.Finder.Core
                 // An uploader's contact line: "© P@rM!NdeR ™ Mobile - +919815899536 EMail - name@hotmail.com". Dialogue
                 // doesn't read out a whole e-mail address or a 10-digit international number.
                 if (_credits && (atEdge ? ContactDetails.IsMatch(line) : alone && OnlyContact(line))) return "contact details";
+                if (_credits && atEdge && IsEncoderTag(line)) return "credit";
                 if (SiteAd.IsMatch(line)) return "ad for a streaming site";
             }
             catch (RegexMatchTimeoutException)
@@ -247,6 +263,14 @@ namespace Emby.Subremover.Finder.Core
         public string Rule { get; set; }
     }
 
+    /// <summary>A cue that stays: its position from 1, when it starts, and its lines without markup.</summary>
+    public sealed class KeptCue
+    {
+        public int Number { get; set; }
+        public double Seconds { get; set; }
+        public List<string> Lines { get; set; }
+    }
+
     public sealed class SrtCleanResult
     {
         public string Text { get; set; }
@@ -256,8 +280,8 @@ namespace Emby.Subremover.Finder.Core
         /// <summary>So many cues would go that it can't be ads (or nothing would be left): the file must stay as it is.</summary>
         public bool TooMuch => Removed.Count > 0 && (Removed.Count >= Cues || (Removed.Count > 5 && Removed.Count * 5 > Cues));
 
-        /// <summary>The text of every cue that stays, with its position, for the suggestions.</summary>
-        public List<(int Number, string Text)> Kept { get; } = new List<(int, string)>();
+        /// <summary>Every cue that stays, with its position, for the suggestions.</summary>
+        public List<KeptCue> Kept { get; } = new List<KeptCue>();
     }
 
     /// <summary>Takes the cues the rules call ads out of an .srt file's text; everything else stays exactly as it was.</summary>
@@ -281,6 +305,16 @@ namespace Emby.Subremover.Finder.Core
 
         /// <summary>First and last cues that count as the edge of a film, where release credits are.</summary>
         public const int EdgeCues = 8;
+
+        private static readonly Regex StartTime = new Regex(@"^[ \t\uFEFF]*(\d{1,3}):(\d{1,2}):(\d{1,2})", RegexOptions.CultureInvariant);
+
+        // When a cue starts, in whole seconds; a time in another form counts as late.
+        private static double SecondsOf(string timing)
+        {
+            var m = StartTime.Match(timing);
+            int Part(int i) => int.Parse(m.Groups[i].Value, System.Globalization.CultureInfo.InvariantCulture);
+            return m.Success ? Part(1) * 3600 + Part(2) * 60 + Part(3) : double.MaxValue;
+        }
 
         private struct Line
         {
@@ -316,6 +350,21 @@ namespace Emby.Subremover.Finder.Core
             return lines;
         }
 
+        private const int TagCues = 10;
+
+        // A ripper's tag typed out letter by letter, several times in the film: "©", "© P", "© P@", ... "© P@rM!NdeR". The
+        // longest line that starts with ©, if at least ten cues are it or the beginning of it. Lyrics whose note was read as
+        // a © are all different, so they never are.
+        private static string TypedTag(List<List<string>> texts)
+        {
+            var tag = texts.Where(t => t.Count == 1 && t[0][0] == '\u00A9').Select(t => t[0]).OrderByDescending(t => t.Length).FirstOrDefault();
+            return tag != null && tag.Length >= 6 && texts.Count(t => IsPartOf(tag, t)) >= TagCues
+                   && texts.Where(t => IsPartOf(tag, t)).Select(t => t[0]).Distinct().Count() >= 3 ? tag : null;
+        }
+
+        private static bool IsPartOf(string tag, List<string> text) =>
+            text.Count == 1 && text[0][0] == '\u00A9' && tag.StartsWith(text[0], StringComparison.Ordinal);
+
         /// <summary>
         /// A cue starts at every timing line (with the number above it), as players read the file, whether or not a blank line
         /// comes before it. What stays is copied from the file as it is; only the cue numbers are counted again.
@@ -347,17 +396,25 @@ namespace Emby.Subremover.Finder.Core
 
             var result = new SrtCleanResult { Cues = cues.Count, Text = srt };
             var kept = new List<Cue>();
-            for (var c = 0; c < cues.Count; c++)
+            var texts = new List<List<string>>();
+            foreach (var cue in cues)
             {
-                var cue = cues[c];
                 var plain = new List<string>();
                 for (var i = cue.TimingLine + 1; i < lines.Count && lines[i].Start < cue.End; i++)
                 {
                     var text = Unprintable.Replace(Markup.Replace(lines[i].Text, ""), "").Trim();
                     if (text.Length > 0) plain.Add(text);
                 }
+                texts.Add(plain);
+            }
+            var tag = rules.Credits ? TypedTag(texts) : null;
+            for (var c = 0; c < cues.Count; c++)
+            {
+                var cue = cues[c];
+                var plain = texts[c];
                 var edge = c < EdgeCues || c >= cues.Count - EdgeCues;
-                var rule = plain.Select(l => rules.Match(l, edge, plain.Count == 1)).FirstOrDefault(r => r != null);
+                var rule = plain.Select(l => rules.Match(l, edge, plain.Count == 1)).FirstOrDefault(r => r != null)
+                           ?? (tag != null && IsPartOf(tag, plain) ? "a ripper's tag" : null);
                 if (rule != null)
                 {
                     result.Removed.Add(new RemovedCue
@@ -369,7 +426,7 @@ namespace Emby.Subremover.Finder.Core
                     });
                     continue;
                 }
-                result.Kept.Add((c + 1, string.Join(" ", plain)));
+                result.Kept.Add(new KeptCue { Number = c + 1, Seconds = SecondsOf(lines[cue.TimingLine].Text), Lines = plain });
                 kept.Add(cue);
             }
             if (result.Removed.Count == 0) return result;
@@ -461,93 +518,5 @@ namespace Emby.Subremover.Finder.Core
         }
 
         public static byte[] Encode(SrtFile file, string text) => file.Preamble.Concat(file.Encoding.GetBytes(text)).ToArray();
-    }
-
-    /// <summary>One line "Find ads in subtitle files" suggests for the "Text to remove" list.</summary>
-    public sealed class SubtitleAdSuggestion
-    {
-        public string Entry { get; set; }
-        public int Titles { get; set; }
-        public string Example { get; set; }
-        public List<string> TitleNames { get; set; } = new List<string>();
-    }
-
-    /// <summary>
-    /// Looks through what the list leaves for ads it misses: a web address, an e-mail address, or a credit-like line at the
-    /// start or end of the file, that turns up in at least two different films or shows. One show's own plug for its
-    /// website ("Log on to discovery.com/myshow") is in one show only, so it's never suggested.
-    /// </summary>
-    public sealed class SubtitleAdSuggestions
-    {
-        public const int MinTitles = 2;
-        public const int MostShown = 30;
-
-        private static readonly Regex Domain = new Regex(
-            @"(?<![\w.@-])(?:https?://)?(?:www\.)?((?:[a-z0-9][a-z0-9-]*\.)+(?:com|net|org|info|biz|co|io|me|to|tv|cc|ws|ru|xyz|club|link|site|online|app|pl|ro|gr|tk|pt|br|fr|de|it|es|nl|se|in|uk))(?![\w-])",
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-
-        private static readonly Regex Email = new Regex(@"[\w.+-]+@([\w-]+\.)+[a-z]{2,}", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-
-        private static readonly Regex CreditWords = new Regex(
-            @"\b(?:by|subtitles?|subs|sync\w*|download\w*|visit|support|subscribe|rate|watch|uploaded|ripped|encoded|team|presents?)\b",
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-
-        private sealed class Candidate
-        {
-            public string Example;
-            public readonly HashSet<string> Titles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        }
-
-        private readonly Dictionary<string, Candidate> _found = new Dictionary<string, Candidate>(StringComparer.OrdinalIgnoreCase);
-        private readonly object _lock = new object();
-
-        /// <param name="title">The film or show the file belongs to.</param>
-        public void Add(string title, SrtCleanResult result)
-        {
-            foreach (var (number, text) in result.Kept)
-            {
-                if (text.Length < 6 || text.Length > 160) continue;
-                string entry = null;
-                var domain = Domain.Match(text);
-                if (domain.Success) entry = domain.Groups[1].Value.ToLowerInvariant();
-                else if (Email.IsMatch(text)) entry = text;
-                else if ((number <= 3 || number > result.Cues - 3) && CreditWords.IsMatch(text)) entry = text;
-                if (entry == null) continue;
-                lock (_lock)
-                {
-                    if (!_found.TryGetValue(entry, out var c)) _found[entry] = c = new Candidate { Example = text };
-                    if (c.Titles.Count < 50) c.Titles.Add(title);
-                }
-            }
-        }
-
-        public List<SubtitleAdSuggestion> Waiting(SubtitleAdRules current)
-        {
-            lock (_lock)
-            {
-                return _found
-                    .Where(f => f.Value.Titles.Count >= MinTitles)
-                    // Takes nothing the list doesn't already, and passes the same checks as anything typed into it.
-                    .Where(f => current.Match(f.Key) == null && new SubtitleAdRules(f.Key, false, false).Problems.Count == 0)
-                    .OrderByDescending(f => f.Value.Titles.Count).ThenBy(f => f.Key, StringComparer.OrdinalIgnoreCase)
-                    .Take(MostShown)
-                    .Select(f => new SubtitleAdSuggestion
-                    {
-                        Entry = f.Key, Titles = f.Value.Titles.Count, Example = f.Value.Example,
-                        TitleNames = f.Value.Titles.OrderBy(t => t, StringComparer.OrdinalIgnoreCase).ToList()
-                    })
-                    .ToList();
-            }
-        }
-
-        /// <summary>"My Show" for "\\nas\Shows\My Show\Season 01\x.srt", "My Movie (2020)" for "\\nas\Movies\My Movie (2020)\x.srt".</summary>
-        public static string TitleOf(string path)
-        {
-            var folder = Path.GetDirectoryName(path) ?? string.Empty;
-            var name = Path.GetFileName(folder);
-            if (Regex.IsMatch(name ?? "", @"^(season|series|staffel|saison|temporada|specials?)\b", RegexOptions.IgnoreCase))
-                name = Path.GetFileName(Path.GetDirectoryName(folder) ?? string.Empty);
-            return string.IsNullOrEmpty(name) ? path : name;
-        }
     }
 }
