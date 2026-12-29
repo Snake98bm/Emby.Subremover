@@ -114,6 +114,9 @@ namespace Emby.Subremover.Core
         /// <summary>Videos put back by the restore task. They are left alone until "Re-check every video" is used.</summary>
         public List<string> Restored { get; set; } = new List<string>();
 
+        /// <summary>Up to when MediaHealth's list of renames (<see cref="RenameList"/>) was followed, in UTC ticks. 0: never yet.</summary>
+        public long RenamesSeen { get; set; }
+
         /// <summary>The video being changed right now, so leftovers can be cleaned up if Emby stops mid-way.</summary>
         public string InProgress { get; set; }
 
@@ -215,6 +218,7 @@ namespace Emby.Subremover.Core
             var copy = new SubremoverState
             {
                 SettingsSignature = SettingsSignature,
+                RenamesSeen = RenamesSeen,
                 Processed = new Dictionary<string, FileStamp>(Processed, StringComparer.OrdinalIgnoreCase),
                 Restored = new List<string>(Restored),
                 // Copies: a test run may point them at moved videos, and that mustn't reach the real list.

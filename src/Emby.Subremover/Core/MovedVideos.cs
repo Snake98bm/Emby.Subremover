@@ -26,6 +26,108 @@ namespace Emby.Subremover.Core
         /// <returns>Each video that was found at a new path, once.</returns>
         public static List<Move> Reconnect(SubremoverState state, IReadOnlyCollection<string> current, Func<string, bool> exists, Func<string, FileStamp> stampOf)
         {
+            var renamed = FollowRenames(state, exists);
+            var moves = ReconnectByName(state, current, exists, stampOf);
+            // Renamed by MediaHealth and moved again since: one step for the caller.
+            foreach (var r in renamed)
+            {
+                var again = moves.FirstOrDefault(m => Paths.Equals(m.From, r.To));
+                if (again == null) continue;
+                r.To = again.To;
+                moves.Remove(again);
+            }
+            return renamed.Concat(moves).ToList();
+        }
+
+        /// <summary>
+        /// MediaHealth renames folders (a wrong year or title) and episodes. Its list says which name became which, so
+        /// everything on record follows, also where two episodes swapped names and nothing looks gone.
+        /// </summary>
+        internal static List<Move> FollowRenames(SubremoverState state, Func<string, bool> exists)
+        {
+            var none = new List<Move>();
+            var seen = state.RenamesSeen;
+            // Renames from before this version were followed by file name, or not at all: only later ones count.
+            if (seen == 0) { state.RenamesSeen = DateTime.UtcNow.Ticks; return none; }
+            var batches = RenameList.Read(seen);
+            if (batches == null || batches.Count == 0) return none;
+            state.RenamesSeen = batches.Max(b => b.TicksUtc);
+
+            // All batches as one step: where each first name ended up.
+            var map = new Dictionary<string, string>(Paths);
+            foreach (var batch in batches.OrderBy(b => b.TicksUtc))
+            {
+                var next = new Dictionary<string, string>(Paths);
+                foreach (var m in map) next[m.Key] = batch.Paths.TryGetValue(m.Value, out var on) ? on : m.Value;
+                var reached = new HashSet<string>(map.Values, Paths);
+                foreach (var p in batch.Paths) if (!reached.Contains(p.Key) && !next.ContainsKey(p.Key)) next[p.Key] = p.Value;
+                map = next;
+            }
+            // Put back by hand since: the old name is there again and the new one isn't.
+            foreach (var m in map.ToList())
+                if (Paths.Equals(m.Key, m.Value) || exists(m.Key) && !exists(m.Value)) map.Remove(m.Key);
+            if (map.Count == 0) return none;
+
+            var followed = new HashSet<string>(Paths);
+            string To(string path)
+            {
+                if (path == null || !map.TryGetValue(path, out var to)) return path;
+                followed.Add(path);
+                return to;
+            }
+            void Keys<T>(Dictionary<string, T> records, Func<string, string> to)
+            {
+                var all = records.ToList();
+                // Taken out first: one video's new name can be another's old one.
+                var moving = all.Select(r => new KeyValuePair<string, T>(to(r.Key), r.Value)).ToList();
+                if (all.Zip(moving, (a, b) => a.Key == b.Key).All(same => same)) return;
+                foreach (var r in all.Zip(moving, (a, b) => new { a.Key, New = b.Key }).Where(r => r.Key != r.New)) records.Remove(r.Key);
+                foreach (var r in all.Zip(moving, (a, b) => new { a.Key, New = b.Key, b.Value }).Where(r => r.Key != r.New)) records[r.New] = r.Value;
+            }
+            Keys(state.Processed, To);
+            Keys(state.Failures, To);
+            Keys(state.OcrWaiting, To);
+            Keys(state.BetterWanted, To);
+            Keys(state.WaitingForChange, To);
+
+            // Subtitle files are renamed with their video: "Film (2008).eng.srt" is now "Film (2010).eng.srt".
+            string File(string subtitle)
+            {
+                var folder = Path.GetDirectoryName(subtitle);
+                foreach (var m in map)
+                {
+                    if (!Paths.Equals(Path.GetDirectoryName(m.Key), folder)) continue;
+                    var stem = Path.GetFileNameWithoutExtension(m.Key);
+                    var name = Path.GetFileName(subtitle);
+                    if (!name.StartsWith(stem + ".", StringComparison.OrdinalIgnoreCase)) continue;
+                    var to = Path.Combine(Path.GetDirectoryName(m.Value), Path.GetFileNameWithoutExtension(m.Value) + name.Substring(stem.Length));
+                    if (!exists(subtitle) || exists(to)) return to;
+                }
+                return subtitle;
+            }
+            Keys(state.AdChecked, File);
+            Keys(state.TimingChecked, File);
+            Keys(state.OcrFiles, File);
+            state.MadeFiles = state.MadeFileSet().Select(File).ToList();
+            foreach (var wanted in state.BetterWanted.Values.Where(w => w?.OffFiles != null)) wanted.OffFiles = wanted.OffFiles.Select(File).ToList();
+            for (var i = 0; i < state.Restored.Count; i++) state.Restored[i] = To(state.Restored[i]);
+            foreach (var backup in state.Backups.Where(b => b.OriginalPath != null && map.ContainsKey(b.OriginalPath)).ToList())
+            {
+                var old = backup.OriginalPath;
+                backup.OriginalPath = To(old);
+                if (backup.BackupPath == null || !Paths.Equals(Path.GetDirectoryName(backup.BackupPath), Path.GetDirectoryName(old))) continue;
+                // Next to the video: under its new name, or still under the old one in the renamed folder.
+                var name = Path.GetFileName(backup.BackupPath);
+                var folder = Path.GetDirectoryName(backup.OriginalPath);
+                var renamed = name.StartsWith(Path.GetFileName(old), StringComparison.OrdinalIgnoreCase)
+                    ? Path.Combine(folder, Path.GetFileName(backup.OriginalPath) + name.Substring(Path.GetFileName(old).Length)) : null;
+                backup.BackupPath = new[] { renamed, Path.Combine(folder, name) }.FirstOrDefault(p => p != null && exists(p)) ?? backup.BackupPath;
+            }
+            return followed.Select(f => new Move { From = f, To = map[f] }).ToList();
+        }
+
+        private static List<Move> ReconnectByName(SubremoverState state, IReadOnlyCollection<string> current, Func<string, bool> exists, Func<string, FileStamp> stampOf)
+        {
             var now = new HashSet<string>(current, Paths);
             var byName = current.GroupBy(Path.GetFileName, Paths).ToDictionary(g => g.Key, g => g.ToList(), Paths);
             List<string> SameName(string old) => byName.TryGetValue(Path.GetFileName(old), out var found) ? found : new List<string>();
