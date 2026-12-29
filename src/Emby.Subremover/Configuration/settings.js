@@ -606,7 +606,7 @@ define([], function () {
                     h('td', {}, [b]),
                     h('td', {}, [h('div', { class: 'sr-file', text: s.Entry }), h('div', { class: 'sr-folder', text: 'e.g. "' + s.Example + '"' })]),
                     h('td', { text: s.Times.toLocaleString() }),
-                    h('td', {}, [h('div', { text: s.Titles + ' films or shows' }), h('div', { class: 'sr-folder', text: s.TitleNames })])
+                    h('td', {}, [h('div', { text: s.Titles + (s.Titles === 1 ? ' film or show' : ' films or shows') }), h('div', { class: 'sr-folder', text: s.TitleNames })])
                 ]));
             });
             var add = h('button', { type: 'button', class: 'sr-btn', text: 'Add ticked to the list', onclick: function () {
