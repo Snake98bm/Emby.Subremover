@@ -36,7 +36,7 @@ namespace Emby.Subremover
         /// <summary>Its video file needs a change, but this run has changed as many as it may: a later run does it.</summary>
         OverLimit,
 
-        /// <summary>Its media share went away while the run was going: the next run does it. Not a failure of the video.</summary>
+        /// <summary>Its media share went away while the run was going: done once it's back, or by the next run. Not a failure of the video.</summary>
         ShareAway
     }
 
@@ -429,7 +429,14 @@ namespace Emby.Subremover
 
             // The plan was made for the file as it was checked. A new copy put in its place since (Radarr, a new rip)
             // needs a plan of its own: the next run makes it.
-            if (video.Stamp != null && !video.Stamp.Matches(FileStamp.OrNull(path)))
+            var now = video.Stamp != null ? FileStamp.OrNull(path) : null;
+            if (video.Stamp != null && now == null)
+            {
+                // Not there at all: its share went away since the check (the run then does it later), or it was moved.
+                NoteProblem(path, "the file couldn't be reached any more when its turn came");
+                return Outcome.Failed;
+            }
+            if (video.Stamp != null && !video.Stamp.Matches(now))
             {
                 _log.Info("SubRemover: {0} changed after it was checked (replaced by a new copy?); leaving it for the next run", path);
                 return Outcome.NothingToDo;
@@ -448,9 +455,11 @@ namespace Emby.Subremover
             {
                 // Catches temp files from any step that was cancelled or failed part-way.
                 foreach (var file in Leftovers.Clean(path)) _log.Debug("SubRemover: deleted leftover {0}", file);
+                // With the share away nothing could be tidied up: noted still, so it's done once the share is back.
+                var reached = Directory.Exists(Path.GetDirectoryName(path));
                 lock (state)
                 {
-                    state.InProgress = null;
+                    if (reached) state.InProgress = null;
                     store.Save(state);
                 }
             }
@@ -920,7 +929,8 @@ namespace Emby.Subremover
                 // replaced while ffmpeg ran: the new file holds the old copy's tracks, so it must not take the new copy's place
                 if (checkedStamp != null && !checkedStamp.Matches(FileStamp.OrNull(path)))
                 {
-                    _log.Warn("SubRemover: {0} was replaced while it was being rewritten; the new copy was left as it is", path);
+                    if (FileStamp.OrNull(path) == null) _log.Warn("SubRemover: {0} couldn't be reached any more after it was rewritten; it was left as it is", path);
+                    else _log.Warn("SubRemover: {0} was replaced while it was being rewritten; the new copy was left as it is", path);
                     TryDelete(temp);
                     return false;
                 }
