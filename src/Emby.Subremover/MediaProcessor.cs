@@ -929,7 +929,8 @@ namespace Emby.Subremover
                 // replaced while ffmpeg ran: the new file holds the old copy's tracks, so it must not take the new copy's place
                 if (checkedStamp != null && !checkedStamp.Matches(FileStamp.OrNull(path)))
                 {
-                    _log.Warn("SubRemover: {0} was replaced while it was being rewritten; the new copy was left as it is", path);
+                    if (FileStamp.OrNull(path) == null) _log.Warn("SubRemover: {0} couldn't be reached any more after it was rewritten; it was left as it is", path);
+                    else _log.Warn("SubRemover: {0} was replaced while it was being rewritten; the new copy was left as it is", path);
                     TryDelete(temp);
                     return false;
                 }
