@@ -375,6 +375,9 @@ namespace Emby.Subremover.Finder.ScheduledTasks
 
             var stillNeeded = options.TestMode ? null : FinderModule.Instance?.StillNeeded;
             var speech = new SpeechReader(Emby.Subremover.Core.FfmpegRunner.FromEmby(_ffmpeg));
+            // A library folder that is already away while others are there isn't waited for: it may be gone for good.
+            // One pre-built string: paths may contain braces.
+            var share = new Emby.Subremover.Core.ShareWatch(Emby.Subremover.Core.ShareWatch.WorthWaitingFor(GoneFromEmby.Folders(_libraryManager)), line => log.Warn("SubFinder: " + line), waits: true);
             var finder = new SubtitleFinder(sources, record, state, settings, log, log.FileName)
             {
                 // In a side-by-side SubTools run, reading a video's audio waits for that video and a heavy NAS slot.
@@ -388,6 +391,9 @@ namespace Emby.Subremover.Finder.ScheduledTasks
                 Place = place,
                 SaveState = () => { store.Save(state); stillNeeded?.Save(); },
                 IsThere = File.Exists,
+                // The media share went away (a switch or the NAS restarts): looked at every few minutes until it's back.
+                ShareIsAway = path => !share.CanReach(path),
+                WaitForShare = (away, token) => share.WaitUntilBack(away, Emby.Subremover.Core.NowWorking.Queue.Find, token),
                 Saved = (video, path) =>
                 {
                     // In the count at once: with another language still missing it stays on the list.

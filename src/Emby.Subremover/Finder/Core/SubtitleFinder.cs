@@ -187,9 +187,27 @@ namespace Emby.Subremover.Finder.Core
         /// </summary>
         public Func<string, bool> IsThere { get; set; }
 
+        /// <summary>Whether a video's media share is away right now. Null: not asked.</summary>
+        public Func<string, bool> ShareIsAway { get; set; }
+
+        /// <summary>
+        /// Waits until the share of at least one of these videos is back; false when it stays away too long. Null: no
+        /// waiting, the next run looks again.
+        /// </summary>
+        public Func<IEnumerable<string>, CancellationToken, Task<bool>> WaitForShare { get; set; }
+
+        // The share of the video in hand went away: its turn starts again once it is back.
+        private bool _shareAway;
+
         private bool HasLeft(VideoRef video)
         {
             if (IsThere == null || IsThere(video.Path)) return false;
+            if (ShareIsAway?.Invoke(video.Path) == true)
+            {
+                _shareAway = true;
+                _stopVideo = true;
+                return true;
+            }
             Totals.NotThere++;
             _log.Info($"SubFinder: {video.Path} isn't there any more (moved, deleted, or its share is away); not put on the Not found list");
             return true;
@@ -237,14 +255,46 @@ namespace Emby.Subremover.Finder.Core
             var total = videos.Count;
             var position = 0;
             var lastSaved = DateTime.UtcNow;
-            await Pass(videos, false).ConfigureAwait(false);
+            // Videos whose media share is away: they get their turn once it is back.
+            var away = new List<VideoRef>();
+            await PassAndWait(videos, false).ConfigureAwait(false);
             if (_settings.RetryErrorsWhenDone && !_settings.TestMode && Totals.Stopped == null && givenUp.Count > 0)
             {
                 _log.Info($"SubFinder: no other video needs a download; trying the {givenUp.Count} skipped video{(givenUp.Count == 1 ? "" : "s")} on the Not found tab again, " +
                           $"up to {_settings.RetryErrorDownloads} download{(_settings.RetryErrorDownloads == 1 ? "" : "s")} each");
                 _perVideo = Math.Max(1, _settings.RetryErrorDownloads);
                 total += givenUp.Count;
-                await Pass(givenUp.ToList(), true).ConfigureAwait(false);
+                await PassAndWait(givenUp.ToList(), true).ConfigureAwait(false);
+            }
+
+            async Task PassAndWait(IList<VideoRef> list, bool again)
+            {
+                await Pass(list, again).ConfigureAwait(false);
+                while (away.Count > 0 && Totals.Stopped == null)
+                {
+                    SaveState?.Invoke();
+                    Place?.Save();
+                    if (WaitForShare == null || !await WaitForShare(away.Select(v => v.Path).ToList(), ct).ConfigureAwait(false))
+                    {
+                        Totals.Stopped = "the media folders couldn't be reached any more; the next run carries on";
+                        break;
+                    }
+                    var waited = away.ToList();
+                    away.Clear();
+                    _log.Info($"SubFinder: the media share is back; going on with the {waited.Count} video{(waited.Count == 1 ? "" : "s")} that waited for it");
+                    position -= waited.Count;
+                    await Pass(waited, again).ConfigureAwait(false);
+                }
+                Totals.NotThere += away.Count;
+                away.Clear();
+            }
+
+            void PutOff(VideoRef video, bool again)
+            {
+                away.Add(video);
+                if (!again) return;
+                Totals.Skipped++;
+                Totals.TriedAgain--;
             }
 
             async Task Pass(IList<VideoRef> list, bool again)
@@ -316,6 +366,11 @@ namespace Emby.Subremover.Finder.Core
                     _log.Warn($"SubFinder: couldn't tell which subtitles {video.Path} has ({ex.Message}); left for the next run");
                     continue;
                 }
+                if (languages == null && ShareIsAway?.Invoke(video.Path) == true)
+                {
+                    PutOff(video, again);
+                    continue;
+                }
                 if (languages == null)
                 {
                     // Its file isn't there: the share is off, or it was deleted and Emby hasn't noticed yet. That isn't
@@ -340,6 +395,7 @@ namespace Emby.Subremover.Finder.Core
                 _asked = false;
                 _waits = false;
                 _missedSource = false;
+                _shareAway = false;
                 using (Emby.Subremover.Core.NowWorking.Begin(Emby.Subremover.Core.NowWorking.Queue.Find, "Finding a subtitle for", video.Path))
                 foreach (var language in languages)
                 {
@@ -349,6 +405,12 @@ namespace Emby.Subremover.Finder.Core
                     if (_stopVideo) break;
                 }
                 (_log as RunLog)?.StopCapture();
+                if (_shareAway)
+                {
+                    Totals.Needed--;
+                    PutOff(video, again);
+                    continue;
+                }
                 if (_endRun != null)
                 {
                     Totals.Stopped = _endRun;
@@ -715,7 +777,7 @@ namespace Emby.Subremover.Finder.Core
                 return speech;
             }
 
-            if ((downloads > 0 || cantSave != null || offered == 0) && HasLeft(video)) return speech;
+            if ((downloads > 0 || cantSave != null || cantCheck != null || offered == 0) && HasLeft(video)) return speech;
             if (downloads > 0)
             {
                 Totals.FailedChecks++;

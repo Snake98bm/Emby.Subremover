@@ -36,7 +36,7 @@ namespace Emby.Subremover
         /// <summary>Its video file needs a change, but this run has changed as many as it may: a later run does it.</summary>
         OverLimit,
 
-        /// <summary>Its media share went away while the run was going: the next run does it. Not a failure of the video.</summary>
+        /// <summary>Its media share went away while the run was going: done once it's back, or by the next run. Not a failure of the video.</summary>
         ShareAway
     }
 
@@ -448,9 +448,11 @@ namespace Emby.Subremover
             {
                 // Catches temp files from any step that was cancelled or failed part-way.
                 foreach (var file in Leftovers.Clean(path)) _log.Debug("SubRemover: deleted leftover {0}", file);
+                // With the share away nothing could be tidied up: noted still, so it's done once the share is back.
+                var reached = Directory.Exists(Path.GetDirectoryName(path));
                 lock (state)
                 {
-                    state.InProgress = null;
+                    if (reached) state.InProgress = null;
                     store.Save(state);
                 }
             }

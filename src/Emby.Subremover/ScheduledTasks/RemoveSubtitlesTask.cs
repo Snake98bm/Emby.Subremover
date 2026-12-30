@@ -225,6 +225,13 @@ namespace Emby.Subremover.ScheduledTasks
             // The first step: find subtitles, before anything is removed or read by OCR. Not for a retry from the Errors
             // tab, which is about rewriting those videos. Side by side, it runs beside the other steps.
             string found = null;
+            // A failure of a video that was moved or deleted while the run was going isn't one.
+            var gonePaths = LibraryFolders(_libraryManager, options);
+            // One pre-built string: paths may contain braces.
+            var share = new ShareWatch(gonePaths, line => _log.Warn("SubRemover: " + line), waits: true);
+            // No media folder can be reached at the start: waited for like one that goes away later.
+            if (Unreachable(gonePaths) != null && gonePaths.Count(f => share.FailedByShare(f)) == gonePaths.Count)
+                await share.WaitUntilBack(gonePaths, NowWorking.Queue.Videos, cancellationToken).ConfigureAwait(false);
             if (options.RunFindSubtitles && !retry)
             {
                 if (continuing && checkpoint.SkipsFind(DateTime.UtcNow))
@@ -290,15 +297,20 @@ namespace Emby.Subremover.ScheduledTasks
             }
 
             var state = _store.Load();
-            if (state.InProgress != null)
+            // What a rewrite that was cut off left behind: by a hard stop of Emby, or by its share going away.
+            void TidyInterrupted()
             {
-                var repaired = Leftovers.RepairSwap(state);
-                if (repaired != null) _log.Warn("SubRemover: " + repaired);
-                if (Leftovers.PutBackOriginal(state.InProgress)) _log.Warn("SubRemover: put the original of {0} back; an interrupted run had set it aside", state.InProgress);
-                foreach (var file in Leftovers.Clean(state.InProgress)) _log.Info("SubRemover: deleted leftover {0} from an interrupted run", file);
-                state.InProgress = null;
-                _store.Save(state);
+                if (state.InProgress != null)
+                {
+                    var repaired = Leftovers.RepairSwap(state);
+                    if (repaired != null) _log.Warn("SubRemover: " + repaired);
+                    if (Leftovers.PutBackOriginal(state.InProgress)) _log.Warn("SubRemover: put the original of {0} back; an interrupted run had set it aside", state.InProgress);
+                    foreach (var file in Leftovers.Clean(state.InProgress)) _log.Info("SubRemover: deleted leftover {0} from an interrupted run", file);
+                    state.InProgress = null;
+                    _store.Save(state);
+                }
             }
+            TidyInterrupted();
 
             if (options.BackupMode == BackupMode.BackupFolder && !options.VideoStepsTestOnly)
             {
@@ -404,11 +416,10 @@ namespace Emby.Subremover.ScheduledTasks
             // Every failure of the run, for the one notification at its end.
             var failedForNotice = new List<(string Path, string Reason)>();
             var wholeRunProblem = false;
-            // A failure of a video that was moved or deleted while the run was going isn't one.
-            var gonePaths = LibraryFolders(_libraryManager, options);
-            // One pre-built string: paths may contain braces.
-            var share = new ShareWatch(gonePaths, line => _log.Error("SubRemover: " + line));
-            // Nor is one of a video whose share went away: the rest of that share waits for the next run.
+            // Videos whose share went away: done once it is back. Those cut off while being worked on may have left files behind.
+            var away = new List<BaseItem>();
+            var cutOff = new List<string>();
+            // Nor is a failure of such a video one.
             Outcome UnlessGone(string path, Outcome outcome, Exception error = null)
             {
                 if (outcome != Outcome.Failed) return outcome;
@@ -544,7 +555,8 @@ namespace Emby.Subremover.ScheduledTasks
                 if (outcome == Outcome.ShareAway)
                 {
                     // Not among the checked videos: its subtitle files can't be reached either.
-                    counts[outcome]++;
+                    away.Add(item);
+                    cutOff.Add(item.Path);
                     return;
                 }
                 if (unexpected == null) share.Worked(item.Path);
@@ -578,7 +590,7 @@ namespace Emby.Subremover.ScheduledTasks
                 Skip = item =>
                 {
                     if (!share.IsAway(item.Path)) return false;
-                    counts[Outcome.ShareAway]++;
+                    away.Add(item);
                     return true;
                 },
                 Check = (item, ct) => processor.Check(item, options, history, _store, ct),
@@ -614,6 +626,34 @@ namespace Emby.Subremover.ScheduledTasks
             try
             {
                 await queue.Run(items, atOnce, cancellationToken).ConfigureAwait(false);
+                // The share went away: look every few minutes, and do its videos when it is back.
+                while (away.Count > 0)
+                {
+                    // Emby may well be restarted while this waits.
+                    SaveCheckpoint();
+                    if (lanes != null) lanes.Videos = $"{away.Count} videos wait for the media share";
+                    ShowLanes();
+                    if (!await share.WaitUntilBack(away.Select(i => i.Path), NowWorking.Queue.Videos, cancellationToken).ConfigureAwait(false)) break;
+                    lock (state) if (!share.IsAway(state.InProgress)) TidyInterrupted();
+                    foreach (var path in cutOff.Where(p => !share.IsAway(p)).ToList())
+                    {
+                        cutOff.Remove(path);
+                        try
+                        {
+                            using (await RunSlots.EnterCurrent(path, false, cancellationToken).ConfigureAwait(false))
+                                foreach (var file in Leftovers.Clean(path)) _log.Info($"SubRemover: deleted leftover {file} from when the media share went away");
+                        }
+                        catch (IOException ex) { _log.Debug($"SubRemover: couldn't look for leftovers of {path}: {ex.Message}"); }
+                    }
+                    items = away.ToList();
+                    away.Clear();
+                    checkedBefore = total - items.Count;
+                    position = 0;
+                    _log.Info($"SubRemover: the media share is back; going on with the {items.Count} videos that waited for it");
+                    ShowChecked();
+                    await queue.Run(items, atOnce, cancellationToken).ConfigureAwait(false);
+                }
+                counts[Outcome.ShareAway] += away.Count;
             }
             catch (OperationCanceledException)
             {
@@ -688,10 +728,10 @@ namespace Emby.Subremover.ScheduledTasks
             }
             else
             {
-                var subtitleVideos = (checkpoint != null ? checkpoint.Checked.ToList() : checkedVideos).Where(share.CanReach);
+                var subtitleVideos = share.Reachable(checkpoint != null ? checkpoint.Checked.ToList() : checkedVideos, cancellationToken);
                 if (options.RemoveSubtitleAds || options.FixSubtitleTiming) Step = "cleaning up subtitle files";
                 if (options.RemoveSubtitleAds) RemoveSubtitleAds(options, state, subtitleVideos, cancellationToken);
-                if (options.FixSubtitleTiming) await FixSubtitleTiming(options, state, subtitleVideos, cancellationToken).ConfigureAwait(false);
+                if (options.FixSubtitleTiming) await FixSubtitleTiming(options, state, subtitleVideos, share, cancellationToken).ConfigureAwait(false);
             }
 
             // The whole run is done: nothing to continue.
@@ -832,8 +872,8 @@ namespace Emby.Subremover.ScheduledTasks
             {
                 ct.ThrowIfCancellationRequested();
                 if (!itemByPath.TryGetValue(path, out var item)) continue;
-                // It keeps waiting for its OCR.
-                if (!share.CanReach(path)) continue;
+                // Its share stays away: it keeps waiting for its OCR.
+                if (!share.CanReach(path) && !await share.WaitUntilBack(new[] { path }, NowWorking.Queue.Videos, ct).ConfigureAwait(false)) continue;
                 Outcome outcome;
                 string unexpected = null;
                 try
@@ -883,15 +923,8 @@ namespace Emby.Subremover.ScheduledTasks
                 }
             }
 
-            // A video whose share went away is passed over by both steps; the next run comes back to it.
-            IEnumerable<string> Reachable(IEnumerable<string> videos)
-            {
-                foreach (var video in videos)
-                {
-                    if (share.CanReach(video)) yield return video;
-                    else lanes.FileDone();
-                }
-            }
+            // A video whose share went away gets both steps once it is back.
+            IEnumerable<string> Reachable(IEnumerable<string> videos) => share.Reachable(videos, ct, lanes.FileDone);
 
             var videosIn = Reachable(feed.GetConsumingEnumerable());
             if (options.RemoveSubtitleAds && options.FixSubtitleTiming)
@@ -904,7 +937,7 @@ namespace Emby.Subremover.ScheduledTasks
                 });
                 try
                 {
-                    await FixSubtitleTiming(options, state, Counted(Reachable(toTiming.GetConsumingEnumerable())), ct).ConfigureAwait(false);
+                    await FixSubtitleTiming(options, state, Counted(Reachable(toTiming.GetConsumingEnumerable())), share, ct).ConfigureAwait(false);
                 }
                 finally
                 {
@@ -917,7 +950,7 @@ namespace Emby.Subremover.ScheduledTasks
             }
             else if (options.FixSubtitleTiming)
             {
-                await FixSubtitleTiming(options, state, Counted(videosIn), ct).ConfigureAwait(false);
+                await FixSubtitleTiming(options, state, Counted(videosIn), share, ct).ConfigureAwait(false);
             }
         }
 
@@ -1119,6 +1152,8 @@ namespace Emby.Subremover.ScheduledTasks
                         lastSaved = DateTime.UtcNow;
                     }
                 }
+                // Stopped while waiting for a share: the list just ended.
+                ct.ThrowIfCancellationRequested();
                 if (looked > 0 || files.Failed > 0)
                     _log.Info("SubRemover: ads in subtitle files" + (testOnly ? " (test mode)" : "") + ": " + files.Describe());
             }
@@ -1133,7 +1168,7 @@ namespace Emby.Subremover.ScheduledTasks
         // "Fix subtitle file timing": the .srt files of the videos this run checked, only videos with a file new or changed
         // since it was last measured (reading the audio is the slow part). Test mode only logs what it would do, unless it
         // lets subtitle files be cleaned up.
-        private async Task FixSubtitleTiming(PluginOptions options, SubremoverState state, IEnumerable<string> videos, CancellationToken ct)
+        private async Task FixSubtitleTiming(PluginOptions options, SubremoverState state, IEnumerable<string> videos, ShareWatch share, CancellationToken ct)
         {
             var testOnly = !options.ChangesSubtitleFiles;
             var files = new SubtitleTimingFiles(_runner, testOnly, options.DeleteOutOfSyncDuplicates, options.DeleteOtherVersionSubtitles, options.BackupMode, options.BackupFolder, _log, options.DeleteWayOffSubtitles);
@@ -1183,9 +1218,14 @@ namespace Emby.Subremover.ScheduledTasks
                             try
                             {
                                 // Side by side: this video only, and one of the heavy NAS slots for reading its audio.
-                                using (await RunSlots.EnterCurrentForAudio(video, ct).ConfigureAwait(false))
-                                using (NowWorking.Begin(NowWorking.Queue.SubtitleFiles, "Checking subtitle timing of", video))
-                                    await files.Check(video, state, true, ct).ConfigureAwait(false);
+                                // Measured again when the share went away meanwhile (what was finished isn't done twice).
+                                do
+                                {
+                                    using (await RunSlots.EnterCurrentForAudio(video, ct).ConfigureAwait(false))
+                                    using (NowWorking.Begin(NowWorking.Queue.SubtitleFiles, "Checking subtitle timing of", video))
+                                        await files.Check(video, state, true, ct).ConfigureAwait(false);
+                                }
+                                while (!share.CanReach(video) && await share.WaitUntilBack(new[] { video }, NowWorking.Queue.SubtitleFiles, ct).ConfigureAwait(false));
                             }
                             catch (OperationCanceledException)
                             {

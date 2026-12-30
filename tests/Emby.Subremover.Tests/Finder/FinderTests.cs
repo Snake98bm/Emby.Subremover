@@ -243,6 +243,49 @@ public sealed class SubtitleFinderTests : IDisposable
         return (finder, budgets);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Videos_whose_share_goes_away_get_their_turn_when_it_is_back(bool comesBack)
+    {
+        // Seen Dec 30: a switch restarted for its update in the middle of the night.
+        var videos = new[] { Video("Alpha"), Video("Bravo"), Video("Charlie") };
+        foreach (var v in videos) _own.Offer(v.Path, v.Path, Path.GetFileNameWithoutExtension(v.Path) + "-GRP", srt: _good);
+        var down = false;
+        var waited = 0;
+        var budget = new SourceBudget(_own, 20);
+        var finder = new SubtitleFinder(new List<SourceBudget> { budget }, _record, _state, new FinderSettings(), _log, "subfinder-test.txt")
+        {
+            // It goes away while Bravo's audio is read.
+            ReadSpeech = (v, _) =>
+            {
+                if (v == videos[1] && waited == 0) down = true;
+                return Task.FromResult<(SpeechTrack, string)>(down ? (null, "network path not found") : (Film.Speech(_cues), null));
+            },
+            Pause = _ => Task.CompletedTask,
+            UtcNow = () => _now,
+            IsThere = _ => !down,
+            ShareIsAway = _ => down,
+            WaitForShare = (paths, _) =>
+            {
+                Assert.Equal(new[] { videos[1].Path, videos[2].Path }, paths);
+                waited++;
+                if (comesBack) down = false;
+                return Task.FromResult(comesBack);
+            }
+        };
+        await finder.Run(videos, _ => down ? null : new List<string> { "eng" }, null, TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, waited);
+        Assert.Empty(_state.Failures);
+        Assert.Equal(comesBack ? 3 : 1, finder.Totals.Kept);
+        Assert.Equal(comesBack ? 3 : 1, finder.Totals.Needed);
+        Assert.Equal(comesBack ? 0 : 2, finder.Totals.NotThere);
+        Assert.Equal(comesBack, finder.Totals.Stopped == null);
+        // No download was spent on a video that couldn't be reached.
+        Assert.Equal(comesBack ? 17 : 19, budget.Left);
+    }
+
     [Fact]
     public async Task A_good_subtitle_is_saved_next_to_the_video_and_recorded()
     {
