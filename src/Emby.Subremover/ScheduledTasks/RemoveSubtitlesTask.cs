@@ -631,6 +631,7 @@ namespace Emby.Subremover.ScheduledTasks
                 {
                     // Emby may well be restarted while this waits.
                     SaveCheckpoint();
+                    progress.Report(PercentDone(total - away.Count, total));
                     if (lanes != null) lanes.Videos = $"{away.Count} videos wait for the media share";
                     ShowLanes();
                     if (!await share.WaitUntilBack(away.Select(i => i.Path), NowWorking.Queue.Videos, cancellationToken).ConfigureAwait(false)) break;

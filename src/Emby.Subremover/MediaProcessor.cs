@@ -429,7 +429,14 @@ namespace Emby.Subremover
 
             // The plan was made for the file as it was checked. A new copy put in its place since (Radarr, a new rip)
             // needs a plan of its own: the next run makes it.
-            if (video.Stamp != null && !video.Stamp.Matches(FileStamp.OrNull(path)))
+            var now = video.Stamp != null ? FileStamp.OrNull(path) : null;
+            if (video.Stamp != null && now == null)
+            {
+                // Not there at all: its share went away since the check (the run then does it later), or it was moved.
+                NoteProblem(path, "the file couldn't be reached any more when its turn came");
+                return Outcome.Failed;
+            }
+            if (video.Stamp != null && !video.Stamp.Matches(now))
             {
                 _log.Info("SubRemover: {0} changed after it was checked (replaced by a new copy?); leaving it for the next run", path);
                 return Outcome.NothingToDo;

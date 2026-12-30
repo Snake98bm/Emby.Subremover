@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Emby.Subremover.Core;
+using MediaBrowser.Model.Logging;
 using Xunit;
 
 namespace Emby.Subremover.Tests;
@@ -125,6 +126,21 @@ public class ShareRetryTests : IDisposable
         got = watch.Reachable(new[] { _movies + "a.mkv", _local + "d.mkv", _movies + "b.mkv" }, CancellationToken.None, () => left++).ToList();
         Assert.Equal(new[] { _local + "d.mkv" }, got);
         Assert.Equal(2, left);
+    }
+
+    [Fact]
+    public async Task A_video_checked_just_before_the_share_went_away_is_not_taken_for_a_new_copy()
+    {
+        // Seen in a try-out: the few videos checked ahead were left for the next run as "replaced by a new copy".
+        var path = _local + "e.mkv";
+        File.WriteAllText(path, "x");
+        var processor = new MediaProcessor(null, null, null, null, null, new NullLogger(), null);
+        MediaProcessor.Checked Ahead() => new() { Path = path, Plan = new SubtitlePlan(), Stamp = new FileStamp { Size = 1, LastWriteTicksUtc = 5 } };
+        var state = new SubremoverState();
+        Assert.Equal(Outcome.NothingToDo, await processor.Change(Ahead(), new PluginOptions(), state, null, CancellationToken.None));
+        File.Delete(path);
+        Assert.Equal(Outcome.Failed, await processor.Change(Ahead(), new PluginOptions(), state, null, CancellationToken.None));
+        Assert.Null(state.InProgress);
     }
 
     [Fact]
