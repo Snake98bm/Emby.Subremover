@@ -31,6 +31,12 @@ namespace Emby.Subremover
     {
         /// <summary>The settings as a JSON object of name → value text.</summary>
         public string Json { get; set; }
+
+        /// <summary>
+        /// "Re-check every video" was changed on this page. Otherwise it stays as it is saved: a run turns it off, and a page
+        /// opened before that would turn it on again.
+        /// </summary>
+        public bool RecheckChanged { get; set; }
     }
 
     [Route("/SubRemover/Run", "POST", Summary = "Starts a run", IsHidden = true)]
@@ -349,7 +355,7 @@ namespace Emby.Subremover
             Status = StatusDto.From(plugin.AdStatus()),
             LogName = ScheduledTasks.SubtitleAdsTask.LastLogName,
             LogUrl = ScheduledTasks.SubtitleAdsTask.LastLogName == null ? null
-                : GetSubremoverLog.Link(ScheduledTasks.SubtitleAdsTask.LastLogName, plugin.LogLinkKey.Current(DateTime.UtcNow), download: false),
+                : GetSubremoverLog.Link(ScheduledTasks.SubtitleAdsTask.LastLogName, download: false),
             Suggestions = ScheduledTasks.SubtitleAdsTask.SuggestionsFor(plugin.Options.AdRules()).Select(s => new AdSuggestionDto
             {
                 Entry = s.Entry,
@@ -372,7 +378,7 @@ namespace Emby.Subremover
             Status = StatusDto.From(plugin.TimingStatus()),
             LogName = ScheduledTasks.SubtitleTimingTask.LastLogName,
             LogUrl = ScheduledTasks.SubtitleTimingTask.LastLogName == null ? null
-                : GetSubremoverLog.Link(ScheduledTasks.SubtitleTimingTask.LastLogName, plugin.LogLinkKey.Current(DateTime.UtcNow), download: false)
+                : GetSubremoverLog.Link(ScheduledTasks.SubtitleTimingTask.LastLogName, download: false)
         };
     }
 
@@ -464,7 +470,7 @@ namespace Emby.Subremover
             return new PageDto
             {
                 Title = "SubTools v" + Plugin.VersionText + (Plugin.IsBeta ? " (beta)" : ""),
-                Banner = Plugin.Instance?.Duplicates().Banner(),
+                Banner = Plugin.Instance?.PageBanner(),
                 Blocked = Plugin.Instance?.Duplicates().Blocks ?? false,
                 Description = PluginOptions.PageDescription,
                 Tabs = SettingsLayout.Page(OcrEngine()),
@@ -505,6 +511,7 @@ namespace Emby.Subremover
             }
 
             var options = plugin.OptionsForEditing();
+            if (!request.RecheckChanged) values.Remove(nameof(PluginOptions.ReprocessAll));
             var problem = SettingsLayout.Apply(options, values);
             if (problem == null)
             {
@@ -618,7 +625,6 @@ namespace Emby.Subremover
             var name = logs.Contains(request.Name) ? request.Name : logs.FirstOrDefault();
             if (name == null) return new LogViewDto { Text = "No runs yet." };
 
-            var key = Plugin.LogLinkKey.Current(DateTime.UtcNow);
             string text;
             Dictionary<string, int> counts = null;
             try
@@ -633,8 +639,8 @@ namespace Emby.Subremover
                 Name = name,
                 Text = text,
                 Counts = counts,
-                OpenUrl = GetSubremoverLog.Link(name, key, download: false),
-                DownloadUrl = GetSubremoverLog.Link(name, key, download: true)
+                OpenUrl = GetSubremoverLog.Link(name, download: false),
+                DownloadUrl = GetSubremoverLog.Link(name, download: true)
             };
         }
 
@@ -653,7 +659,6 @@ namespace Emby.Subremover
         {
             var plugin = Plugin;
             var max = plugin.Options.MaxFailedAttempts;
-            var key = plugin.LogLinkKey.Current(DateTime.UtcNow);
             var logs = new HashSet<string>(SafeLogList());
             string When(DateTime utc) => utc.ToLocalTime().ToString("d MMM HH:mm", CultureInfo.InvariantCulture);
             return new FailureListDto
@@ -676,12 +681,12 @@ namespace Emby.Subremover
                         Reason = FailedVideos.Shorten(a.Reason, 4000),
                         LogName = a.LogFile,
                         // Older run logs are deleted (30 kept); no link to one that's gone.
-                        LogUrl = a.LogFile != null && logs.Contains(a.LogFile) ? GetSubremoverLog.Link(a.LogFile, key, download: false) : null
+                        LogUrl = a.LogFile != null && logs.Contains(a.LogFile) ? GetSubremoverLog.Link(a.LogFile, download: false) : null
                     }).ToList()
                 }).ToList(),
                 LogText = plugin.FailureLog.ReadNewestFirst(),
-                LogOpenUrl = GetSubremoverLog.Link(FailureLog.FileName, key, download: false),
-                LogDownloadUrl = GetSubremoverLog.Link(FailureLog.FileName, key, download: true)
+                LogOpenUrl = GetSubremoverLog.Link(FailureLog.FileName, download: false),
+                LogDownloadUrl = GetSubremoverLog.Link(FailureLog.FileName, download: true)
             };
         }
 

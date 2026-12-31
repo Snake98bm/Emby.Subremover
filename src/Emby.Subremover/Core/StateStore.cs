@@ -73,6 +73,13 @@ namespace Emby.Subremover.Core
         public bool Superseded { get; set; }
     }
 
+    /// <summary>A file whose original is waiting under another name to be put back (see <see cref="Leftovers.PutBackMissing"/>).</summary>
+    public class MissingOriginal
+    {
+        public string Path { get; set; }
+        public string From { get; set; }
+    }
+
     public class RunSummary
     {
         public DateTime FinishedUtc { get; set; }
@@ -122,6 +129,9 @@ namespace Emby.Subremover.Core
 
         /// <summary>The new backup being made for <see cref="InProgress"/> while its new file is swapped in.</summary>
         public string InProgressBackup { get; set; }
+
+        /// <summary>Files a failed swap left without their original (the share went away in between), and where it is.</summary>
+        public List<MissingOriginal> MissingOriginals { get; set; } = new List<MissingOriginal>();
 
         /// <summary>Subtitle files checked for ads, as they were then, so later runs only read new or changed ones.</summary>
         public Dictionary<string, FileStamp> AdChecked { get; set; } = new Dictionary<string, FileStamp>(StringComparer.OrdinalIgnoreCase);
@@ -290,6 +300,8 @@ namespace Emby.Subremover.Core
                 state.Processed = new Dictionary<string, FileStamp>(state.Processed ?? new Dictionary<string, FileStamp>(), StringComparer.OrdinalIgnoreCase);
                 state.Backups = state.Backups ?? new List<BackupEntry>();
                 state.Restored = state.Restored ?? new List<string>();
+                state.MissingOriginals = (state.MissingOriginals ?? new List<MissingOriginal>())
+                    .Where(m => !string.IsNullOrEmpty(m?.Path) && !string.IsNullOrEmpty(m.From)).ToList();
                 state.OcrFiles = new Dictionary<string, OcrRecord>(state.OcrFiles ?? new Dictionary<string, OcrRecord>(), StringComparer.OrdinalIgnoreCase);
                 state.OcrWaiting = new Dictionary<string, OcrWaitingVideo>(state.OcrWaiting ?? new Dictionary<string, OcrWaitingVideo>(), StringComparer.OrdinalIgnoreCase);
                 foreach (var w in state.OcrWaiting.Values) w.Languages = w.Languages ?? new List<string>();

@@ -117,6 +117,12 @@ namespace Emby.Subremover.Finder
 
         public FinderPluginOptions Options => Shared(_store.Get());
 
+        /// <summary>What is wrong with Find subtitles' settings file; null when all is well.</summary>
+        internal string SettingsProblem => _store.Problem;
+
+        /// <summary>For a run: throws when the settings can't be read just now, rather than run with a new install's.</summary>
+        internal FinderPluginOptions OptionsForRun() => Shared(_store.GetForRun());
+
         internal FinderPluginOptions OptionsForEditing() => Shared(_store.GetCopy());
 
         private readonly object _mergeLock = new object();
@@ -169,9 +175,6 @@ namespace Emby.Subremover.Finder
         internal DownloadRecord Record => new DownloadRecord(_configFolder, _json);
         internal EventLog FailureLog => new EventLog(_logDirectory, EventLog.FailuresName);
         internal EventLog SuccessLog => new EventLog(_logDirectory, EventLog.SuccessesName);
-
-        /// <summary>The secret in the log links on the settings page.</summary>
-        internal LogLinkKey LogLinkKey { get; } = new LogLinkKey();
 
         // The task manager is looked up when needed rather than at startup, when not every service is ready yet.
         private IScheduledTaskWorker Worker() =>
@@ -587,6 +590,14 @@ namespace Emby.Subremover.Finder
                             job.Paths.Add(video.Path);
                         Interlocked.Increment(ref job.Done);
                     }
+                    var away = FolderThatIsAway(videos.Select(v => v.Path), GoneFromEmby.Folders(_libraryManager));
+                    if (away != null)
+                    {
+                        // Its videos look gone, so the count would be too low: the list from before stays.
+                        job.Problem = $"{away} can't be reached right now, so its videos couldn't be looked at. The count is as it was; rescan when the share is back.";
+                        _logger.Warn("SubFinder: rescan of the media: " + job.Problem);
+                        return;
+                    }
                     StillNeeded.Replace(job.Paths, DateTime.UtcNow);
                 }
                 catch (Exception ex)
@@ -601,6 +612,18 @@ namespace Emby.Subremover.Finder
                 }
             });
             return Status("Rescan", "Rescanning the media: each video's subtitles, also the files next to it. Nothing is downloaded.", "InProgress");
+        }
+
+        /// <summary>The library folder of a video whose file isn't there, when that whole folder can't be reached; null when none.</summary>
+        internal static string FolderThatIsAway(IEnumerable<string> videos, IReadOnlyCollection<string> folders)
+        {
+            var missing = videos.Where(v => !File.Exists(v)).Select(v => folders.FirstOrDefault(f => v.StartsWith(f, StringComparison.OrdinalIgnoreCase)))
+                .Where(f => f != null).Distinct(StringComparer.OrdinalIgnoreCase);
+            return missing.FirstOrDefault(f =>
+            {
+                try { return !Emby.Subremover.Core.GoneVideos.FolderIsUp(f); }
+                catch (Exception) { return true; }
+            });
         }
 
         // ---- Successes tab

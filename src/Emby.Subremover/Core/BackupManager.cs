@@ -20,6 +20,12 @@ namespace Emby.Subremover.Core
         /// </summary>
         public string OlderBackupFrom { get; set; }
         public string OlderBackupTo { get; set; }
+
+        /// <summary>
+        /// Set when the swap failed half-way and the original couldn't be put back either: where the original is now.
+        /// The video itself is missing until <see cref="Leftovers.PutBackMissing"/> has moved it back.
+        /// </summary>
+        public string OriginalAt { get; set; }
     }
 
     public static class BackupManager
@@ -36,6 +42,7 @@ namespace Emby.Subremover.Core
             var result = ReplaceVideo(original, replacement, mode, backupFolder, keep);
             if (state != null && result.OlderBackupTo != null)
                 lock (state) BackupLedger.NoteSetAside(state, original, result);
+            if (state != null) Leftovers.NoteMissing(state, original, result);
             return result;
         }
 
@@ -123,7 +130,8 @@ namespace Emby.Subremover.Core
                     return new ReplaceResult
                     {
                         Message = "could not move the new file into place (" + ex.Message + ") and could not put the original back (" + back.Message +
-                                  "); the original is at " + from,
+                                  "); the original is at " + from + " and is put back as soon as that works",
+                        OriginalAt = from,
                         OlderBackupFrom = olderFrom, OlderBackupTo = olderTo
                     };
                 }

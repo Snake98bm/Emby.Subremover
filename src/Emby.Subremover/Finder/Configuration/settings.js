@@ -1141,6 +1141,37 @@ define([], function () {
             }, 4000);
         }
 
+        // The server only gives a log to a signed-in admin, and a new window has no login: the page fetches it and shows
+        // or saves what came. Every link to a log goes through here.
+        view.addEventListener('click', function (e) {
+            var link = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+            var parts = link && /^(SubRemover\/Log|SubTools\/Finder\/Log)\?Name=([^&]*)(&Download=true)?$/.exec(link.getAttribute('href') || '');
+            if (!parts) return;
+            e.preventDefault();
+            e.stopPropagation();
+            var name = decodeURIComponent(parts[2]);
+            var download = !!parts[3];
+            // Opened now, while the click still counts: a window opened after the answer would be blocked.
+            var win = download ? null : window.open('about:blank', '_blank');
+            if (win) win.opener = null;
+            api().ajax({ type: 'GET', url: api().getUrl(parts[1], { Name: name }), dataType: 'text' }).then(function (r) {
+                return r && typeof r.text === 'function' ? r.text() : r;
+            }).then(function (text) {
+                var url = URL.createObjectURL(new Blob([text || ''], { type: 'text/plain;charset=utf-8' }));
+                if (win) win.location.replace(url);
+                else {
+                    var save = h('a', { href: url, download: name });
+                    document.body.appendChild(save);
+                    save.click();
+                    document.body.removeChild(save);
+                }
+                setTimeout(function () { URL.revokeObjectURL(url); }, 10 * 60 * 1000);
+            }).catch(function (err) {
+                if (win) win.close();
+                errorText(err).then(function (t) { window.alert('Couldn\'t open the log ' + name + ': ' + t); });
+            });
+        });
+
         el('srForm').addEventListener('submit', function (e) { e.preventDefault(); save(); return false; });
         el('srSaveTop').addEventListener('click', function () { save(); });
 

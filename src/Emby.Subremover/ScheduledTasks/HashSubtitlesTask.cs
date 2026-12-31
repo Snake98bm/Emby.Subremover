@@ -73,7 +73,7 @@ namespace Emby.Subremover.ScheduledTasks
             // Two copies of SubTools in the plugins folder would both change the same files: nothing runs (banner on the page).
             var blocked = Plugin.BlockedBecause();
             if (blocked != null) throw new InvalidOperationException(blocked);
-            var options = Plugin.Instance.Options;
+            var options = Plugin.Instance.OptionsForRun();
             // The page's two buttons say which; a scheduled run follows Test mode (and its subtitle-files exception).
             var countOnly = Plugin.Instance.TakeHashRunMode() ?? !options.ChangesSubtitleFiles;
             // "Start over" throws away where a stopped run got to; otherwise (a button or the schedule) it carries on.

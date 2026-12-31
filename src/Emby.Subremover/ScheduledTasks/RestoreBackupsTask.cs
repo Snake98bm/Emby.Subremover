@@ -165,9 +165,12 @@ namespace Emby.Subremover.ScheduledTasks
 
         private void Run(RunLog runLog, CancellationToken cancellationToken, IProgress<double> progress)
         {
-            var options = Plugin.Instance.Options;
+            var options = Plugin.Instance.OptionsForRun();
             var filter = options.OnlyPathContains?.Trim();
             var state = _store.Load();
+            var putBack = Leftovers.PutBackMissing(state);
+            foreach (var line in putBack) _log.Warn("SubRemover: " + line);
+            if (putBack.Count > 0) _store.Save(state);
             if (state.InProgress != null)
             {
                 if (Leftovers.PutBackOriginal(state.InProgress)) _log.Warn("SubRemover: put the original of {0} back; an interrupted run had set it aside", state.InProgress);

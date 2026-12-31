@@ -171,7 +171,7 @@ namespace Emby.Subremover.ScheduledTasks
 
         private async Task Run(RunLog runLog, ISet<string> newVideos, bool retry, CancellationToken cancellationToken, IProgress<double> progress)
         {
-            var options = Plugin.Instance.Options;
+            var options = Plugin.Instance.OptionsForRun();
             // Read once: a real run switches the setting off below, but this run still starts over.
             var recheckAll = options.ReprocessAll;
             var processor = _newProcessor(runLog);
@@ -300,6 +300,9 @@ namespace Emby.Subremover.ScheduledTasks
             // What a rewrite that was cut off left behind: by a hard stop of Emby, or by its share going away.
             void TidyInterrupted()
             {
+                var putBack = Leftovers.PutBackMissing(state);
+                foreach (var line in putBack) _log.Warn("SubRemover: " + line);
+                if (putBack.Count > 0) lock (state) _store.Save(state);
                 if (state.InProgress != null)
                 {
                     var repaired = Leftovers.RepairSwap(state);
@@ -334,7 +337,11 @@ namespace Emby.Subremover.ScheduledTasks
                 state.ForgetEverything();
                 _store.Save(state);
                 options.ReprocessAll = false;
-                Plugin.Instance.Save(options);
+                // The settings as they are now, not as this run started with them: Find subtitles may have taken hours,
+                // and what was saved on the page meanwhile must stay.
+                var current = Plugin.Instance.OptionsForEditing();
+                current.ReprocessAll = false;
+                Plugin.Instance.Save(current);
             }
 
             if (!options.VideoStepsTestOnly && state.ApplySettingsSignature(signature))
@@ -635,7 +642,7 @@ namespace Emby.Subremover.ScheduledTasks
                     if (lanes != null) lanes.Videos = $"{away.Count} videos wait for the media share";
                     ShowLanes();
                     if (!await share.WaitUntilBack(away.Select(i => i.Path), NowWorking.Queue.Videos, cancellationToken).ConfigureAwait(false)) break;
-                    lock (state) if (!share.IsAway(state.InProgress)) TidyInterrupted();
+                    lock (state) if (state.InProgress == null || !share.IsAway(state.InProgress)) TidyInterrupted();
                     foreach (var path in cutOff.Where(p => !share.IsAway(p)).ToList())
                     {
                         cutOff.Remove(path);
@@ -1290,13 +1297,19 @@ namespace Emby.Subremover.ScheduledTasks
             public long Bytes;
         }
 
-        /// <summary>The backups past their "Delete backups older than (days)". Subtitle-file backups have their own,
-        /// usually longer, time: they're tiny.</summary>
+        /// <summary>The video (or subtitle file) of a backup is there. When it isn't, the backup may be the only copy.</summary>
+        internal static bool OriginalIsThere(BackupEntry entry) => SafeExists(entry.OriginalPath);
+
+        /// <summary>A subtitle file SubTools deleted on purpose is supposed to be missing; a video never is.</summary>
+        internal static bool MayBeOnlyCopy(BackupEntry entry) => !SubtitleAdFiles.IsSubtitleBackup(entry) && !OriginalIsThere(entry);
+
         private static bool SafeExists(string path)
         {
             try { return File.Exists(path); } catch (Exception) { return false; }
         }
 
+        /// <summary>The backups past their "Delete backups older than (days)". Subtitle-file backups have their own,
+        /// usually longer, time: they're tiny.</summary>
         internal static List<BackupEntry> OldBackups(PluginOptions options, SubremoverState state, DateTime now)
         {
             int DaysFor(BackupEntry b) => SubtitleAdFiles.IsSubtitleBackup(b) ? options.SubtitleBackupRetentionDays : options.BackupRetentionDays;

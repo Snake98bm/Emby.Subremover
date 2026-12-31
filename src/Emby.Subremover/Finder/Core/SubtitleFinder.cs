@@ -64,20 +64,38 @@ namespace Emby.Subremover.Finder.Core
         /// <summary>The download stays: what it took the place of isn't put back.</summary>
         public void Keep() => _keep = true;
 
+        /// <summary>
+        /// The download doesn't stay: the file it was written over is put back, and only that one. The video's other files may
+        /// have been changed meanwhile by another step (ads taken out, timing moved), and that stays.
+        /// </summary>
+        public void PutBack(string savedPath)
+        {
+            _keep = true;
+            if (savedPath != null && _files.TryGetValue(savedPath, out var file)) Restore(savedPath, file);
+        }
+
         public void Dispose()
         {
             if (_keep) return;
+            // The download failed, and nobody said which file it was writing: one left empty or gone was that one.
             foreach (var file in _files)
             {
-                try
-                {
-                    if (File.Exists(file.Key) && File.ReadAllBytes(file.Key).SequenceEqual(file.Value.Bytes)) continue;
-                    SaveCheck.Write(file.Key, file.Value.Bytes);
-                    File.SetLastWriteTimeUtc(file.Key, file.Value.Written);
-                    _log?.Info($"SubFinder: put back {file.Key}, which the download had taken the place of");
-                }
-                catch (Exception ex) { _log?.Error($"SubFinder: couldn't put back {file.Key}: {ex.Message}"); }
+                try { if (new FileInfo(file.Key) is var now && now.Exists && (now.Length > 0 || file.Value.Bytes.Length == 0)) continue; }
+                catch (Exception) { continue; }
+                Restore(file.Key, file.Value);
             }
+        }
+
+        private void Restore(string path, (byte[] Bytes, DateTime Written) file)
+        {
+            try
+            {
+                if (File.Exists(path) && File.ReadAllBytes(path).SequenceEqual(file.Bytes)) return;
+                SaveCheck.Write(path, file.Bytes);
+                File.SetLastWriteTimeUtc(path, file.Written);
+                _log?.Info($"SubFinder: put back {path}, which the download had taken the place of");
+            }
+            catch (Exception ex) { _log?.Error($"SubFinder: couldn't put back {path}: {ex.Message}"); }
         }
     }
 
@@ -163,6 +181,12 @@ namespace Emby.Subremover.Finder.Core
 
         /// <summary>Downloads in a row that may fail to be saved before the run ends: the media folders can't be written.</summary>
         public const int NotSavedInARowLimit = 2;
+
+        /// <summary>
+        /// So many videos in a row whose audio couldn't be read end the run. More than for saving: nothing was downloaded, and
+        /// a season of damaged files next to each other says nothing about the rest (a share that is away is noticed before this).
+        /// </summary>
+        public const int NotCheckedInARowLimit = 10;
 
         /// <summary>
         /// Why a subtitle can't be written under this name, or null when it can. Asked before a download is spent on a
@@ -749,7 +773,10 @@ namespace Emby.Subremover.Finder.Core
                     // In a side-by-side SubTools run, the file is written while no other queue works on this video.
                     (Settled Outcome, string Why) settled;
                     using (await Emby.Subremover.Core.RunSlots.EnterCurrent(video.Path, false, ct).ConfigureAwait(false))
+                    {
                         settled = Settle(video, candidate, language, file, speech, stamp);
+                        if (settled.Outcome != Settled.Kept) earlierFiles?.PutBack(file.SavedPath);
+                    }
                     var (outcome, why) = settled;
                     if (outcome == Settled.Kept)
                     {
@@ -868,8 +895,8 @@ namespace Emby.Subremover.Finder.Core
             // Its next language would end the same way. A video without audio says nothing about the next video.
             _stopVideo = true;
             if (why == SpeechReader.NoAudio) return;
-            if (++_notCheckedInARow >= NotSavedInARowLimit)
-                _endRun = $"the audio of {NotSavedInARowLimit} videos in a row couldn't be read ({why.TrimEnd('.', ' ')}); check that Emby can read the media folders";
+            if (++_notCheckedInARow >= NotCheckedInARowLimit)
+                _endRun = $"the audio of {NotCheckedInARowLimit} videos in a row couldn't be read ({why.TrimEnd('.', ' ')}); check that Emby can read the media folders";
         }
 
         private enum Settled
