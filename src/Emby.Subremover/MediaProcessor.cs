@@ -442,6 +442,9 @@ namespace Emby.Subremover
                 return Outcome.NothingToDo;
             }
 
+            // A video that an earlier swap left without its file (the share went away in between) comes first.
+            foreach (var line in Leftovers.PutBackMissing(state)) _log.Warn("SubRemover: " + line);
+
             lock (state)
             {
                 state.InProgress = path;
@@ -976,6 +979,7 @@ namespace Emby.Subremover
             {
                 var written = result.Success ? MovedVideos.StampOrNull(path) : null;
                 BackupLedger.Record(state, path, result, kept, replaced, written, notes, stamp);
+                Leftovers.NoteMissing(state, path, result);
                 RewriteList.Add(path, stamp, written);
                 state.InProgressBackup = null;
                 store?.Save(state);

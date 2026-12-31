@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
 
@@ -13,6 +14,8 @@ namespace Emby.Subremover.Core
     {
         /// <summary>A state file bigger than this is read through once to shrink its spoiled paths.</summary>
         public const long SpoiledSize = 20L * 1024 * 1024;
+
+        private static readonly HashSet<string> Looked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>"\\\\\\\\nas\\\\Emby" (read back as text) becomes "\\nas\Emby": a path never has two backslashes in a
         /// row except at the start of a network path.</summary>
@@ -46,6 +49,8 @@ namespace Emby.Subremover.Core
             try
             {
                 if (!File.Exists(file) || new FileInfo(file).Length < SpoiledSize) return false;
+                // Once per start of Emby: nothing spoils a path any more, and a big library's record is over the size for good.
+                lock (Looked) if (!Looked.Add(file)) return false;
                 var temp = file + ".repair";
                 using (var reader = new StreamReader(file, new UTF8Encoding(false), true, 1 << 20))
                 using (var writer = new StreamWriter(temp, false, new UTF8Encoding(false), 1 << 20))

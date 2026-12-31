@@ -83,6 +83,7 @@ define([], function () {
         var findTimer = null;
         // Set while the page is hidden: no status polling then, and a reply still on its way doesn't start it again.
         var hidden = false;
+        var recheckTouched = false;   // 'Re-check every video' was changed here since the page's values came
         var backupList = null;  // what GET SubRemover/Backups returned, while the restore list is open
 
         function el(id) { return view.querySelector('#' + id); }
@@ -114,6 +115,7 @@ define([], function () {
 
         function setValue(name, value) {
             values[name] = value;
+            if (name === 'ReprocessAll') recheckTouched = true;
             markDirty();
             applyConditions();
             if (STEP_TAB[name] && redraw[name]) redraw[name]();
@@ -913,7 +915,7 @@ define([], function () {
                     confirmBtn.disabled = false;
                 };
             }
-            // Like the restore list: every file marked to delete has a tick box, all ticked at first. Only ticked files are deleted.
+            // Like the restore list: every file marked to delete has a tick box, ticked at first unless it may be the only copy. Only ticked files are deleted.
             var boxes = [];
             var all = h('input', { type: 'checkbox', title: 'Select all / none', onchange: function () {
                 boxes.forEach(function (b) { b.checked = all.checked; });
@@ -965,7 +967,7 @@ define([], function () {
                     var box = null;
                     if (f.Delete) {
                         box = h('input', { type: 'checkbox', title: 'Delete this file', onchange: updateButton });
-                        box.checked = true;
+                        box.checked = !f.Unticked;
                         box.setAttribute('data-path', f.Path);
                         box.setAttribute('data-reason', reasonOf(f.Why));
                         boxes.push(box);
@@ -1616,6 +1618,7 @@ define([], function () {
                 if (el('srBanner')) el('srBanner').textContent = p.Banner || '';
                 values = Object.assign({}, p.Values);
                 loaded = true;
+                recheckTouched = false;
                 dirty = false;
                 draw();
                 refreshCounts();
@@ -1636,12 +1639,13 @@ define([], function () {
         function save() {
             if (!loaded) return Promise.resolve(false);
             setSaveStatus('Saving…');
-            return postJson('SubRemover/Settings', { Json: JSON.stringify(values) }).then(function (r) {
+            return postJson('SubRemover/Settings', { Json: JSON.stringify(values), RecheckChanged: recheckTouched }).then(function (r) {
                 if (!r.Ok) {
                     setSaveStatus(r.Message);
                     return false;
                 }
                 values = Object.assign({}, r.Values);
+                recheckTouched = false;
                 Object.keys(redraw).forEach(function (k) { redraw[k](); });
                 applyConditions();
                 dirty = false;
@@ -1713,6 +1717,15 @@ define([], function () {
             });
         }
 
+        // A run turns "Re-check every video" off once it has acted on it: the tick here goes too.
+        function showRecheck() {
+            getJson('SubRemover/Page').then(function (p) {
+                if (recheckTouched || !p.Values || values.ReprocessAll === p.Values.ReprocessAll) return;
+                values.ReprocessAll = p.Values.ReprocessAll;
+                if (redraw.ReprocessAll) redraw.ReprocessAll();
+            }, function () { });
+        }
+
         // While a run is going (or stopping), the status line follows it.
         function pollIfRunning(status) {
             clearTimeout(pollTimer);
@@ -1722,10 +1735,42 @@ define([], function () {
                     var box = el('srRunStatus');
                     if (box) showStatus(box, s);
                     refreshCounts();
+                    if (s && s.State !== 'InProgress') showRecheck();
                     pollIfRunning(s);
                 }, function () { pollIfRunning(status); });
             }, 4000);
         }
+
+        // The server only gives a log to a signed-in admin, and a new window has no login: the page fetches it and shows
+        // or saves what came. Every link to a log goes through here.
+        view.addEventListener('click', function (e) {
+            var link = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+            var parts = link && /^(SubRemover\/Log|SubTools\/Finder\/Log)\?Name=([^&]*)(&Download=true)?$/.exec(link.getAttribute('href') || '');
+            if (!parts) return;
+            e.preventDefault();
+            e.stopPropagation();
+            var name = decodeURIComponent(parts[2]);
+            var download = !!parts[3];
+            // Opened now, while the click still counts: a window opened after the answer would be blocked.
+            var win = download ? null : window.open('about:blank', '_blank');
+            if (win) win.opener = null;
+            api().ajax({ type: 'GET', url: api().getUrl(parts[1], { Name: name }), dataType: 'text' }).then(function (r) {
+                return r && typeof r.text === 'function' ? r.text() : r;
+            }).then(function (text) {
+                var url = URL.createObjectURL(new Blob([text || ''], { type: 'text/plain;charset=utf-8' }));
+                if (win) win.location.replace(url);
+                else {
+                    var save = h('a', { href: url, download: name });
+                    document.body.appendChild(save);
+                    save.click();
+                    document.body.removeChild(save);
+                }
+                setTimeout(function () { URL.revokeObjectURL(url); }, 10 * 60 * 1000);
+            }).catch(function (err) {
+                if (win) win.close();
+                errorText(err).then(function (t) { window.alert('Couldn\'t open the log ' + name + ': ' + t); });
+            });
+        });
 
         el('srForm').addEventListener('submit', function (e) { e.preventDefault(); save(); return false; });
         el('srSaveTop').addEventListener('click', function () { save(); });

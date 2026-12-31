@@ -80,7 +80,7 @@ namespace Emby.Subremover.Finder.ScheduledTasks
             }
             // Started with "Find subtitles now" / "Find subtitles only": no folder is opened for videos Emby already lists a subtitle for.
             var quick = plugin.TakeStartedByHand();
-            var summary = await RunOnce(plugin.Options, plugin.TakeRetryPaths(), null, false, cancellationToken, progress, quick).ConfigureAwait(false);
+            var summary = await RunOnce(plugin.OptionsForRun(), plugin.TakeRetryPaths(), null, false, cancellationToken, progress, quick).ConfigureAwait(false);
             if (summary == null) _embyLog.Info("SubFinder: not started: a SubTools run is finding subtitles right now");
         }
 

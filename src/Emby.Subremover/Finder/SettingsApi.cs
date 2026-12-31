@@ -400,7 +400,6 @@ namespace Emby.Subremover.Finder
         public object Get(FinderGetSuccesses request)
         {
             var plugin = FinderModule;
-            var key = plugin.LogLinkKey.Current(DateTime.UtcNow);
             var logs = new HashSet<string>(SafeLogList());
             var all = plugin.Successes();
             // "The file is no longer there" is looked up for as many rows as a few seconds allow, so a share that is slow
@@ -424,14 +423,14 @@ namespace Emby.Subremover.Finder
                     Shifted = e.Result == DownloadResults.Shifted,
                     Missing = missing.IsMissing(e.SavedPath),
                     LogName = e.LogFile,
-                    LogUrl = e.LogFile != null && logs.Contains(e.LogFile) ? FinderGetSubFinderLog.Link(e.LogFile, key, download: false) : null,
+                    LogUrl = e.LogFile != null && logs.Contains(e.LogFile) ? FinderGetSubFinderLog.Link(e.LogFile, download: false) : null,
                     LogLines = e.LogLines
                 }).ToList(),
                 // Set after the rows above were made: only then is it known whether the time ran out.
                 Note = missing.GaveUp ? "The media folders were slow to answer, so not every file was looked for." : null,
                 LogText = plugin.SuccessLog.ReadNewestFirst(),
-                LogOpenUrl = FinderGetSubFinderLog.Link(EventLog.SuccessesName, key, download: false),
-                LogDownloadUrl = FinderGetSubFinderLog.Link(EventLog.SuccessesName, key, download: true)
+                LogOpenUrl = FinderGetSubFinderLog.Link(EventLog.SuccessesName, download: false),
+                LogDownloadUrl = FinderGetSubFinderLog.Link(EventLog.SuccessesName, download: true)
             };
         }
 
@@ -442,7 +441,6 @@ namespace Emby.Subremover.Finder
         {
             var plugin = FinderModule;
             var options = plugin.Options;
-            var key = plugin.LogLinkKey.Current(DateTime.UtcNow);
             var logs = new HashSet<string>(SafeLogList());
             var all = plugin.FailedVideoList();
             var show = (request.Show ?? "").ToLowerInvariant();
@@ -474,12 +472,12 @@ namespace Emby.Subremover.Finder
                         Reason = Failures.Shorten(a.Reason, 4000),
                         LogName = a.LogFile,
                         // Older run logs are deleted (30 kept); no link to one that's gone.
-                        LogUrl = a.LogFile != null && logs.Contains(a.LogFile) ? FinderGetSubFinderLog.Link(a.LogFile, key, download: false) : null
+                        LogUrl = a.LogFile != null && logs.Contains(a.LogFile) ? FinderGetSubFinderLog.Link(a.LogFile, download: false) : null
                     }).ToList()
                 }).ToList(),
                 LogText = plugin.FailureLog.ReadNewestFirst(),
-                LogOpenUrl = FinderGetSubFinderLog.Link(EventLog.FailuresName, key, download: false),
-                LogDownloadUrl = FinderGetSubFinderLog.Link(EventLog.FailuresName, key, download: true)
+                LogOpenUrl = FinderGetSubFinderLog.Link(EventLog.FailuresName, download: false),
+                LogDownloadUrl = FinderGetSubFinderLog.Link(EventLog.FailuresName, download: true)
             };
         }
 
@@ -506,7 +504,6 @@ namespace Emby.Subremover.Finder
             var name = logs.Contains(request.Name) ? request.Name : logs.FirstOrDefault();
             if (name == null) return new FinderLogViewDto { Text = "No runs yet." };
 
-            var key = FinderModule.LogLinkKey.Current(DateTime.UtcNow);
             string text;
             try
             {
@@ -517,8 +514,8 @@ namespace Emby.Subremover.Finder
             {
                 Name = name,
                 Text = text,
-                OpenUrl = FinderGetSubFinderLog.Link(name, key, download: false),
-                DownloadUrl = FinderGetSubFinderLog.Link(name, key, download: true)
+                OpenUrl = FinderGetSubFinderLog.Link(name, download: false),
+                DownloadUrl = FinderGetSubFinderLog.Link(name, download: true)
             };
         }
 

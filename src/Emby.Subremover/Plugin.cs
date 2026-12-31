@@ -158,6 +158,13 @@ namespace Emby.Subremover
 
         public PluginOptions Options => _store.Get();
 
+        /// <summary>For a run: throws when the settings can't be read just now, rather than run with a new install's.</summary>
+        internal PluginOptions OptionsForRun() => _store.GetForRun();
+
+        /// <summary>What the top of the settings page warns about: a second copy of the plugin, or settings that couldn't be read.</summary>
+        internal string PageBanner() =>
+            string.Join("\n", new[] { Duplicates().Banner(), _store.Problem, Finder?.SettingsProblem }.Where(t => !string.IsNullOrEmpty(t)));
+
         internal PluginOptions OptionsForEditing() => _store.GetCopy();
 
         public void Save(PluginOptions options) => _store.Save(options);
@@ -725,6 +732,8 @@ namespace Emby.Subremover
             public long OldBytes;
             /// <summary>The size of each backup in Old, in the same order (0 when it couldn't be read).</summary>
             public List<long> OldSizes = new List<long>();
+            /// <summary>The backups in Old whose video isn't there: listed, but not ticked by themselves.</summary>
+            public HashSet<BackupEntry> OnlyCopy = new HashSet<BackupEntry>();
             public List<Core.BackupCleanup.Orphan> Orphans = new List<Core.BackupCleanup.Orphan>();
             public int Unreadable;
 
@@ -764,11 +773,14 @@ namespace Emby.Subremover
                     {
                         Path = Old[i].BackupPath,
                         Size = i < OldSizes.Count && OldSizes[i] > 0 ? Core.BackupCleanup.Size(OldSizes[i]) : "can't read",
-                        Why = "Past its time (made " + Old[i].CreatedUtc.ToLocalTime().ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) + ")",
-                        Delete = true
+                        Why = (OnlyCopy.Contains(Old[i]) ? "Past its time, but its video is missing: this may be the only copy" : "Past its time") +
+                              " (made " + Old[i].CreatedUtc.ToLocalTime().ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) + ")",
+                        Delete = true,
+                        Unticked = OnlyCopy.Contains(Old[i])
                     });
                 foreach (var o in Deletable)
-                    files.Add(new CleanupFile { Path = o.Path, Size = Core.BackupCleanup.Size(o.Bytes), Why = "On no list", Delete = true });
+                    files.Add(new CleanupFile { Path = o.Path, Size = Core.BackupCleanup.Size(o.Bytes), Delete = true, Unticked = o.MayBeListed,
+                        Why = o.MayBeListed ? "May be the moved or renamed backup of a video on the restore list" : "On no list" });
                 foreach (var o in OnlyCopies)
                     files.Add(new CleanupFile { Path = o.Path, Size = Core.BackupCleanup.Size(o.Bytes), Why = "Kept: its video is missing, so it may be the only copy", Delete = false });
                 return files;
@@ -794,6 +806,8 @@ namespace Emby.Subremover
             public string Why { get; set; }
             /// <summary>False: shown, but never deleted.</summary>
             public bool Delete { get; set; }
+            /// <summary>It can be deleted, but only when it is ticked by hand: it may be the only copy.</summary>
+            public bool Unticked { get; set; }
         }
 
         /// <summary>What the page shows for "Clean up old backup files".</summary>
@@ -964,15 +978,16 @@ namespace Emby.Subremover
                 try { size = new FileInfo(entry.BackupPath).Length; } catch (Exception) { }
                 plan.OldBytes += size;
                 plan.OldSizes.Add(size);
+                if (ScheduledTasks.RemoveSubtitlesTask.MayBeOnlyCopy(entry)) plan.OnlyCopy.Add(entry);
             }
             var roots = _libraryManager.GetVirtualFolders().SelectMany(f => f.Locations ?? Array.Empty<string>()).ToList();
-            plan.Orphans = Core.BackupCleanup.FindOrphans(roots, state.Backups.Select(b => b.BackupPath), out plan.Unreadable);
+            plan.Orphans = Core.BackupCleanup.FindOrphans(roots, state.Backups.Select(b => b.BackupPath).Concat(state.MissingOriginals.Select(m => m.From)), out plan.Unreadable, entries: state.Backups);
             return plan;
         }
 
         /// <summary>Deletes what the count with this key was about. Looks again first: when the backups changed since,
         /// nothing is deleted and the new count is the outcome.</summary>
-        /// <param name="selected">The backup files ticked on the list; null deletes every one marked 🗑.</param>
+        /// <param name="selected">The backup files ticked on the list; null deletes the ones that are ticked by themselves.</param>
         internal CleanupOutcome CleanUpBackups(string key, ICollection<string> selected = null)
         {
             var ticked = selected == null ? null : new HashSet<string>(selected, StringComparer.OrdinalIgnoreCase);
@@ -989,13 +1004,13 @@ namespace Emby.Subremover
                 if (ticked != null && ticked.Count == 0)
                     return new CleanupOutcome { Plan = plan, Note = "Nothing deleted: no file was ticked. " };
                 var old = ScheduledTasks.RemoveSubtitlesTask.CleanOldBackups(options, state, log, DateTime.UtcNow,
-                    ticked == null ? (Func<BackupEntry, bool>)(b => true) : b => ticked.Contains(b.BackupPath));
+                    ticked == null ? (Func<BackupEntry, bool>)(b => !ScheduledTasks.RemoveSubtitlesTask.MayBeOnlyCopy(b)) : b => ticked.Contains(b.BackupPath));
                 _state.Save(state);
                 int deleted = 0, failed = 0;
                 long bytes = old.Bytes;
                 foreach (var orphan in plan.Deletable)
                 {
-                    if (ticked != null && !ticked.Contains(orphan.Path)) continue;
+                    if (ticked == null ? orphan.MayBeListed : !ticked.Contains(orphan.Path)) continue;
                     if (Core.BackupCleanup.Remove(orphan.Path, out var why) == Core.BackupCleanup.Result.Kept)
                     {
                         failed++;
@@ -1092,9 +1107,6 @@ namespace Emby.Subremover
                 .Where(f => f.CollectionType != "music" && f.CollectionType != "books" && f.CollectionType != "photos")
                 .Select(f => new EditorSelectOption { Value = f.ItemId, Name = f.Name, IsEnabled = true })
                 .ToList();
-
-        /// <summary>The secret in the log links on the settings page.</summary>
-        internal LogLinkKey LogLinkKey { get; } = new LogLinkKey();
 
         // Only the kept languages: the default can't go to a subtitle that gets removed.
         internal static List<EditorSelectOption> DefaultLanguageChoicesFor(string keepLanguages)

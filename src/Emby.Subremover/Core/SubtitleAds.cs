@@ -174,7 +174,8 @@ namespace Emby.Subremover.Core
             (text ?? string.Empty).Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
                 .Select(l => l.Trim()).Where(l => l.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
-        private static bool IsRegex(string entry) => entry.Length > 2 && entry[0] == '/' && entry[entry.Length - 1] == '/';
+        /// <summary>The entry reads as a pattern (/.../), not as plain text.</summary>
+        internal static bool IsRegex(string entry) => entry.Length > 2 && entry[0] == '/' && entry[entry.Length - 1] == '/';
 
         private static string Build(string entry, out Regex regex)
         {
@@ -600,6 +601,8 @@ namespace Emby.Subremover.Core
                 {
                     // The list is matched line by line, so a suggestion is one line too.
                     if (line.Length < 6 || line.Length > 160 || SubtitleAdRules.CaptionCredit.IsMatch(line)) continue;
+                    // "/Subtitles by Name/" is a line in italics here, but the list would take it for a pattern.
+                    if (SubtitleAdRules.IsRegex(line)) continue;
                     var release = ReleaseWords.IsMatch(line) && !SoundOrSong.IsMatch(line);
                     var domain = Domain.Match(line);
                     if (domain.Success)
@@ -637,7 +640,7 @@ namespace Emby.Subremover.Core
                 return _found
                     .Where(f => f.Value.Sure || f.Value.Titles.Count >= MinTitles)
                     // Takes nothing the list doesn't already, and passes the same checks as anything typed into it.
-                    .Where(f => current.Match(f.Key) == null && new SubtitleAdRules(f.Key, false, false).Problems.Count == 0)
+                    .Where(f => !SubtitleAdRules.IsRegex(f.Key) && current.Match(f.Key) == null && new SubtitleAdRules(f.Key, false, false).Problems.Count == 0)
                     .OrderByDescending(f => f.Value.Titles.Count).ThenBy(f => f.Key, StringComparer.OrdinalIgnoreCase)
                     .Take(MostShown)
                     .Select(f => new SubtitleAdSuggestion

@@ -280,26 +280,6 @@ public sealed class SettingsAndLogTests : IDisposable
     }
 
     [Fact]
-    public void Log_link_secret_lasts_a_day_and_only_matches_itself()
-    {
-        var secret = new LogLinkKey();
-        var now = new DateTime(2026, 10, 29, 12, 0, 0, DateTimeKind.Utc);
-
-        var key = secret.Current(now);
-        Assert.Equal(32, key.Length);
-        Assert.Equal(key, secret.Current(now.AddHours(23)));
-        Assert.True(secret.IsValid(key, now.AddHours(1)));
-        Assert.False(secret.IsValid(key.Substring(1) + "0", now));
-        Assert.False(secret.IsValid("", now));
-        Assert.False(secret.IsValid(null, now));
-        Assert.False(secret.IsValid(key, now + LogLinkKey.ValidFor + TimeSpan.FromMinutes(1)));
-
-        var next = secret.Current(now + LogLinkKey.ValidFor + TimeSpan.FromMinutes(1));
-        Assert.NotEqual(key, next);
-        Assert.False(new LogLinkKey().IsValid(key, now));
-    }
-
-    [Fact]
     public void Whole_log_is_read_even_while_a_run_is_writing_it()
     {
         var path = Path.Combine(_dir, "subremover-20261029-120000.txt");
@@ -538,8 +518,8 @@ public sealed class SettingsAndLogTests : IDisposable
     [Fact]
     public void Log_links_open_or_download_the_picked_log()
     {
-        Assert.Equal("/emby/SubRemover/Log?Name=subremover-20261029-120000.txt&Key=abc123", GetSubremoverLog.Link("subremover-20261029-120000.txt", "abc123", false));
-        Assert.Equal("/emby/SubRemover/Log?Name=subremover-20261029-120000.txt&Key=abc123&Download=true", GetSubremoverLog.Link("subremover-20261029-120000.txt", "abc123", true));
-        Assert.Contains("Name=a%20b%26c.txt", GetSubremoverLog.Link("a b&c.txt", "k", false));
+        Assert.Equal("SubRemover/Log?Name=subremover-20261029-120000.txt", GetSubremoverLog.Link("subremover-20261029-120000.txt", false));
+        Assert.Equal("SubRemover/Log?Name=subremover-20261029-120000.txt&Download=true", GetSubremoverLog.Link("subremover-20261029-120000.txt", true));
+        Assert.Contains("Name=a%20b%26c.txt", GetSubremoverLog.Link("a b&c.txt", false));
     }
 }
